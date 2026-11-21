@@ -1,8 +1,8 @@
 {
  "export": {
-  "sha": "0c2752d524a2a507cdf8ebc36d797d72ffe9385ea7525db4633e1bbf4d771f85",
-  "size": 2545,
-  "text": "{\"at\":1796738162,\"balance\":3459403,\"balance_at\":1796738162,\"bot_version\":\"fixture\",\"by\":\"owner_fixture\",\"counts\":{\"activity\":0,\"days\":2,\"monetary_days\":1,\"settled\":12,\"site_spends\":0,\"unsure\":0,\"weeks\":2},\"docs\":{\"at\":1796738158},\"econ_monetary\":{\"activity\":{},\"days\":{\"D2026-12-08\":{\"state\":\"done\"}},\"flash_repaid\":{},\"house_retry\":{},\"notified\":{},\"paused\":{},\"refund_cover\":[],\"uncovered\":[]},\"econ_treasury\":{\"armed_at\":1793282162,\"bank_lent\":[[1796651762,1200000]],\"days\":{\"D2026-12-07\":{\"state\":\"done\"},\"D2026-12-08\":{\"state\":\"done\"}},\"flag_log\":[{\"by\":\"owner_fixture\",\"live\":true,\"ts\":1794146162,\"via\":\"chat\"}],\"settled\":{\"rc-0000-00000\":1796734562,\"rc-0001-07919\":1796730962,\"rc-0002-15838\":1796727362,\"rc-0003-23757\":1796723762,\"rc-0004-31676\":1796720162,\"rc-0005-39595\":1796716562,\"rc-0006-47514\":1796712962,\"rc-0007-55433\":1796709362,\"rc-0008-63352\":1796705762,\"rc-0009-71271\":1796702162,\"rc-0010-79190\":1796698562,\"rc-0011-87109\":1796694962},\"site_spends\":{},\"unsure\":{},\"week\":{\"budgets\":{\"achievements\":-1,\"activity\":0,\"launchpad\":1000000,\"levelup\":-1,\"misc\":350000,\"roomgames\":3500000,\"royalties\":300000,\"season\":124844,\"turf\":500000,\"welcome\":1500000},\"id\":\"W2026-12-07\",\"release_per_day\":700000,\"share\":5000000,\"spent\":{\"achievements\":640000,\"activity\":0,\"launchpad\":150000,\"levelup\":1150000,\"misc\":12500,\"roomgames\":612345,\"royalties\":4210,\"season\":0,\"turf\":0,\"welcome\":80000}},\"weeks\":[{\"budgets\":{\"welcome\":1500000},\"id\":\"W2026-11-23\",\"release_per_day\":580000,\"share\":4100000,\"spent\":{\"levelup\":2310000,\"roomgames\":3400000,\"welcome\":1499000}},{\"budgets\":{\"welcome\":1500000},\"id\":\"W2026-11-30\",\"release_per_day\":640000,\"share\":4480000,\"spent\":{\"levelup\":2005500,\"misc\":350000,\"roomgames\":3499999,\"welcome\":1220000}}]},\"feature\":\"budget\",\"groups\":{\"achievements\":{\"budget\":-1,\"remaining\":3459403,\"spent\":640000},\"activity\":{\"budget\":0,\"remaining\":0,\"spent\":0},\"launchpad\":{\"budget\":1000000,\"remaining\":850000,\"spent\":150000},\"levelup\":{\"budget\":-1,\"remaining\":3459403,\"spent\":1150000},\"misc\":{\"budget\":350000,\"remaining\":337500,\"spent\":12500},\"roomgames\":{\"budget\":3500000,\"remaining\":387655,\"spent\":612345},\"royalties\":{\"budget\":300000,\"remaining\":295790,\"spent\":4210},\"season\":{\"budget\":124844,\"remaining\":83229,\"spent\":0},\"turf\":{\"budget\":500000,\"remaining\":142857,\"spent\":0},\"welcome\":{\"budget\":1500000,\"remaining\":1420000,\"spent\":80000}},\"hold\":{\"by\":\"owner_fixture\",\"since\":1796737802},\"hour\":4,\"pending\":{\"launchpad\":[],\"topups\":[]},\"v\":2,\"week_digest\":\"ca5ee9b315535e66e50c5d56ce1b9e5ac136127a9b96e83edeb880a9f58a5591\"}"
+  "sha": "c52f404dd2700179463c97604460273d132e9e4895eaad7fc0de21e3ab0f10d0",
+  "size": 2572,
+  "text": "{\"at\":1796738162,\"balance\":3459403,\"balance_at\":1796738162,\"bot_version\":\"fixture\",\"by\":\"owner_fixture\",\"counts\":{\"activity\":0,\"days\":2,\"monetary_days\":1,\"settled\":12,\"site_spends\":0,\"unsure\":0,\"weeks\":2},\"docs\":{\"at\":1796738158},\"econ_monetary\":{\"activity\":{},\"days\":{\"D2026-12-08\":{\"state\":\"done\"}},\"flash_repaid\":{},\"house_retry\":{},\"notified\":{},\"paused\":{},\"refund_cover\":[],\"uncovered\":[]},\"econ_treasury\":{\"armed_at\":1793282162,\"bank_lent\":[[1796651762,1200000]],\"days\":{\"D2026-12-07\":{\"state\":\"done\"},\"D2026-12-08\":{\"state\":\"done\"}},\"flag_log\":[{\"by\":\"owner_fixture\",\"live\":true,\"ts\":1794146162,\"via\":\"chat\"}],\"settled\":{\"rc-0000-00000\":1796734562,\"rc-0001-07919\":1796730962,\"rc-0002-15838\":1796727362,\"rc-0003-23757\":1796723762,\"rc-0004-31676\":1796720162,\"rc-0005-39595\":1796716562,\"rc-0006-47514\":1796712962,\"rc-0007-55433\":1796709362,\"rc-0008-63352\":1796705762,\"rc-0009-71271\":1796702162,\"rc-0010-79190\":1796698562,\"rc-0011-87109\":1796694962},\"site_spends\":{},\"unsure\":{},\"week\":{\"budgets\":{\"achievements\":-1,\"activity\":3045678,\"launchpad\":1000000,\"levelup\":-1,\"misc\":350000,\"roomgames\":3500000,\"royalties\":300000,\"season\":124844,\"turf\":500000,\"welcome\":1500000},\"id\":\"W2026-12-07\",\"release_per_day\":700000,\"share\":5000000,\"spent\":{\"achievements\":640000,\"activity\":412500,\"launchpad\":150000,\"levelup\":1150000,\"misc\":12500,\"roomgames\":612345,\"royalties\":4210,\"season\":0,\"turf\":0,\"welcome\":80000}},\"weeks\":[{\"budgets\":{\"welcome\":1500000},\"id\":\"W2026-11-23\",\"release_per_day\":580000,\"share\":4100000,\"spent\":{\"levelup\":2310000,\"roomgames\":3400000,\"welcome\":1499000}},{\"budgets\":{\"welcome\":1500000},\"id\":\"W2026-11-30\",\"release_per_day\":640000,\"share\":4480000,\"spent\":{\"levelup\":2005500,\"misc\":350000,\"roomgames\":3499999,\"welcome\":1220000}}]},\"feature\":\"budget\",\"groups\":{\"achievements\":{\"budget\":-1,\"remaining\":3459403,\"spent\":640000},\"activity\":{\"budget\":3045678,\"remaining\":457693,\"spent\":412500},\"launchpad\":{\"budget\":1000000,\"remaining\":850000,\"spent\":150000},\"levelup\":{\"budget\":-1,\"remaining\":3459403,\"spent\":1150000},\"misc\":{\"budget\":350000,\"remaining\":337500,\"spent\":12500},\"roomgames\":{\"budget\":3500000,\"remaining\":387655,\"spent\":612345},\"royalties\":{\"budget\":300000,\"remaining\":295790,\"spent\":4210},\"season\":{\"budget\":124844,\"remaining\":83229,\"spent\":0},\"turf\":{\"budget\":500000,\"remaining\":142857,\"spent\":0},\"welcome\":{\"budget\":1500000,\"remaining\":1420000,\"spent\":80000}},\"hold\":{\"by\":\"owner_fixture\",\"since\":1796737802},\"hour\":4,\"pending\":{\"launchpad\":[],\"topups\":[]},\"v\":2,\"week_digest\":\"21650a2250bc0af7d1ede90fa2220827bfc76a9c36a31bdc4e9e760bb425ff56\"}"
  },
  "generated_by": "camfrog-bot tools/gen_budget_vectors.py --handover",
  "groups": {
@@ -12,9 +12,9 @@
    "spent": 640000
   },
   "activity": {
-   "budget": 0,
-   "remaining": 0,
-   "spent": 0
+   "budget": 3045678,
+   "remaining": 457693,
+   "spent": 412500
   },
   "launchpad": {
    "budget": 1000000,
@@ -66,7 +66,7 @@
    "bank_peak_days": 30,
    "bank_target": 2000000,
    "budget_achievements": -1,
-   "budget_activity": 0,
+   "budget_activity": 700000,
    "budget_launchpad": 1000000,
    "budget_levelup": -1,
    "budget_misc": 350000,
@@ -188,7 +188,7 @@
    "week": {
     "budgets": {
      "achievements": -1,
-     "activity": 0,
+     "activity": 3045678,
      "launchpad": 1000000,
      "levelup": -1,
      "misc": 350000,
@@ -203,7 +203,7 @@
     "share": 5000000,
     "spent": {
      "achievements": 640000,
-     "activity": 0,
+     "activity": 412500,
      "launchpad": 150000,
      "levelup": 1150000,
      "misc": 12500,
@@ -256,7 +256,7 @@
     "bank_peak_days": 30,
     "bank_target": 2000000,
     "budget_achievements": -1,
-    "budget_activity": 0,
+    "budget_activity": 700000,
     "budget_launchpad": 1000000,
     "budget_levelup": -1,
     "budget_misc": 350000,
@@ -352,6 +352,16 @@
      "policy": "issuance",
      "state": "failed",
      "ts": 1795918847.2030778
+    },
+    {
+     "amount": 2345678,
+     "dest": "reserve",
+     "done": 1796443201,
+     "key": "iss-fixture-W2026-11-30",
+     "policy": "issuance",
+     "source": "issuance",
+     "state": "done",
+     "ts": 1796443200.5
     },
     {
      "amount": 5093743,

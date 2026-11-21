@@ -45,7 +45,7 @@ test("the return fixture: pinned, what the site's real hand-back writes now (byt
   }
 });
 
-const EXP_SHA = "5c137c1217baba7fbf4e89f4267222a8b55e14c7fd0539ae66f73c1ee8be05e8";
+const EXP_SHA = "12d98ee58828743d028ec62d469cd4323aff753327c1fb33815de5f60b8b8021";
 test("the export fixture: pinned; Pepe's real remaining per group = the site's engine on the same inputs (parity of _tr_budget_left)", () => {
   const buf = lf(fs.readFileSync(EXP));
   assert.equal(sha(buf), EXP_SHA, "the bot's bytes, pinned (re-pin in both repos when the bot's export changes)");
@@ -65,6 +65,11 @@ test("the export fixture: pinned; Pepe's real remaining per group = the site's e
     assert.equal(E.budgetLeft(inp, c, g, p.at), p.groups[g].remaining, `${g} remaining`);
   }
   assert.ok(E.GROUPS.some((g) => p.groups[g].budget < 0) && E.GROUPS.some((g) => E.paceOf(c, g) > 0), "the case covers uncapped and paced groups");
+  // the activity group's budget carries the week's issuance (a done issuance mint the week before) and is paced: not 0 / 0 / 0
+  const iss = E.weekIssuance(inp, c, p.at);
+  assert.ok(iss > 0 && p.groups.activity.budget === E.pyInt(c.int("budget_activity", 0)) + iss && E.paceOf(c, "activity") > 0
+            && p.groups.activity.spent > 0 && p.groups.activity.remaining > 0 && p.groups.activity.remaining < p.groups.activity.budget - p.groups.activity.spent,
+            JSON.stringify({ iss, activity: p.groups.activity }));
 });
 
 test("the export fixture: Pepe's real export imports and verifies with 0 difference on every group", async () => {
@@ -83,6 +88,10 @@ test("the export fixture: Pepe's real export imports and verifies with 0 differe
   if (bal !== want) await X.P.move({ key: "contract-balance", legs: bal > want ? [["incentives", want - bal], ["reserve", bal - want]] : [["reserve", bal - want], ["incentives", want - bal]], flow: "test", via: "test" });
   const ex = { text: f.export.text, sha: f.export.sha, size: f.export.size, p: JSON.parse(f.export.text) };
   assert.equal(sha(Buffer.from(ex.text, "utf8")), ex.sha);
+  // Pepe's Fed mints of the window (the issuance the activity budget carries): the site's own mint records
+  for (const m of (st.inputs || {}).mints || []) {
+    await X.runQuery("INSERT OR REPLACE INTO policy_mints (key, rec, ts, created) VALUES (?, ?, ?, ?)", [m.key, JSON.stringify(m), Number(m.ts), Date.now()]);
+  }
   await X.freeze(true);
   await X.push(ex.p.econ_treasury, ex.p.econ_monetary);
   // the pool's legs are all older than the export's balance_at? (the boot's import ran now, Pepe's refresh time is the fixture's)
@@ -90,6 +99,7 @@ test("the export fixture: Pepe's real export imports and verifies with 0 differe
   await X.K.report(ex, { tag: "contract", docsAt: Math.floor(Date.now() / 1000) });
   const r = await X.imp(ex);
   assert.deepEqual(r.verify.differs, [], JSON.stringify(r.verify.diff));
+  assert.ok(r.verify.values.activity.site.budget > 700000 && r.verify.values.activity.site.remaining === ex.p.groups.activity.remaining, "activity's issuance-based budget, equal");
   const v = await X.BH.verifyBudget({ key: ex.sha });
   assert.deepEqual(v.lines.filter((l) => l.level === "FAIL"), []);
 });
