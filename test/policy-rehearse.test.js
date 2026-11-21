@@ -646,3 +646,28 @@ test("the CLI end to end in its own process (no SECRET_KEY): status, setup, insp
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /REFUSED: .*was undone/);
 });
+
+// 1.99apm: the supply is compared within half a point (points are whole; the Bank / Market-maker vault cash carries fractions): an equal
+// x.5 supply reads PASS in cutcheck (it used to compare int(before) with the fraction: "0.5 unexplained") - a real 1-point gap still FAILs
+test("cutcheck and tick: an equal x.5 supply reconciles; a 1-point difference still fails", async () => {
+  assert.equal(R.supplyMatches(100.5, 100.5), true);
+  assert.equal(R.supplyMatches(100, 100.4), true);
+  assert.equal(R.supplyMatches(101.5, 100.5), false);
+  assert.equal(R.supplyMatches(100, 100.5), false, "half a point is not equal");
+  assert.equal(R.supplyMatches(NaN, 1), false);
+  const A0 = require(path.join(repo, "policy", "apply"));
+  const real = A0.base;
+  let extra = 0.5;
+  A0.base = async (...a) => (await real(...a)) + extra;
+  try {
+    const snap = await R.snapshot();
+    assert.ok(String(snap.supply).endsWith(".5"), String(snap.supply));
+    const f = path.join(tmp, "before-half.json");
+    fs.writeFileSync(f, JSON.stringify(snap));
+    let cc = await R.cutcheck({ before: f });
+    assert.ok(cc.summary.some((l) => /^PASS supply reconciled: /.test(l)), cc.summary.join("\n"));
+    extra = 1.5;
+    cc = await R.cutcheck({ before: f });
+    assert.ok(cc.summary.some((l) => /^FAIL supply reconciled: .* 1 unexplained/.test(l)), cc.summary.join("\n"));
+  } finally { A0.base = real; }
+});

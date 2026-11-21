@@ -105,6 +105,9 @@ const under = (p, root) => { const a = norm(p).toLowerCase(), r = norm(root).toL
 const iso = (s) => new Date(Math.round(Number(s) * 1000)).toISOString().replace(".000Z", "Z");
 const int = (v) => Math.trunc(Number(v) || 0);
 const fmt = (n) => (n === null || n === undefined ? "-" : typeof n === "number" ? Math.trunc(n).toLocaleString("en-US") : String(n));
+/** 1.99apm: two supplies are the same when they differ by less than half a point - points are whole; the Bank / Market-maker cash in
+ *  the vaults carries fractions, so a supply can read x.5 on both sides (an int() of one side was a false "0.5 unexplained" FAIL). */
+const supplyMatches = (got, want) => Number.isFinite(Number(got)) && Number.isFinite(Number(want)) && Math.abs(Number(got) - Number(want)) < 0.5;
 
 /** The database the tool may open -> its resolved path. Every check runs before SQLite loads. */
 function guard(db, env = process.env, { prodDb = PROD_DB, prodTrees = PROD_TREES } = {}) {
@@ -507,7 +510,7 @@ async function tick(o) {
     if (!hints.length) hints.push("nothing due (already ran / recorded for this tag?) - see inspect");
   }
   const supply = { before: s0, after: s1, delta: s1 - s0, expected: expect,
-                   note: expect === null ? "not checked (no live run in this pass)" : s1 - s0 === expect ? "reconciled" : `differs by ${fmt(s1 - s0 - expect)} - other activity on this database during the pass?` };
+                   note: expect === null ? "not checked (no live run in this pass)" : supplyMatches(s1 - s0, expect) ? "reconciled" : `differs by ${fmt(s1 - s0 - expect)} - other activity on this database during the pass?` };
   const summary = [`tick ${o.leg} tag ${o.tag} at ${iso(o.at)}: engines ${Object.entries(modes).map(([e, x]) => `${e}=${x}`).join(" ")}`,
                    `ran: ${ran.length ? ran.join("; ") : "nothing" + (hints.length ? " (" + hints.join("; ") + ")" : "")}`,
                    `supply ${fmt(s0)} -> ${fmt(s1)} (${s1 - s0 >= 0 ? "+" : ""}${fmt(s1 - s0)}; expected ${expect === null ? "-" : fmt(expect)}: ${supply.note})`,
@@ -865,10 +868,11 @@ async function cutcheck(o) {
          `${otherBurned ? ` (Pepe's burns ${fmt(otherBurned)} PAT)` : ""}; rows ${Object.entries(grew).map(([t, n]) => `${t} ${n > 0 ? "+" : ""}${n}`).join(", ") || "none"}`);
   }
   const burned = siteBurned + otherBurned;
-  const expect = int(before.supply) - burned + minted;
-  add(now.supply === expect, `supply reconciled: ${fmt(before.supply)} -> ${fmt(now.supply)}` +
+  const expect = Number(before.supply) - burned + minted;
+  const reconciled = supplyMatches(now.supply, expect);
+  add(reconciled, `supply reconciled: ${fmt(before.supply)} -> ${fmt(now.supply)}` +
       `${burned ? `; burned ${fmt(burned)}` : ""}${minted ? `; minted ${fmt(minted)}` : ""}${burned || minted ? " since the snapshot" : " (no burn or mint since the snapshot)"}` +
-      `${now.supply === expect ? "" : ` - expected ${fmt(expect)}, ${fmt(now.supply - expect)} unexplained (run it again if a burn landed while it read)`}`);
+      `${reconciled ? "" : ` - expected ${fmt(expect)}, ${fmt(now.supply - expect)} unexplained (run it again if a burn landed while it read)`}`);
   return { summary: lines, before, now, missing, rerun, problems: bad, new_moves: newMoves.slice(0, 50) };
 }
 
@@ -940,6 +944,6 @@ if (require.main === module) {
     process.exitCode = e.refused ? 2 : 1;
   });
 }
-module.exports = { guard, valid, transfers, wanted, reached, previewLeg, setup, undo, tick, inspect, status, snapshot, cutcheck, verdictOf, withClock,
+module.exports = { guard, valid, transfers, wanted, reached, previewLeg, setup, undo, tick, inspect, status, snapshot, cutcheck, verdictOf, withClock, supplyMatches,
                    inWindow, nearRun, noticeRisk, noTelegram, openSetups, main, parseArgs, LEGS, SOURCES, TRACKED, BURN_AMOUNT, MARGIN_DEFAULT,
                    _setRealNow: (fn) => { realNow = fn || (() => Date.now()); } };

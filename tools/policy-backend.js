@@ -19,6 +19,20 @@
 //   node tools/policy-backend.js --actor=<who> pause|resume <cfg|budget|staking_ops|loans_desk|features> --note "why"
 //                                             # PO-2: the same for a FEATURE (policy_ownership.paused): a paused cfg refuses every
 //                                             # edit of the economy settings (423); the readers keep reading.
+//   node tools/policy-backend.js budget drain                       # 1.99apm, the incentive week's hand-over (read-only): every drain
+//                                             # check PASS / FAIL (frozen here, Pepe's report + his drain, no run moving, no open
+//                                             # effect, his push since the freeze); exit 1 on any FAIL
+//   node tools/policy-backend.js --actor=<an owner login> budget import --file=<export> --sha=<64 hex> --size=<bytes> [--dry-run]
+//                                             # [--force --note "why"]: Pepe's export -> the site's week record as absolute totals, one
+//                                             # transaction, idempotent by sha; --dry-run prints what it would write (no owner needed)
+//   node tools/policy-backend.js budget verify [--key=<sha>]        # read-only: per group budget / spent / remaining at the export's
+//                                             # instant = Pepe's, the week now, the legacy claims; exit 1 on any FAIL
+//   node tools/policy-backend.js --actor=<an owner login> budget flip --key=<sha> --note "why" [--check] [--force=<group,group>]
+//                                             # cutting -> site (every check must pass; --check prints them and writes nothing)
+//   node tools/policy-backend.js budget export --out=<file>         # read-only: what a rollback would hand back now (owner site)
+//   node tools/policy-backend.js budget smoke --since=<unix s>      # read-only: a keyed !beg paid once, a level-up claim settled in one
+//                                             # transaction, the gang tick, Pepe's report since then
+//   import / flip WRITE - on prod only with the owner's explicit go; --actor must hold Pepe's owner role.
 //   --dir=<folder with myapp.db>              # run against that folder's database (default: the current directory)
 // PO-1 review: it never opens a database that isn't there - with no ./myapp.db (the wrong directory) every command stops
 // (exit 2) instead of creating an empty one, and pause / resume also refuse a database without the site's users and
@@ -195,6 +209,9 @@ async function gather(opts = {}) {
   const since = new Date(Date.now() - 6 * 86400e3).toISOString().slice(0, 10);
   out.dualChecks = await q("SELECT day, consumer, checks, diffs FROM policy_cfg_dualcheck WHERE day >= ? ORDER BY day, consumer", [since], "policy_cfg_dualcheck");
   out.dualDiffs = await q("SELECT day, consumer, key, push, site, n FROM policy_cfg_dualread WHERE day >= ? ORDER BY last_ts DESC LIMIT 20", [since], "policy_cfg_dualread");
+  // 1.99apm: the incentive week's hand-over (the budget row, the freeze, Pepe's reports, the imports, the flips) - SELECTs only
+  try { out.budgetHandover = await require(path.join(__dirname, "..", "policy", "budgethandover")).readState({ q, full: true }); } catch (e) { out.budgetHandover = null; }
+  out.mttGuarantees = ((await q("SELECT value FROM casino_settings WHERE key = 'mtt_guarantees'", [], "casino_settings"))[0] || {}).value || "off";
   // review of PO-2: the evidence window (every day in it must carry its evidence)
   const ev = evidenceDays(opts.since);
   out.evidence = { from: ev.from, today: ev.today, days: ev.days, since: opts.since || null,
@@ -234,6 +251,7 @@ function printStatus(s) {
                 (d.ok !== null && d.ok !== undefined && Number(d.ok) === 0 ? ` - ${(d.blocking || []).slice(0, 3).join(" | ") || d.final || "?"}` : ""));
   }
   const mk = (m, pending) => (m === null || m === undefined ? (pending ? "pending" : "-") : Number(m) ? "✓" : "✗");
+  if (s.budgetHandover) console.log(budgetStatusLine(s.budgetHandover));      // 1.99apm
   for (const b of (s.budgetShadow || []).slice(-7)) {               // 1.99aop
     console.log(`budget   ${b.period} ${b.ok === null || b.ok === undefined ? "open" : Number(b.ok) ? "clean" : "NOT clean"} (${b.attempts} attempt(s))${b.final ? " " + b.final : ""}${(b.blocking || []).length ? ": " + b.blocking.slice(0, 3).join(" | ") : ""}`);
   }
@@ -293,6 +311,7 @@ function preflight(s, { budget = false } = {}) {
   add("INFO", "last W record", s.lastW ? `${s.lastW.epoch} ${s.lastW.state || "?"}${s.lastW.source ? " (policy_runs)" : " (notified / audit / digest_sent: Pepe's half)"}` : "none pushed");
   for (const r of derivedChecks(s)) add(r.level, r.check, r.detail);
   for (const r of budgetChecks(s, { strict: budget })) add(r.level, r.check, r.detail);
+  for (const r of budgetHandoverChecks(s, { strict: budget })) add(r.level, r.check, r.detail);
   add("INFO", "Pepe's half", "!econ policy status: pvault unsure/outbox, corrections unsure/paying, pools outbox/uncertain/inbox, policy outbox + dead letters, capital outbox, the last W record");
   // PO-2: the config store
   if (!s.cfg.store) add("FAIL", "config store", "policy_cfg isn't there - a site before PO-2");
@@ -312,7 +331,15 @@ function budgetChecks(s, { strict = false, now = Date.now() } = {}) {
   const out = [];
   const bad = strict ? "FAIL" : "WARN";
   const add = (level, check, detail) => out.push({ level, check, detail });
-  const rows = s.budgetShadow || [];
+  // 1.99apm: once the site owns the week no shadow row is written (budgetshadow.pass skips) - the drift gate is retired, one INFO line
+  const bo = (s.features || {}).budget || {};
+  if (bo.owner === "site") {
+    add("INFO", "budget drift gate", `the site owns the week since ${bo.since ? isoZ(bo.since) : "?"}${bo.handover_key ? ` (hand-over ${k12(bo.handover_key)})` : ""} - the drift gate is retired`);
+    return out;
+  }
+  // 1.99apm: after a rollback the policy days the site owned (flip day .. return day) carry no shadow row: left out, never counted as missing
+  const siteDays = siteOwnedDays(s);
+  const rows = (s.budgetShadow || []).filter((r) => !(/^D/.test(String(r.period)) && siteDays.has(String(r.period).slice(1))));
   const days = rows.filter((r) => /^D\d{4}-\d{2}-\d{2}$/.test(String(r.period)));
   if (!days.length) {
     add(strict ? "FAIL" : "INFO", "budget drift recorded every day", "not running yet (no shadow:budget row)");
@@ -321,10 +348,12 @@ function budgetChecks(s, { strict = false, now = Date.now() } = {}) {
   const today = utcDay(now - 4 * 3600e3);                             // the policy day in progress (04:00 UTC to 04:00 UTC)
   const have = new Map(days.map((r) => [r.period.slice(1), r]));
   const span = [];
-  for (let t = Date.parse(days[0].period.slice(1) + "T00:00:00Z"); utcDay(t) < today && span.length < 120; t += DAY_MS) span.push(utcDay(t));
+  for (let t = Date.parse(days[0].period.slice(1) + "T00:00:00Z"); utcDay(t) < today && span.length < 120; t += DAY_MS) if (!siteDays.has(utcDay(t))) span.push(utcDay(t));
   const missing = span.filter((d) => !have.has(d));
+  const skipped = [...siteDays].filter((d) => d >= days[0].period.slice(1) && d < today).sort();
   add(missing.length ? bad : span.length ? "PASS" : "INFO", `budget drift recorded every day ${span.length ? `${span[0]}..${span[span.length - 1]}` : ""}`.trim(),
-      missing.length ? `no row: ${missing.slice(0, 14).join(", ")}` : span.length ? `${span.length} day(s)` : "no complete day yet");
+      (missing.length ? `no row: ${missing.slice(0, 14).join(", ")}` : span.length ? `${span.length} day(s)` : "no complete day yet") +
+      (skipped.length ? ` · site-owned: ${skipped.join(", ")}` : ""));
   const lastN = span.slice(-BUDGET_STREAK_DAYS);
   const notOk = lastN.filter((d) => !have.has(d) || Number(have.get(d).ok) !== 1);
   if (lastN.length < BUDGET_STREAK_DAYS) add(strict ? "FAIL" : "INFO", `budget drift 0 per group for ${BUDGET_STREAK_DAYS} consecutive days`, `only ${lastN.length} complete day(s) so far`);
@@ -336,6 +365,97 @@ function budgetChecks(s, { strict = false, now = Date.now() } = {}) {
   const open = weeks.filter((r) => Number(r.ok) !== 1);
   if (!weeks.length) add("INFO", "closed weeks reconcile", "no closed week compared yet");
   else add(open.length ? bad : "PASS", "closed weeks reconcile", open.length ? `${open[0].period}: ${(open[0].blocking || []).slice(0, 4).join(" | ") || "open"}` : weeks.map((r) => r.period).join(", "));
+  return out;
+}
+/** 1.99apm: the policy days the site owned the week in a hand-over that was rolled back (budget_flip:<key> with returned_at):
+ *  flip day .. return day. -> Set of YYYY-MM-DD */
+function siteOwnedDays(s) {
+  const out = new Set();
+  const flips = (s.budgetHandover || {}).flips || {};
+  const pday = (ms) => utcDay(Number(ms) - 4 * 3600e3);                 // the policy day (04:00 UTC to 04:00 UTC)
+  for (const f of Object.values(flips)) {
+    if (!f || !f.at || !f.returned_at) continue;
+    for (let t = Date.parse(pday(f.at) + "T00:00:00Z"); utcDay(t) <= pday(f.returned_at) && out.size < 400; t += DAY_MS) out.add(utcDay(t));
+  }
+  return out;
+}
+const k12 = (k) => String(k || "").slice(0, 12);
+const isoZ = (ms) => (ms ? new Date(Number(ms)).toISOString().slice(0, 19).replace("T", " ") + "Z" : "-");
+/** 1.99apm: the `status` line of the incentive week's hand-over. */
+function budgetStatusLine(h) {
+  const o = h.own || {};
+  const p = h.pepe;
+  const age = p && p.received_at ? Math.round((h.now - Number(p.received_at)) / 1000) : null;
+  const flip = Object.entries(h.flips || {}).filter(([, f]) => f && !f.returned_at).map(([k]) => k12(k))[0] || "-";
+  return `budget   owner ${o.owner || "pepe"}${o.since ? " since " + isoZ(o.since) : ""}${o.by ? " by " + o.by : ""}` +
+         ` · Pepe ${p ? `${p.mode || "?"} (report ${age} s old)` : "no report"} · export ${k12(p && p.export && p.export.sha) || "-"} · import ${k12(h.imp && h.imp.key) || "-"} · flip ${flip}` +
+         (o.return_sha ? ` · BEING HANDED BACK ${k12(o.return_sha)}` : "");
+}
+const GUARD_DAYS = 7;
+/** 1.99apm: the go / no-go lines of the incentive week's hand-over (`preflight --for=budget` = strict). -> [{level, check, detail}] */
+function budgetHandoverChecks(s, { strict = false, now = Date.now() } = {}) {
+  const out = [];
+  const add = (level, check, detail) => out.push({ level, check, detail });
+  const h = s.budgetHandover;
+  if (!h) { add(strict ? "FAIL" : "INFO", "budget hand-over", "the hand-over state can't be read on this site"); return out; }
+  const BH = require(path.join(__dirname, "..", "policy", "budgethandover"));
+  const own = h.own || {};
+  const pre = [];
+  if (h.engines.treasury.mode !== "live" || h.engines.monetary.mode !== "live") pre.push(`engines treasury ${h.engines.treasury.mode} / monetary ${h.engines.monetary.mode}`);
+  if (h.cfgOwner !== "site") pre.push(`settings ${h.cfgOwner}`);
+  if (!h.poolsLive) pre.push("pools not live");
+  if (!h.fedLive) pre.push("Fed not live");
+  add(pre.length ? (strict ? "FAIL" : "INFO") : "PASS", "budget hand-over prerequisites: engines on the site, settings on the site, pools and Fed live", pre.join(", ") || "yes");
+  // guard hits: Pepe's per-day counts over the last 7 complete UTC days, each with the switch on
+  const days = [];
+  for (let i = GUARD_DAYS; i >= 1; i--) days.push(utcDay(now - i * DAY_MS));
+  const pd = h.pepeDays || { guard: {}, on: [] };
+  const on = new Set(Array.isArray(pd.on) ? pd.on : []);
+  const covered = days.filter((d) => on.has(d));
+  const gTitle = `budget guard hits 0 for ${GUARD_DAYS} days (Pepe's reports)`;
+  if (covered.length === GUARD_DAYS) {
+    const hits = {};
+    for (const d of days) for (const [k, n] of Object.entries((pd.guard || {})[d] || {})) if (Number(n)) hits[k] = (hits[k] || 0) + Number(n);
+    add(Object.keys(hits).length ? "FAIL" : "PASS", gTitle,
+        Object.keys(hits).length ? Object.entries(hits).map(([k, n]) => `${k} ${n}`).join(", ") : `${days[0]}..${days[days.length - 1]}, the switch on every day`);
+  } else {
+    add("INFO", gTitle, covered.length ? `only ${covered.length} of ${GUARD_DAYS} days with the switch on reported here (${covered.join(", ")})`
+      : "no report with the budget on here (prod is dark until the flip) - read it on staging: node tools/policy-backend.js --dir=/home/PATV-staging preflight --for=budget, or budget_client.json guard_hits on PEPESTAGE");
+  }
+  const p = h.pepe;
+  const age = p && p.received_at ? Math.round((h.now - Number(p.received_at)) / 1000) : null;
+  const held = !!(p && p.hold && p.hold.on && p.hold.state === "frozen");
+  const fresh = held && age !== null && age <= BH.REPORT_FRESH_IMPORT_S;
+  if (own.return_sha) add("WARN", "budget freeze", `being handed back (${k12(own.return_sha)}) - finish the rollback (confirm) or cancel it`);
+  else if (own.owner === "pepe") add("INFO", "budget freeze", "not frozen (Pepe owns the week)");
+  else if (own.owner === "site") add("INFO", "budget freeze", `the site owns the week since ${isoZ(own.since)} (hand-over ${k12(own.handover_key)})`);
+  else add(fresh ? "PASS" : "FAIL", "budget freeze", fresh ? `frozen since ${isoZ(own.since)} by ${own.by || "?"} (Pepe held, report ${age} s old)`
+                                                          : `cutting since ${isoZ(own.since)}, but Pepe's report is ${p ? `${age} s old${held ? "" : ", not held"}` : "missing"}`);
+  const cutting = own.owner === "cutting" && !own.return_sha;
+  if (cutting) {
+    const dl = BH.drainLines(h);
+    const bad = dl.filter((l) => l.level === "FAIL");
+    add(bad.length ? "FAIL" : "PASS", "budget drain", bad.length ? bad.map((l) => `${l.check}: ${l.detail}`).join(" | ") : dl.filter((l) => l.level === "PASS").map((l) => l.check).join(" · "));
+    const imp = h.imp, ex = h.export;
+    if (!imp || !ex) add(strict ? "FAIL" : "WARN", "budget import = Pepe's export", "no import yet (tools/policy-backend.js budget import)");
+    else {
+      const why = [];
+      if (!p || !p.export || p.export.sha !== imp.key) why.push(`Pepe reports export ${k12(p && p.export && p.export.sha) || "-"}, the import is ${k12(imp.key)}`);
+      if (p && p.week_digest !== ex.week_digest) why.push("his week digest differs from the import's");
+      if (p && Number(p.week_changed_at) > Number(ex.at)) why.push("his week changed after the export");
+      add(why.length ? "FAIL" : "PASS", "budget import = Pepe's export", why.join("; ") || `${k12(imp.key)} = his report's export, the same week digest`);
+      const dd = BH.docsDiff(ex.econ_treasury || {}, h.docs ? h.docs.treasury : null);
+      add(dd.length ? "FAIL" : "PASS", "budget: Pepe's pushed record = the import", dd.slice(0, 8).join(", ") || "the same week, spent per group, settled and unsure ids");
+      const differs = (imp.verify || {}).differs || [];
+      add(differs.length ? "FAIL" : "PASS", "budget verify at the export = 0 diff", differs.length ? `differs on ${differs.join(", ")} (the flip refuses unless forced on exactly those)` : "0 on every group (at the import)");
+    }
+  } else {
+    add("INFO", "budget drain", `not frozen (owner ${own.owner})`);
+    add("INFO", "budget import = Pepe's export", own.owner === "site" ? `the site owns the week (hand-over ${k12(own.handover_key)})` : "not frozen");
+  }
+  let h2b = null;
+  try { h2b = require(path.join(__dirname, "..", "casino", "mttbudget")).H2B_AT; } catch (e) { h2b = null; }
+  add("INFO", "casino guarantees", `their start (casino/mttbudget.js) ${h2b ? isoZ(h2b) : "?"}${h2b ? (now >= h2b ? " (past)" : " (ahead)") : ""} · mtt_guarantees ${s.mttGuarantees || "off"}`);
   return out;
 }
 /** PO-4: the derived dual read + the weekly shadow audit (H2a gate 5: "PO-4's derived dual read clean on a Monday and the shadow
@@ -486,6 +606,115 @@ async function requireSiteTables(db) {
   }
 }
 
+// ── 1.99apm: the incentive week's hand-over (budget drain | import | verify | flip | export | smoke) ──
+const arg = (argv, name) => { const a = argv.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
+const fmtN = (n) => (n === null || n === undefined ? "-" : Number(n).toLocaleString("en-US"));
+function printLines(lines) { for (const l of lines) console.log(`${l.level.padEnd(4)}  ${l.check}: ${l.detail}`); }
+/** The import's answer as the runbook shows it (section 4.3 of the hand-over notes: checks, writes, the per-group table). */
+function printImport(r) {
+  const v = r.verify || {};
+  const ex = r.export || {};
+  const head = r.dup ? `budget import ${k12(r.key)} (already imported at ${isoZ(r.at)} by ${r.by || "?"} - nothing written)` : `budget import ${k12(r.key)} (${r.dry_run ? "dry run" : "written"})`;
+  console.log(head);
+  if (r.dup) return;
+  console.log(`  export   ${fmtN(ex.size)} bytes · taken ${isoZ(ex.at * 1000)} by ${ex.by || "?"} under the hold since ${ex.hold ? isoZ(Number(ex.hold.since) * 1000) : "-"} · bot ${ex.bot_version || "?"}`);
+  console.log(`  checks   PASS size · PASS sha256 · PASS v2 · ${(r.checks || []).map(([n, d]) => `PASS ${n}${d ? ` (${d})` : ""}`).join(" · ")}`);
+  const rows = r.rows || {};
+  console.log(`  writes   incentive_weeks ${rows.weeks} · incentive_spends ${rows.spends} (absolute totals) · incentive_settled ${fmtN(rows.settled_new)} (uncounted markers; ${fmtN(rows.settled_kept)} already there)` +
+              `${rows.replaced ? ` · replaced ${k12(rows.replaced.key)} (${rows.replaced.spends} rows, ${rows.replaced.settled} markers)` : ""} · policy_handovers 1 · points rows 0 · balances unchanged`);
+  console.log(`  week ${v.week} at the export (${isoZ(ex.at * 1000)}, incentive pool ${fmtN((v.balance || {}).site)}${(v.balance || {}).site !== (v.balance || {}).pepe ? ` - Pepe's ${fmtN((v.balance || {}).pepe)}` : ""}):`);
+  console.log(`    ${"group".padEnd(13)}${"budget".padStart(13)}${"spent".padStart(13)}${"remaining".padStart(13)}${"Pepe's remaining".padStart(19)}${"diff".padStart(9)}`);
+  for (const [g, x] of Object.entries(v.values || {})) {
+    const d = (v.diff || {})[g] || {};
+    const diff = d.budget || d.spent || d.remaining ? `${d.budget ? "b" + d.budget + " " : ""}${d.spent ? "s" + d.spent + " " : ""}${d.remaining ? d.remaining : ""}`.trim() : "0";
+    console.log(`    ${g.padEnd(13)}${fmtN(x.site.budget).padStart(13)}${fmtN(x.site.spent).padStart(13)}${fmtN(x.site.remaining).padStart(13)}${fmtN(x.pepe.remaining).padStart(19)}${diff.padStart(9)}`);
+  }
+  console.log(`  closed weeks  ${(v.weeks || []).slice(1).join(" · ") || "-"} (spent per group in the verify record)`);
+  console.log(r.dry_run ? "  -> nothing written (dry run)" : `  -> next: budget verify, then the flip (budget flip --key=${r.key} --check)`);
+}
+async function budgetCmd(sub, argv, db) {
+  const BH = require(path.join(__dirname, "..", "policy", "budgethandover"));
+  const actor = (arg(argv, "actor") || "").trim();
+  const fail = (e) => {
+    if (e && e.code && e.status) { console.error(`REFUSED ${e.code}: ${e.message}`); return e.status >= 500 ? 1 : 2; }
+    throw e;
+  };
+  if (sub === "drain") {
+    const d = await BH.drain();
+    printLines(d.lines);
+    console.log(`drain: ${d.ok ? "PASS" : "FAIL"}`);
+    return d.ok ? 0 : 1;
+  }
+  if (sub === "verify") {
+    try {
+      const v = await BH.verifyBudget({ key: arg(argv, "key") });
+      printLines(v.lines);
+      console.log(`verify ${k12(v.key)} (${v.state}): ${v.ok ? "PASS" : "FAIL"}`);
+      return v.ok ? 0 : 1;
+    } catch (e) { return fail(e); }
+  }
+  if (sub === "export") {
+    const out = arg(argv, "out");
+    if (!out) throw new Error("usage: budget export --out=<file>");
+    try {
+      const ex = await BH.exportNow({ actor: actor || "operator" });
+      fs.writeFileSync(path.resolve(out), ex.text, "ascii");
+      console.log(`budget export (what a rollback would hand back now): ${path.resolve(out)} · ${fmtN(ex.size)} bytes · sha256 ${ex.sha} · week ${ex.p.week.id} · ${ex.p.weeks.length} closed week(s) · ${ex.p.counts.settled} settled claim(s) - nothing changed`);
+      return 0;
+    } catch (e) { return fail(e); }
+  }
+  if (sub === "smoke") {
+    const since = Number(arg(argv, "since"));
+    if (!Number.isFinite(since) || since <= 0) throw new Error("usage: budget smoke --since=<unix seconds of the flip>");
+    const r = await BH.smokeLines({ since });
+    printLines(r.lines);
+    console.log(`smoke: ${r.ok ? "no FAIL" : "FAIL"}`);
+    return r.ok ? 0 : 1;
+  }
+  if (sub === "import") {
+    const file = arg(argv, "file"), sha = arg(argv, "sha"), size = arg(argv, "size");
+    if (!file || !sha || !size) throw new Error("usage: --actor=<an owner login> budget import --file=<export> --sha=<64 hex> --size=<bytes> [--dry-run] [--force --note \"why\"]");
+    const dryRun = argv.includes("--dry-run");
+    if (!actor) throw new Error("say who is doing it: --actor=<an owner login> (any name for a --dry-run)");
+    if (!dryRun) await requireSiteTables(db);
+    let bytes;
+    try { bytes = fs.readFileSync(path.resolve(file)); } catch (e) { throw new Error(`can't read ${file}: ${e.message}`); }
+    try {
+      const r = await BH.importBudget({ text: bytes, sha: String(sha).toLowerCase(), size: Number(size), actor, dryRun, force: argv.includes("--force"), note: noteArg(argv) || null });
+      printImport(r);
+      return 0;
+    } catch (e) { return fail(e); }
+  }
+  if (sub === "flip") {
+    const key = arg(argv, "key");
+    if (!key) throw new Error("usage: --actor=<an owner login> budget flip --key=<sha> --note \"why\" [--check] [--force=<group,group>]");
+    const check = argv.includes("--check");
+    const force = (arg(argv, "force") || "").split(",").map((x) => x.trim()).filter(Boolean);
+    let who = actor || "check";
+    try {
+      if (!check) {
+        await requireSiteTables(db);
+        who = await require(path.join(__dirname, "..", "policy", "handover")).ownerActor(actor);
+        if (String(noteArg(argv) || "").trim().length < 3) throw new Error('say why: --note "..." (the flip is logged with it and every admin is told)');
+      }
+      const r = await BH.flipBudget({ key, actor: `${who} (cli)`.slice(0, 60), auditId: `cli:${who}`, via: "cli", note: noteArg(argv) || null, check, force });
+      for (const c of r.checks || []) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.code}: ${c.detail}`);
+      if (check) { console.log(r.dup ? "flip: already done (dup)" : `flip --check: ${r.ok ? "every check PASS - nothing written" : "REFUSED - nothing written"}`); return r.ok ? 0 : 2; }
+      console.log(r.dup ? "flip: already done (dup)" : `flip: done - the site owns the week ${r.week} (hand-over ${k12(r.key)})${r.forced && r.forced.length ? ` FORCED on ${r.forced.join(", ")}` : ""}` +
+                  ` · claims to sweep: incentives ${r.claims.incentives.n} (${fmtN(r.claims.incentives.sum)} PAT), flash ${r.claims.flash.n}`);
+      return 0;
+    } catch (e) {
+      if (e && e.code && e.status) {
+        for (const c of ((e.extra || {}).checks) || []) console.log(`${c.ok ? "PASS" : "FAIL"}  ${c.code}: ${c.detail}`);
+        console.error(`flip: REFUSED ${e.code}: ${e.message}`);
+        return e.status >= 500 ? 1 : 2;
+      }
+      throw e;
+    }
+  }
+  throw new Error("usage: node tools/policy-backend.js budget <drain|import|verify|flip|export|smoke> (see the header)");
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const words = [];
@@ -496,6 +725,11 @@ async function main() {
   const [cmd = "status", target] = words;
   const sinceArg = (argv.find((a) => a.startsWith("--since=")) || "").slice(8) || null;
   const db = siteDb(argv);
+  if (cmd === "budget") {                            // 1.99apm: the incentive week's hand-over tools
+    const code = await budgetCmd(target, argv, db);
+    await require(path.join(__dirname, "..", "policy", "budgethandover")).flushAlerts();
+    process.exit(code);
+  }
   if (cmd === "pause" || cmd === "resume") {
     await requireSiteTables(db);
     await pauseCmd(cmd, target, argv);
@@ -515,4 +749,5 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
-module.exports = { gather, preflight, printStatus, evidenceChecks, evidenceDays, versionOf, siteVersion, derivedChecks, budgetChecks };
+module.exports = { gather, preflight, printStatus, evidenceChecks, evidenceDays, versionOf, siteVersion, derivedChecks, budgetChecks, budgetHandoverChecks, siteOwnedDays,
+                   budgetStatusLine, budgetCmd };
