@@ -597,6 +597,15 @@ test("while the week is being handed back the engines read the site's own record
   void ex;
 });
 
+test("frozen for the hand-over (cutting, nothing handed back) the engines still read Pepe's pushed week", async () => {
+  const G = X.R("policy", "gather");
+  await X.freeze(true);
+  const own = await owner();
+  assert.deepEqual([own.owner, own.return_sha || null], ["cutting", null]);
+  const stale = { week: { id: WEEK, budgets: {}, spent: { roomgames: 1 }, share: null, release_per_day: null } };
+  assert.equal((await G.week(stale, T0 / 1000)).spent.roomgames, 1, "frozen only: Pepe's doc is still the week");
+});
+
 test("the order guards: the config's rollback and the engines' are refused while the budget is frozen for its hand-over", async () => {
   await X.freeze(true);
   X.PC.forget();
