@@ -199,6 +199,11 @@ async function smokeStep(lines, o) {
   const b2 = await B().spend(body);
   lines.push(L(a.json.state === "paid" && b2.json.dup === true && b2.json.state === "paid", `keyed spend ${k12(key)}...: ${a.json.state}${a.json.code ? " " + a.json.code : ""}, again ${b2.json.dup ? "dup" : "NOT dup"}`));
   const F = R("funding");
+  if (F.vaultFor("levelup") !== "incentives") {
+    lines.push(`INFO website grant: levelup isn't paid by the incentive budget on this copy (its route: ${F.vaultFor("levelup") || "none"} - Pepe's funding sync sets it) - skipped`);
+    if (o.gang) await gangtick(o, lines);
+    return;
+  }
   const t = await F.takeFundsRef("levelup", int(o.amount) || 100, String(o.user), "levelup");
   const row = t.ok ? (await R("dbUtils").getQuery("SELECT settled FROM reserve_claims WHERE claimId = ?", [t.claimId]))[0] : null;
   const counted = t.ok ? (await R("dbUtils").getQuery("SELECT grp, source FROM incentive_settled WHERE claim_id = ?", [t.claimId]))[0] : null;
@@ -290,6 +295,9 @@ async function poolRefusal(o) {
   validTag(o); noWindow();
   if (!o.user) refuse("--user=<a test account id> is required (the refused spends name it)");
   if (!(await B().isSite())) refuse("pool-refusal: the site must own the week (run it after the sequence)");
+  const F0 = R("funding");
+  const routes = ["new_account", "levelup"].filter((f) => F0.vaultFor(f) !== "incentives");
+  if (routes.length) refuse(`pool-refusal: ${routes.join(", ")} isn't paid by the incentive budget on this copy (Pepe's funding sync sets the routes) - nothing moved`);
   const amount = Math.max(2, int(o.amount) || 1000);
   const inc = await P().balance("incentives");
   const lines = [];
@@ -342,7 +350,7 @@ async function siteKill(o) {
   const sup0 = await supply(), inc0 = await P().balance("incentives"), rows0 = await count("incentive_spends");
   const { spawn } = require("child_process");
   const child = spawn(process.execPath, [__filename, "_kill-child", `--db=${o.db}`, `--tag=${o.tag}`, `--user=${o.user}`].concat(o.flow ? [`--flow=${o.flow}`] : []).concat(o.amount ? [`--amount=${o.amount}`] : []),
-                      { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+                      { env: Object.assign({}, process.env, o.childEnv || {}), stdio: ["ignore", "pipe", "pipe"] });
   let out = "";
   const inTx = await new Promise((resolve) => {
     const t = setTimeout(() => resolve(false), 60000);
