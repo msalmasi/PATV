@@ -797,7 +797,12 @@ function register(app, { isBotToken, addUser, resolveCounterparty = null }) {
     if (!req.user || !req.user.userId) return res.status(401).json({ ok: false, error: "Sign in first." });
     const row = (await getQuery("SELECT class, username, userId FROM users WHERE userId = ?", [req.user.userId]).catch(() => []))[0];
     if (!require("../siteperms").can(row, "econ.telemetry_policy")) return res.status(403).json({ ok: false, error: "Admins only." });
-    try { res.json(await adminView()); } catch (e) { console.error("[budget] view:", e); res.status(500).json({ ok: false, error: "failed" }); }
+    try {
+      const v = await adminView();
+      // 1.99apm: the Flip button is an owner's (the class + Pepe's owner role on the linked login, read fresh)
+      if (v.handover) v.handover.can_flip = !!(await require("../staffroles").ownerOf({ userId: req.user.userId }, "econ.telemetry_policy").catch(() => null));
+      res.json(v);
+    } catch (e) { console.error("[budget] view:", e); res.status(500).json({ ok: false, error: "failed" }); }
   });
 }
 

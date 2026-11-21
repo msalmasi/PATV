@@ -21,12 +21,30 @@ const count = async (t, where = "1=1", args = []) => Number((await X.getQuery(`S
 const owner = async () => (await X.PC.ownership()).budget;
 const code = (p) => p.then(() => "ok", (e) => e.code || e.message);
 
+const WEB = { owner: "w_owner", admin: "w_admin" };
+const CTL = () => X.R("pepecontrol");
+async function web(p, who, body, { csrf = true } = {}) {
+  const headers = { "content-type": "application/json", "x-test-user": who, "X-Requested-With": "fetch", origin: base, host: new URL(base).host };
+  if (csrf) headers["x-csrf-token"] = CTL().csrfToken(who === WEB.owner ? "wown" : "wadm");
+  const r = await fetch(base + p, { method: "POST", headers, body: JSON.stringify(body || {}) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+const getJ = (p, who) => fetch(base + p, { headers: { "x-test-user": who } }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
 test.before(async () => {
   X = await H.boot(repo);
+  const h = await require("bcrypt").hash("pw-right", 4);
+  await X.runQuery("INSERT INTO users (userId, username, password, class, camfrogUsername) VALUES (?, 'wown', ?, 'Admin', 'Owner_CF'), (?, 'wadm', ?, 'Admin', 'admin_cf')", [WEB.owner, h, WEB.admin, h]);
+  await CTL().init();
   const express = require("express");
   const app = express();
   app.use(express.json({ limit: "1mb" }));
-  const deps = { isBotToken: (t) => t === "bot", addUser: (req, res, next) => next() };
+  const addUser = async (req, res, next) => {
+    const u = req.get("x-test-user");
+    req.user = u ? (await X.getQuery("SELECT userId, username, class FROM users WHERE userId = ?", [u]))[0] || null : null;
+    next();
+  };
+  const deps = { isBotToken: (t) => t === "bot", addUser };
+  X.R("econstore").register(app, deps);
   X.B.register(app, deps);
   X.HO.register(app, deps);
   X.BH.register(app, deps);
@@ -638,4 +656,34 @@ test("a website claim over its group's weekly budget is refused inside its payou
   const ok = await X.B.takeClaim({ claimId: "over-misc-2", flow: "incentives:redeem_codes", userId: "u1", type: "code", amount: left });
   assert.equal(ok.ok, true);
   assert.equal(await X.B.remaining("misc"), 0);
+});
+
+test("the owner's flip on /admin/economy#budgets: owners only, CSRF + same-site, a note, the password step-up; the panel's view says when it's ready", async () => {
+  const ex = await X.handOver({ flip: false });
+  let v = await getJ("/api/admin/policy/budget", WEB.owner);
+  assert.equal(v.status, 200);
+  assert.equal(v.body.handover.owner, "cutting"); assert.equal(v.body.handover.import.key, ex.sha);
+  assert.equal(v.body.handover.flip_ready, true, JSON.stringify(v.body.handover.checks.filter((c) => c.level === "FAIL")));
+  assert.equal(v.body.handover.can_flip, true);
+  assert.ok(v.body.handover.drain.every((l) => l.level !== "FAIL"));
+  assert.deepEqual(Object.keys(v.body.handover.verify_diff).sort(), X.B.GROUPS.slice().sort());
+  assert.equal((await getJ("/api/admin/policy/budget", WEB.admin)).body.handover.can_flip, false, "an admin sees it, an owner flips it");
+  const nonce = async () => (await web("/api/admin/econ/edit/nonce", WEB.owner, {})).body.nonce;
+  const body = async (o = {}) => Object.assign({ key: ex.sha, note: "the hand-over, go", nonce: await nonce(), password: "pw-right" }, o);
+  let r = await web("/api/admin/policy/budget/flip", WEB.admin, await body());
+  assert.deepEqual([r.status, r.body.code], [403, "owner_only"]);
+  r = await web("/api/admin/policy/budget/flip", WEB.owner, await body(), { csrf: false });
+  assert.deepEqual([r.status, r.body.code], [403, "cross_site"]);
+  r = await web("/api/admin/policy/budget/flip", WEB.owner, await body({ note: "x" }));
+  assert.deepEqual([r.status, r.body.code], [400, "note"]);
+  r = await web("/api/admin/policy/budget/flip", WEB.owner, await body({ password: "pw-wrong" }));
+  assert.equal(r.status, 403);
+  assert.equal((await owner()).owner, "cutting", "nothing flipped");
+  r = await web("/api/admin/policy/budget/flip", WEB.owner, await body());
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual([r.body.owner, r.body.key], ["site", ex.sha]);
+  assert.equal((await owner()).by, "wown (owner_cf)");
+  assert.equal(await count("admin_audit", "action = 'policy.budget_flip' AND admin_id = ?", [WEB.owner]), 1);
+  v = await getJ("/api/admin/policy/budget", WEB.owner);
+  assert.equal(v.body.owner, "site"); assert.equal(v.body.handover.flip_ready, false);
 });

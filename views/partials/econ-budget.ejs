@@ -1,12 +1,15 @@
 <% const t = locals.i18nT || new Function(include('../../i18n-core.js'))()(JSON.parse(include('../../locales/en.json'))); -%>
 <%# 1.99aop: the incentive week. While Pepe owns it this card only shows the site's read-only check of his record, per budget group
     (policy/budgetshadow.js); once the site owns it, also the latest spends and settled claims. Read-only.
-    public/js/admin-budget.js renders it from GET /api/admin/policy/budget. %>
+    public/js/admin-budget.js renders it from GET /api/admin/policy/budget.
+    1.99apm: the hand-over panel (the freeze, Pepe's report, the drain, the import, the per-group verify, the flip's checks); the Flip
+    button is an owner's (Pepe's owner role) and only enabled when every check passes - POST /api/admin/policy/budget/flip with the
+    password step-up. %>
 <section class="adm-card" id="budgets" aria-labelledby="budgetT">
   <h2 id="budgetT"><span class="ds-ic" aria-hidden="true">🧾</span> <%= t('adm.budget.title') %> <span class="adm-pill admin"><%= t('adm.budget.admins') %></span></h2>
   <p class="adm-help"><%= t('adm.budget.help') %></p>
   <% if (!isAdmin) { %><p class="adm-help"><%= t('adm.budget.admins_only') %></p><% } else { %>
-    <div id="budgetAdm">
+    <div id="budgetAdm" data-csrf="<%= typeof pepeCtlCsrf === 'function' && locals.me ? pepeCtlCsrf(me.username) : '' %>">
       <div class="adm-kv" id="budgetKv"><div><b><%= t('adm.budget.owner') %></b><span><%= t('adm.budget.loading') %></span></div></div>
       <div class="adm-tbl"><table aria-label="<%= t('adm.budget.groups') %>">
         <thead><tr><th><%= t('adm.budget.col_group') %></th><th><%= t('adm.budget.col_budget') %></th><th><%= t('adm.budget.col_pepe') %></th><th><%= t('adm.budget.col_site') %></th>
@@ -25,8 +28,27 @@
           <tbody id="budgetRecent"></tbody>
         </table></div>
       </div>
+      <div id="budgetHo" hidden>
+        <h3><%= t('adm.budget.ho_title') %></h3>
+        <p class="adm-help"><%= t('adm.budget.ho_help') %></p>
+        <div class="adm-kv" id="budgetHoKv"></div>
+        <div class="adm-tbl"><table aria-label="<%= t('adm.budget.ho_checks') %>">
+          <thead><tr><th><%= t('adm.budget.ho_col_check') %></th><th><%= t('adm.budget.col_verdict') %></th><th><%= t('adm.budget.col_detail') %></th></tr></thead>
+          <tbody id="budgetHoChecks"></tbody>
+        </table></div>
+        <div class="adm-tbl"><table aria-label="<%= t('adm.budget.ho_diff') %>">
+          <thead><tr><th><%= t('adm.budget.col_group') %></th><th><%= t('adm.budget.ho_col_budget') %></th><th><%= t('adm.budget.ho_col_spent') %></th><th><%= t('adm.budget.ho_col_remaining') %></th></tr></thead>
+          <tbody id="budgetHoDiff"></tbody>
+        </table></div>
+        <div id="budgetHoFlip" class="adm-form" hidden>
+          <label><%= t('adm.budget.ho_note') %> <input type="text" id="budgetHoNote" maxlength="300" autocomplete="off"></label>
+          <label id="budgetHoForceL" hidden><%= t('adm.budget.ho_force') %> <input type="text" id="budgetHoForce" maxlength="200" autocomplete="off"></label>
+          <label><%= t('adm.budget.ho_pw') %> <input type="password" id="budgetHoPw" autocomplete="current-password"></label>
+          <button type="button" class="adm-btn danger" id="budgetHoBtn" disabled><%= t('adm.budget.ho_flip') %></button>
+        </div>
+      </div>
       <p class="adm-msg" id="budgetMsg" role="status" aria-live="polite"></p>
     </div>
-    <script src="/public/js/admin-budget.js?v=1" defer></script>
+    <script src="/public/js/admin-budget.js?v=2" defer></script>
   <% } %>
 </section>
