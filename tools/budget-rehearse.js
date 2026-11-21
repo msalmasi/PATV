@@ -24,8 +24,10 @@
 //       site-kill              a child process takes a /spend and is killed (SIGKILL) inside its transaction: nothing recorded, no
 //                              move, the same key then paid once, then dup; the database's quick_check ok
 //       rollback               after the sequence: two spends and a website claim, rollback step 1, a spend (423, nothing recorded),
-//                              a void (refused E_VOIDED), Pepe's push stood in, step 2: totals = the site's, owner pepe
-//       rehandover             after `rollback`, on the same week: freeze -> push -> export -> import -> verify -> flip again
+//                              a void (refused E_VOIDED) and its key resent (still refused), Pepe's push stood in, step 2: totals =
+//                              the site's, owner pepe, the engines read Pepe's week again. --late=<points>: a 04:00 UTC payout's
+//                              effect written after step 1, counted by the stood-in Pepe (his site_spends) - the confirm takes it
+//       rehandover            after `rollback`, on the same week: freeze -> push -> export -> import -> verify -> flip again
 //       idempotent             the same export imported again: dup, nothing written
 //       wrong-sha              (before the flip) a sha off by one: E_SHA; a second export over the first: refused, then --force
 //       gangtick               --gang: a tagged turf tick with an incentive leg counted under its key (group turf), then reversed
@@ -440,19 +442,43 @@ async function rollbackLeg(o) {
   const vkey = `act-rehearse-${o.tag}-never`;
   const v = await B().spend({ key: vkey, void: true, reason: "gave_up", flow: "activity_rewards" });
   lines.push(L(v.json.code === "E_VOIDED", `a void of a key never sent: ${v.json.state} ${v.json.code || ""}`));
-  const both = await D.getQuery("SELECT key FROM incentive_spends WHERE status = 'paid' AND key IN (SELECT key FROM incentive_spends WHERE code = 'E_VOIDED')");
-  lines.push(L(!both.length, "no key both paid and voided"));
+  // the voided key sent again as a real spend (Pepe's resend after a lost answer): its recorded refusal, never a payment
+  const vr = await B().spend({ key: vkey, flow: "activity_rewards", amount: 100, dest: { kind: "user", userId: String(o.user), type: "activity" }, why: "rehearsal rollback", keep: 0 });
+  lines.push(L(vr.json.state === "refused" && vr.json.code === "E_VOIDED" && vr.json.dup === true && (await count("pool_moves", `key = 'spend:${vkey}'`)) === 0,
+               `the voided key sent again as a spend: ${vr.json.state} ${vr.json.code || ""}${vr.json.dup ? " (dup)" : ""} - never paid`));
+  // --late=<points>: a 04:00 UTC activity payout while the week is being handed back, stood in as the effect the site writes for Pepe then
+  // (the payout itself isn't made on the copy); Pepe stood in as he is after his step 7: counted in his week, named in his site_spends
+  const lateAmt = int(o.late);
+  const lateKey = lateAmt > 0 ? `budget_spend:act-rehearse-${o.tag}` : null;
+  if (lateKey) {
+    await D.tx(() => C().effect(lateKey, { engine: "monetary", period: `D-rehearse-${o.tag}`, kind: "budget_spend", data: { week: ret.week.id, group: "activity", amount: lateAmt } }));
+    lines.push(`INFO a 04:00 UTC payout while the week is handed back stood in: effect ${lateKey} (activity ${fmt(lateAmt)}), written after the hand-back`);
+  }
   const docs = await docsNow();
-  await R("econstore").putDocs({ econ_treasury: { doc: applyReturn((docs.econ_treasury || {}).doc, ret), rev: ((docs.econ_treasury || {}).rev || 0) + 1 } }, { force: true });
-  lines.push("INFO Pepe's push with the returned totals stood in");
+  const back = applyReturn((docs.econ_treasury || {}).doc, ret);
+  if (lateKey) {
+    back.week.spent.activity = int(back.week.spent.activity) + lateAmt;
+    back.site_spends = Object.assign({}, back.site_spends || {}, { [lateKey]: { week: ret.week.id, group: "activity", amount: lateAmt, ts: nowS() } });
+  }
+  await R("econstore").putDocs({ econ_treasury: { doc: back, rev: ((docs.econ_treasury || {}).rev || 0) + 1 } }, { force: true });
+  lines.push(`INFO Pepe's push with the returned totals stood in${lateKey ? " (+ the payout, named in his site_spends)" : ""}`);
   const r2 = await HO().rollback({ feature: "budget", actor, via: "chat", confirm_sha: r1.key });
   const own2 = (await PC().ownership()).budget;
   lines.push(L(r2.ok && own2.owner === "pepe", `step 2: owner ${own2.owner}; retired ${r2.retired ? `${r2.retired.spends} spend row(s), ${r2.retired.settled} settled row(s)` : "-"}`));
+  if (lateKey) {
+    const done = (await C().meta("returned:budget")) || {};
+    lines.push(L(r2.ok && Array.isArray(done.late) && done.late.includes(lateKey), `the confirm took the hand-back + the payout Pepe's push names: returned.late ${JSON.stringify(done.late || [])}`));
+    await D.tx(() => C().ack([lateKey]));                 // Pepe's ack: he applied it
+  }
   const left = await B().spentOf(eid);
   lines.push(L(Object.values(left).every((x) => !x), `the returned week counts nothing on the site now (${JSON.stringify(left)})`));
   const st = await B().status({ key: mk(1).key });
   lines.push(L(st.json.state === "paid", `spend-status of a key paid before the rollback: ${st.json.state}`));
-  lines.push(L((await B().ownerRow()).owner === "pepe", "the budget shadow runs again (owner pepe)"));
+  // what the engines and the budget shadow read now: Pepe's pushed week again (= the hand-back's totals), not the site's retired rows
+  const ew = await R("policy", "gather").week(((await docsNow()).econ_treasury || {}).doc || {}, nowS());
+  const want = (gr) => int(ret.week.spent[gr]) + (gr === "activity" && lateKey ? lateAmt : 0);
+  const same2 = !!ew && ew.id === ret.week.id && R("policy", "engines").GROUPS.every((gr) => int((ew.spent || {})[gr]) === want(gr));
+  lines.push(L((await B().ownerRow()).owner === "pepe" && same2, `the engines read Pepe's week again: ${ew ? ew.id : "-"} = the hand-back's totals${lateKey ? " + the payout" : ""}${same2 ? "" : ` (got ${JSON.stringify((ew || {}).spent || {})})`}`));
   return { summary: lines, evidence: { ret_key: r1.key, ret_week: ret.week, retired: r2.retired } };
 }
 async function rehandover(o) {
@@ -591,7 +617,7 @@ async function exportCmd(o) {
 // ── the CLI ──
 function usage() {
   return "usage: PATV_ENV=staging STAGING=1 node tools/budget-rehearse.js <status|export|sequence|leg|undo> --db=<staging copy>/myapp.db [--tag=] [--actor=] [--leg=" + LEGS.join("|") + "] " +
-         "[--file= --sha= --size=] [--simulate-pepe] [--until=" + UNTIL.join("|") + "] [--user=] [--gang=] [--flow=] [--amount=] [--out=] [--json]";
+         "[--file= --sha= --size=] [--simulate-pepe] [--until=" + UNTIL.join("|") + "] [--user=] [--gang=] [--flow=] [--amount=] [--late=] [--out=] [--json]";
 }
 function parseArgs(argv) {
   const o = {};
@@ -604,7 +630,7 @@ function parseArgs(argv) {
     if (!String(a).startsWith("--")) continue;
     if (a === "--json") { o.json = true; continue; }
     if (a === "--simulate-pepe") { o.simulatePepe = true; continue; }
-    const m = /^--(db|tag|actor|leg|file|sha|size|user|gang|flow|amount|out|until)=(.+)$/.exec(a);
+    const m = /^--(db|tag|actor|leg|file|sha|size|user|gang|flow|amount|out|until|late)=(.+)$/.exec(a);
     if (!m) refuse(`unknown option ${a} - ${usage()}`);
     if (Object.hasOwn(o, m[1]) && o[m[1]] !== m[2]) refuse(`--${m[1]} given twice (${o[m[1]]}, ${m[2]}) - give it once`);
     o[m[1]] = m[2];

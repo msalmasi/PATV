@@ -148,11 +148,15 @@ test("site-kill: a real child killed (SIGKILL) inside the spend's transaction - 
 test("rollback with absolute totals after the sequence, then the same week handed over again; the import idempotent", async () => {
   const seq = await K.sequence({ tag: "rb1", actor: "owner_cf", simulatePepe: true });
   assert.deepEqual(fails(seq), [], seq.summary.join("\n"));
-  const rb = await K.rollbackLeg({ tag: "rb1", actor: "owner_cf", user: "u1" });
+  const rb = await K.rollbackLeg({ tag: "rb1", actor: "owner_cf", user: "u1", late: "1234" });
   assert.deepEqual(fails(rb), [], rb.summary.join("\n"));
   assert.match(rb.summary.join("\n"), /^PASS a spend after step 1: 423 cutting \(nothing recorded\)$/m);
   assert.match(rb.summary.join("\n"), /^PASS a void of a key never sent: refused E_VOIDED$/m);
   assert.match(rb.summary.join("\n"), /^PASS step 2: owner pepe; retired /m);
+  assert.match(rb.summary.join("\n"), /^PASS the voided key sent again as a spend: refused E_VOIDED \(dup\) - never paid$/m);
+  assert.match(rb.summary.join("\n"), /^PASS the confirm took the hand-back \+ the payout Pepe's push names: returned\.late \["budget_spend:act-rehearse-rb1"\]$/m);
+  assert.match(rb.summary.join("\n"), /^PASS the engines read Pepe's week again: W2026-11-16 = the hand-back's totals \+ the payout$/m);
+  assert.equal((await X.getQuery("SELECT COUNT(*) AS n FROM policy_effects WHERE acked_at IS NULL"))[0].n, 0, "the stood-in Pepe acked it");
   X.setNow(H.T0 + 90e3);
   const rh = await K.rehandover({ tag: "rb1", actor: "owner_cf" });
   assert.deepEqual(fails(rh), [], rh.summary.join("\n"));
@@ -227,4 +231,21 @@ test("the CLI in its own process: status 0, a refused leg 2, a FAIL 3 (a sequenc
   assert.match(r.stdout, /^INFO alert \(not sent\)|^FAIL drain: not drained - stop$/m);
   X.PC.forget();
   assert.equal((await X.PC.ownership()).budget.owner, "cutting", "the freeze stands (the rehearsal's own unfreeze is Pepe's)");
+});
+
+// the kit's own checks can FAIL (a leg that didn't do what it claims reads FAIL, never a PASS by default) - last in the file: they leave
+// the pool as they found it but a paid rehearsal spend behind
+test("the kit's checks FAIL when the leg didn't happen: a child refused before its legs (no kill), a pool that wasn't emptied", async () => {
+  await X.handOver();
+  // the child's own guard refuses it (not a staging environment): it never reaches the spend's legs, nothing is killed
+  const k = await K.siteKill({ tag: "killneg", user: "u1", db: DB, childEnv: { PATV_ENV: "prod", STAGING: "" } });
+  const ks = k.summary.join("\n");
+  assert.match(ks, /^FAIL the child was inside the spend's transaction \(legs applied\) and was killed \(2\)$/m, ks);
+  // the pool-refusal leg whose setup move didn't empty the pool: (a) is paid, not refused - FAIL
+  const realMove = X.P.move;
+  X.P.move = async (m) => (String(m && m.key).startsWith("rehearse:prefneg:") ? { ok: true, key: m.key } : realMove(m));
+  let r;
+  try { r = await K.poolRefusal({ tag: "prefneg", user: "u1", amount: "1000" }); } finally { X.P.move = realMove; }
+  const rs = r.summary.join("\n");
+  assert.match(rs, /^FAIL \(a\) \/spend 1000 from the pool: paid/m, rs);
 });

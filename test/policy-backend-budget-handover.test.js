@@ -110,7 +110,7 @@ test("after a rollback the days the site owned are left out of the drift span an
   assert.equal(line(PB.budgetChecks(bad, { now: NOW, strict: true }), /drift 0 per group for 7/).level, "FAIL");
 });
 
-test("guard hits: 7 complete days with the switch on in Pepe's reports - PASS on 0, FAIL naming the callers; fewer days: INFO", () => {
+test("guard hits: 7 complete days with the switch on in Pepe's reports - PASS on 0, FAIL naming the callers; fewer days where it was on: FAIL (strict), INFO (not)", () => {
   const NOW = Date.UTC(2026, 11, 3, 9);
   const days = [];
   for (let i = 7; i >= 1; i--) days.push(new Date(NOW - i * 86400e3).toISOString().slice(0, 10));
@@ -121,7 +121,9 @@ test("guard hits: 7 complete days with the switch on in Pepe's reports - PASS on
   r = PB.budgetHandoverChecks(base({ guard: { [days[3]]: { _fund: 2, pool_store: 1 } }, on: days }), { strict: true, now: NOW });
   assert.equal(line(r, /guard hits/).level, "FAIL"); assert.equal(line(r, /guard hits/).detail, "_fund 2, pool_store 1");
   r = PB.budgetHandoverChecks(base({ guard: {}, on: days.slice(2) }), { strict: true, now: NOW });
-  assert.equal(line(r, /guard hits/).level, "INFO"); assert.match(line(r, /guard hits/).detail, /only 5 of 7 days/);
+  assert.equal(line(r, /guard hits/).level, "FAIL", "the switch was on here, too few days: the evidence is missing"); assert.match(line(r, /guard hits/).detail, /only 5 of 7 days/);
+  r = PB.budgetHandoverChecks(base({ guard: {}, on: days.slice(2) }), { strict: false, now: NOW });
+  assert.equal(line(r, /guard hits/).level, "INFO");
 });
 
 test("the real CLI: budget drain / import --dry-run / verify / flip --check / export / smoke, exit codes, nothing written by the read-only ones", async (t) => {

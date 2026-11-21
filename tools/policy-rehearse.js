@@ -105,9 +105,10 @@ const under = (p, root) => { const a = norm(p).toLowerCase(), r = norm(root).toL
 const iso = (s) => new Date(Math.round(Number(s) * 1000)).toISOString().replace(".000Z", "Z");
 const int = (v) => Math.trunc(Number(v) || 0);
 const fmt = (n) => (n === null || n === undefined ? "-" : typeof n === "number" ? Math.trunc(n).toLocaleString("en-US") : String(n));
-/** 1.99apm: two supplies are the same when they differ by less than half a point - points are whole; the Bank / Market-maker cash in
- *  the vaults carries fractions, so a supply can read x.5 on both sides (an int() of one side was a false "0.5 unexplained" FAIL). */
-const supplyMatches = (got, want) => Number.isFinite(Number(got)) && Number.isFinite(Number(want)) && Math.abs(Number(got) - Number(want)) < 0.5;
+/** 1.99apm: the cut check's supply comparison. The Bank / Market-maker cash in the vaults carries fractions, so a supply can read x.5
+ *  on both sides: an int() of one side was a false "0.5 unexplained" FAIL. Compared as they are (a float sum's last-bit noise aside) -
+ *  a real fractional leak in the vault cash still FAILs. */
+const supplyMatches = (got, want) => Number.isFinite(Number(got)) && Number.isFinite(Number(want)) && Math.abs(Number(got) - Number(want)) < 1e-6;
 
 /** The database the tool may open -> its resolved path. Every check runs before SQLite loads. */
 function guard(db, env = process.env, { prodDb = PROD_DB, prodTrees = PROD_TREES } = {}) {
@@ -482,6 +483,12 @@ async function supplyNow() {
   const w = Number((await getQuery("SELECT COALESCE(SUM(points_balance), 0) AS w FROM users"))[0].w) || 0;
   return (await A.base()) + w;
 }
+/** A tick's supply line: the pass's delta against the mints / burns it ran, EXACTLY (both reads are the same vault cash a moment apart:
+ *  any fraction that appears is a leak, never rounding). */
+function tickSupplyNote(s0, s1, expect) {
+  if (expect === null || expect === undefined) return "not checked (no live run in this pass)";
+  return s1 - s0 === expect ? "reconciled" : `differs by ${fmt(s1 - s0 - expect)} - other activity on this database during the pass?`;
+}
 async function tick(o) {
   valid(o);
   noWindow();
@@ -509,8 +516,7 @@ async function tick(o) {
     }
     if (!hints.length) hints.push("nothing due (already ran / recorded for this tag?) - see inspect");
   }
-  const supply = { before: s0, after: s1, delta: s1 - s0, expected: expect,
-                   note: expect === null ? "not checked (no live run in this pass)" : supplyMatches(s1 - s0, expect) ? "reconciled" : `differs by ${fmt(s1 - s0 - expect)} - other activity on this database during the pass?` };
+  const supply = { before: s0, after: s1, delta: s1 - s0, expected: expect, note: tickSupplyNote(s0, s1, expect) };
   const summary = [`tick ${o.leg} tag ${o.tag} at ${iso(o.at)}: engines ${Object.entries(modes).map(([e, x]) => `${e}=${x}`).join(" ")}`,
                    `ran: ${ran.length ? ran.join("; ") : "nothing" + (hints.length ? " (" + hints.join("; ") + ")" : "")}`,
                    `supply ${fmt(s0)} -> ${fmt(s1)} (${s1 - s0 >= 0 ? "+" : ""}${fmt(s1 - s0)}; expected ${expect === null ? "-" : fmt(expect)}: ${supply.note})`,
@@ -944,6 +950,6 @@ if (require.main === module) {
     process.exitCode = e.refused ? 2 : 1;
   });
 }
-module.exports = { guard, valid, transfers, wanted, reached, previewLeg, setup, undo, tick, inspect, status, snapshot, cutcheck, verdictOf, withClock, supplyMatches,
+module.exports = { guard, valid, transfers, wanted, reached, previewLeg, setup, undo, tick, inspect, status, snapshot, cutcheck, verdictOf, withClock, supplyMatches, tickSupplyNote,
                    inWindow, nearRun, noticeRisk, noTelegram, openSetups, main, parseArgs, LEGS, SOURCES, TRACKED, BURN_AMOUNT, MARGIN_DEFAULT,
                    _setRealNow: (fn) => { realNow = fn || (() => Date.now()); } };

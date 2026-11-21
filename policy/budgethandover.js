@@ -752,7 +752,8 @@ async function flipBudget({ key, actor, auditId = null, via = "cli", note = null
     const forced = c.forced;
     await moneyGuard(async () => {
       await PC().putOwner("budget", "site", { by: actor, handoverKey: key, note: note || (forced.length ? `flip FORCED on ${forced.join(", ")}` : "flip") });
-      await C.setMeta(`budget_flip:${key}`, { at, by: actor, via, note, week, import_rows: (parse((await getQuery("SELECT verify FROM policy_handovers WHERE key = ?", [key]))[0].verify, {}) || {}).rows || null, forced });
+      await C.setMeta(`budget_flip:${key}`, { at, by: actor, via, note, week, import_rows: (parse((await getQuery("SELECT verify FROM policy_handovers WHERE key = ?", [key]))[0].verify, {}) || {}).rows || null, forced,
+                                               pepe_hold_refusals: int(c.st.pepe && c.st.pepe.hold_refusals) });
       await C.audit({ by: actor, via: "handover", engine: "feature:budget", old: "cutting", new: "site", note: `flip ${k12(key)}${forced.length ? " FORCED on " + forced.join(",") : ""}` });
       await require("../adminaudit").record({ userId: String(auditId || `cli:${actor}`).slice(0, 64), username: actor }, "policy.budget_flip", null,
                                             { key, week, via, forced }, note ? note.slice(0, 200) : null);
@@ -849,18 +850,38 @@ async function rollbackBudget(b, actor) {
   }
   return out;
 }
-/** The returned weeks found BY ID in Pepe's push, with the same totals. -> [field differences] */
-function pushBehind(ret, pushed) {
+/** The budget effects written since the hand-back (`wallMs`): a 04:00 UTC run while the week is being handed back pays from the incentive
+ *  pool and tells Pepe (budget_spend / week_share), since the site doesn't own the week then. -> [{key, kind, data, created, acked_at}] */
+async function lateEffects(wallMs) {
+  return (await getQuery("SELECT key, kind, data, created, acked_at FROM policy_effects WHERE kind IN ('budget_spend', 'week_share') AND created >= ? ORDER BY created, rowid",
+                         [Number(wallMs) || 0]).catch(() => [])).map((r) => Object.assign(r, { data: parse(r.data, {}) || {} }));
+}
+const seenIn = (pushed) => new Set(Object.keys(isObj(pushed) && isObj(pushed.site_spends) ? pushed.site_spends : {}));
+/**
+ * The returned weeks found BY ID in Pepe's push, with the same totals. -> [field differences]
+ * `late` (lateEffects): a budget_spend effect Pepe's push says he counted (its key in his site_spends) is on top of the hand-back's total for
+ * its week and group; a week_share for the returned week may stand in for the hand-back's share. One he hasn't applied yet isn't expected
+ * (he counts it after the confirm).
+ */
+function pushBehind(ret, pushed, late = []) {
   if (!isObj(pushed)) return ["no econ_treasury pushed"];
   const have = new Map();
   for (const w of (Array.isArray(pushed.weeks) ? pushed.weeks : [])) if (isObj(w) && w.id) have.set(String(w.id), w);
   if (isObj(pushed.week) && pushed.week.id) have.set(String(pushed.week.id), pushed.week);
+  const seen = seenIn(pushed);
   const out = [];
   for (const [i, w] of [ret.week, ...(ret.weeks || [])].entries()) {
     const x = have.get(w.id);
     if (!x) { out.push(`${w.id} missing`); continue; }
-    for (const g of GROUPS) if (int((x.spent || {})[g]) !== int(w.spent[g])) out.push(`${w.id}.spent.${g} ${int((x.spent || {})[g])} / ${int(w.spent[g])}`);
-    if (i === 0) for (const f of WEEK_FIELDS) if (nullNum(x[f]) !== nullNum(w[f])) out.push(`${w.id}.${f}`);
+    const want = Object.fromEntries(GROUPS.map((g) => [g, int(w.spent[g])]));
+    for (const e of late) {
+      if (e.kind === "budget_spend" && seen.has(e.key) && e.data.week === w.id && GROUPS.includes(e.data.group)) want[e.data.group] += int(e.data.amount);
+    }
+    for (const g of GROUPS) if (int((x.spent || {})[g]) !== want[g]) out.push(`${w.id}.spent.${g} ${int((x.spent || {})[g])} / ${want[g]}`);
+    if (i === 0) {
+      const share = late.filter((e) => e.kind === "week_share" && e.data.week === w.id).pop();
+      for (const f of WEEK_FIELDS) if (nullNum(x[f]) !== nullNum(w[f]) && !(share && nullNum(x[f]) === nullNum(share.data[f]))) out.push(`${w.id}.${f}`);
+    }
   }
   return out;
 }
@@ -878,17 +899,20 @@ async function confirmReturn(actor, confirmSha, b) {
     const rm = (await C.meta(`budget_return:${confirmSha}`)) || {};
     const wall = Number(rm.wall) || Number(own.return_at) || 0;      // econ_docs.updated is the wall clock
     const t0 = Number(rm.at) || Number(own.return_at) || 0;          // incentive_spends.ts the policy clock
-    const fields = !d ? ["no push"] : Number(d.updated) < wall ? [`pushed ${iso(Number(d.updated))}, before the hand-back ${iso(wall)}`] : pushBehind(ret, parse(d.doc, null));
+    const pushedDoc = d ? parse(d.doc, null) : null;
+    const late = await lateEffects(wall);
+    const fields = !d ? ["no push"] : Number(d.updated) < wall ? [`pushed ${iso(Number(d.updated))}, before the hand-back ${iso(wall)}`] : pushBehind(ret, pushedDoc, late);
     if (fields.length) throw refuse(409, "push_behind", `Pepe's push doesn't carry the totals handed back yet (${fields.slice(0, 12).join(", ")}) - push, then confirm`, { fields });
-    const late = (await getQuery("SELECT COUNT(*) AS n FROM incentive_spends WHERE status = 'paid' AND key NOT LIKE 'import:%' AND ts > ?", [t0]))[0];
-    if (Number(late.n)) throw refuse(409, "changed_since", `${late.n} spend(s) paid after the hand-back - cancel and roll back again`);
+    const counted = late.filter((e) => e.kind === "budget_spend" && seenIn(pushedDoc).has(e.key)).map((e) => e.key);
+    const paidLate = (await getQuery("SELECT COUNT(*) AS n FROM incentive_spends WHERE status = 'paid' AND key NOT LIKE 'import:%' AND ts > ?", [t0]))[0];
+    if (Number(paidLate.n)) throw refuse(409, "changed_since", `${paidLate.n} spend(s) paid after the hand-back - cancel and roll back again`);
     const at = nowMs();
     const flipKey = own.handover_key;
     const eids = [ret.week.id, ...(ret.weeks || []).map((w) => w.id)];
     const marks = eids.map(() => "?").join(",");
     const res = await moneyGuard(async () => {
       await PC().putOwner("budget", "pepe", { by: actor, note: str(b.note, 300) || "rollback confirmed" });
-      await C.setMeta("returned:budget", { sha: confirmSha, at, by: actor, flip_key: flipKey });
+      await C.setMeta("returned:budget", { sha: confirmSha, at, by: actor, flip_key: flipKey, late: counted.slice(0, 200) });
       const a = flipKey ? await runQuery("UPDATE incentive_spends SET status = 'returned' WHERE key LIKE ? AND status = 'paid'", [`${IMPORT_PREFIX}${k12(flipKey)}:%`]) : { changes: 0 };
       const bb = await runQuery(`UPDATE incentive_spends SET status = 'returned' WHERE status = 'paid' AND eid IN (${marks})`, eids);
       const cc = await runQuery(`UPDATE incentive_settled SET grp = NULL, amount = 0, source = 'returned' WHERE grp IS NOT NULL AND eid IN (${marks})`, eids);
@@ -923,10 +947,34 @@ async function cancelReturn(actor, b) {
     const own = (await PC().ownership()).budget;
     if (!own.return_sha) return { ok: true, dup: true, owner: own.owner };
     if (own.owner !== "cutting") throw refuse(409, "not_returning", `the budget is ${own.owner}`);
+    // the budget effects written since the hand-back (a 04:00 UTC run paid from the pool while the week was being handed back): the site
+    // keeps the week, so it counts them in its own record here - the ones Pepe's push doesn't say he counted - and acks them (Pepe never
+    // applies them: with his switch on he leaves them waiting, never acked unapplied)
+    const rm = (await C.meta(`budget_return:${own.return_sha}`)) || {};
+    const late = await lateEffects(Number(rm.wall) || Number(own.return_at) || 0);
+    const d = (await getQuery("SELECT doc FROM econ_docs WHERE name = 'econ_treasury'").catch(() => []))[0];
+    const seen = seenIn(d ? parse(d.doc, null) : null);
+    const t = nowMs();
+    const folded = [];
+    for (const e of late) {
+      if (e.kind === "budget_spend" && !seen.has(e.key) && /^W\d{4}-\d{2}-\d{2}$/.test(String(e.data.week || "")) && GROUPS.includes(e.data.group) && int(e.data.amount) > 0) {
+        const key = `${RETURN_PREFIX}${k12(own.return_sha)}:${e.key}`.slice(0, 120);
+        const r = await runQuery(`INSERT OR IGNORE INTO incentive_spends (key, eid, grp, flow, amount, vault, dest_kind, dest_ref, user_id, room, actor, status, code, why, via, ts, req_sha, result)
+                                  VALUES (?, ?, ?, 'effect', ?, 'incentives', 'effect', ?, NULL, NULL, ?, 'paid', NULL, 'paid while the week was handed back', 'policy', ?, NULL, ?)`,
+                                 [key, e.data.week, e.data.group, int(e.data.amount), String(e.key).slice(0, 120), String(actor || "").slice(0, 40), t,
+                                  JSON.stringify({ ok: true, state: "paid", effect: e.key, week: e.data.week, group: e.data.group, amount: int(e.data.amount) })]);
+        if (r && r.changes) folded.push(e.key);
+      } else if (e.kind === "week_share" && /^W\d{4}-\d{2}-\d{2}$/.test(String(e.data.week || ""))) {
+        await runQuery("INSERT OR IGNORE INTO incentive_weeks (eid, opened_at, via) VALUES (?, ?, 'epoch')", [e.data.week, C.nowS()]);
+        await runQuery("UPDATE incentive_weeks SET share = ?, release_per_day = ? WHERE eid = ? AND share IS NULL", [int(e.data.share), int(e.data.release_per_day), e.data.week]);
+      }
+      if (!e.acked_at) await runQuery("UPDATE policy_effects SET acked_at = ? WHERE key = ? AND acked_at IS NULL", [Date.now(), e.key]);
+    }
     await PC().putOwner("budget", "site", { by: actor, note: str(b.note, 300) || "rollback cancelled" });
-    await C.audit({ by: actor, via: "handover", engine: "feature:budget", old: "cutting", new: "site", note: `rollback cancelled ${k12(own.return_sha)}` });
-    await H().audit(actor, "rollback_cancel", { feature: "budget", key: own.return_sha });
-    return { ok: true, owner: "site", cancelled: true, key: own.return_sha };
+    await C.audit({ by: actor, via: "handover", engine: "feature:budget", old: "cutting", new: "site",
+                    note: `rollback cancelled ${k12(own.return_sha)}${folded.length ? `, ${folded.length} payout(s) of the 04:00 run counted here` : ""}` });
+    await H().audit(actor, "rollback_cancel", { feature: "budget", key: own.return_sha, folded });
+    return { ok: true, owner: "site", cancelled: true, key: own.return_sha, folded };
   });
   if (!out.dup) {
     PC().forget();
@@ -983,8 +1031,15 @@ async function smokeLines({ since }) {
   else {
     const days = Object.entries((rep.guard || {}).days || {}).filter(([d]) => d >= new Date(T0 * 1000).toISOString().slice(0, 10));
     const hits = days.reduce((t, [, m]) => t + Object.values(m || {}).reduce((a, n) => a + int(n), 0), 0);
-    const ok = !hits && !int(rep.hold_refusals) && !int(rep.outbox) && !int(rep.unknown);
-    add(ok ? "PASS" : "FAIL", "Pepe since the flip", `mode ${rep.mode || "?"} · guard hits ${hits} · hold refusals ${int(rep.hold_refusals)} · outbox ${int(rep.outbox)} · unknown ${int(rep.unknown)}`);
+    // the hold's refusals happened before the flip: only a rise since the flip counts (the value at the flip is kept with it); an outbox or
+    // an unknown spend still on its way (the held rewards sent after the follow) is a WAIT, not a FAIL
+    const own = (await q("SELECT handover_key FROM policy_ownership WHERE feature = 'budget'", [], "policy_ownership"))[0] || {};
+    const fl = own.handover_key ? (await metaOf(q, `budget_flip:${own.handover_key}`)) || {} : {};
+    const refusals = Math.max(0, int(rep.hold_refusals) - int(fl.pepe_hold_refusals));
+    const busy = int(rep.outbox) || int(rep.unknown);
+    const level = hits || refusals ? "FAIL" : busy ? "WAIT" : "PASS";
+    add(level, "Pepe since the flip", `mode ${rep.mode || "?"} · guard hits ${hits} · hold refusals since the flip ${refusals} · outbox ${int(rep.outbox)} · unknown ${int(rep.unknown)}` +
+        (level === "WAIT" ? " - still sending (read again in a minute)" : ""));
   }
   return { ok: !lines.some((l) => l.level === "FAIL"), lines };
 }
@@ -1057,5 +1112,5 @@ function register(app, { isBotToken, addUser }) {
 }
 
 module.exports = { init, register, report, freeze, drain, drainLines, readState, guardedQ, importBudget, verifyBudget, verifyAt, flipBudget, flipChecks, rollbackBudget,
-                   returnExport, exportNow, smokeLines, adminHandover, storeReport, cleanReport, docsDiff, pushBehind, windowWhy, weekStartOf, canon, balanceAt,
+                   returnExport, exportNow, smokeLines, adminHandover, storeReport, cleanReport, docsDiff, pushBehind, lateEffects, windowWhy, weekStartOf, canon, balanceAt,
                    claimsOpen, linesPass, flushAlerts, Refuse, KEY_RE, RESERVED_PREFIXES, IMPORT_PREFIX, RETURN_PREFIX, REPORT_FRESH_FLIP_S, REPORT_FRESH_IMPORT_S, REPORT_MAX, BLOB_MAX };

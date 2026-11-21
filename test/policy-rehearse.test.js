@@ -647,11 +647,13 @@ test("the CLI end to end in its own process (no SECRET_KEY): status, setup, insp
   assert.match(bad.stderr, /REFUSED: .*was undone/);
 });
 
-// 1.99apm: the supply is compared within half a point (points are whole; the Bank / Market-maker vault cash carries fractions): an equal
-// x.5 supply reads PASS in cutcheck (it used to compare int(before) with the fraction: "0.5 unexplained") - a real 1-point gap still FAILs
-test("cutcheck and tick: an equal x.5 supply reconciles; a 1-point difference still fails", async () => {
+// 1.99apm: cutcheck compares the supplies as they are (the Bank / Market-maker vault cash carries fractions): an equal x.5 supply reads
+// PASS (it used to compare int(before) with the fraction: "0.5 unexplained"); a fractional gap - a leak in the vault cash - still FAILs
+test("cutcheck: an equal x.5 supply reconciles; a 1-point or a 0.4-point difference still fails", async () => {
   assert.equal(R.supplyMatches(100.5, 100.5), true);
-  assert.equal(R.supplyMatches(100, 100.4), true);
+  assert.equal(R.supplyMatches(100.25 + 0.25, 100.5), true);
+  assert.equal(R.supplyMatches(0.1 + 0.2, 0.3), true, "a float sum's last-bit noise");
+  assert.equal(R.supplyMatches(100, 100.4), false, "a fractional leak is not equal");
   assert.equal(R.supplyMatches(101.5, 100.5), false);
   assert.equal(R.supplyMatches(100, 100.5), false, "half a point is not equal");
   assert.equal(R.supplyMatches(NaN, 1), false);
@@ -669,5 +671,16 @@ test("cutcheck and tick: an equal x.5 supply reconciles; a 1-point difference st
     extra = 1.5;
     cc = await R.cutcheck({ before: f });
     assert.ok(cc.summary.some((l) => /^FAIL supply reconciled: .* 1 unexplained/.test(l)), cc.summary.join("\n"));
+    extra = 0.9;
+    cc = await R.cutcheck({ before: f });
+    assert.ok(cc.summary.some((l) => /^FAIL supply reconciled: /.test(l)), "a 0.4 fractional leak FAILs: " + cc.summary.join("\n"));
   } finally { A0.base = real; }
+});
+
+test("tick: the supply delta is compared exactly - a fractional leak in a pass reads 'differs', not 'reconciled'", () => {
+  assert.equal(R.tickSupplyNote(100, 100, 0), "reconciled");
+  assert.equal(R.tickSupplyNote(100.5, 600.5, 500), "reconciled", "an x.5 supply on both reads");
+  assert.match(R.tickSupplyNote(100, 100.4, 0), /^differs by/, "0.4 appearing in a pass is a leak");
+  assert.match(R.tickSupplyNote(100, 599.6, 500), /^differs by/);
+  assert.equal(R.tickSupplyNote(1, 2, null), "not checked (no live run in this pass)");
 });

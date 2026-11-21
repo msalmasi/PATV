@@ -275,7 +275,7 @@ function printStatus(s) {
 }
 
 /** The site half of the plan §6.2 preflight. -> [{level: PASS|WARN|FAIL|INFO, check, detail}] */
-function preflight(s, { budget = false } = {}) {
+function preflight(s, { budget = false, requireGuard = false } = {}) {
   const out = [];
   const add = (level, check, detail) => out.push({ level, check, detail });
   add(s.site.sha ? "PASS" : "WARN", "site version", `${s.site.version || "?"}${s.site.version_sha && s.site.version_sha !== s.site.sha ? ` (release ${s.site.version_sha}, head ${s.site.sha})` : ` (${s.site.sha || "no git checkout"})`}`);
@@ -311,7 +311,7 @@ function preflight(s, { budget = false } = {}) {
   add("INFO", "last W record", s.lastW ? `${s.lastW.epoch} ${s.lastW.state || "?"}${s.lastW.source ? " (policy_runs)" : " (notified / audit / digest_sent: Pepe's half)"}` : "none pushed");
   for (const r of derivedChecks(s)) add(r.level, r.check, r.detail);
   for (const r of budgetChecks(s, { strict: budget })) add(r.level, r.check, r.detail);
-  for (const r of budgetHandoverChecks(s, { strict: budget })) add(r.level, r.check, r.detail);
+  for (const r of budgetHandoverChecks(s, { strict: budget, requireGuard })) add(r.level, r.check, r.detail);
   add("INFO", "Pepe's half", "!econ policy status: pvault unsure/outbox, corrections unsure/paying, pools outbox/uncertain/inbox, policy outbox + dead letters, capital outbox, the last W record");
   // PO-2: the config store
   if (!s.cfg.store) add("FAIL", "config store", "policy_cfg isn't there - a site before PO-2");
@@ -393,7 +393,7 @@ function budgetStatusLine(h) {
 }
 const GUARD_DAYS = 7;
 /** 1.99apm: the go / no-go lines of the incentive week's hand-over (`preflight --for=budget` = strict). -> [{level, check, detail}] */
-function budgetHandoverChecks(s, { strict = false, now = Date.now() } = {}) {
+function budgetHandoverChecks(s, { strict = false, now = Date.now(), requireGuard = false } = {}) {
   const out = [];
   const add = (level, check, detail) => out.push({ level, check, detail });
   const h = s.budgetHandover;
@@ -419,8 +419,12 @@ function budgetHandoverChecks(s, { strict = false, now = Date.now() } = {}) {
     add(Object.keys(hits).length ? "FAIL" : "PASS", gTitle,
         Object.keys(hits).length ? Object.entries(hits).map(([k, n]) => `${k} ${n}`).join(", ") : `${days[0]}..${days[days.length - 1]}, the switch on every day`);
   } else {
-    add("INFO", gTitle, covered.length ? `only ${covered.length} of ${GUARD_DAYS} days with the switch on reported here (${covered.join(", ")})`
-      : "no report with the budget on here (prod is dark until the flip) - read it on staging: node tools/policy-backend.js --dir=/home/PATV-staging preflight --for=budget, or budget_client.json guard_hits on PEPESTAGE");
+    // strict: where Pepe's switch has been on here at all (staging), or with --require-guard (the staging read), too few days is a FAIL -
+    // the evidence should be here and isn't. Prod is dark until the flip: no day with the switch on, so it stays INFO there.
+    const closed = strict && (on.size > 0 || requireGuard);
+    add(closed ? "FAIL" : "INFO", gTitle, covered.length ? `only ${covered.length} of ${GUARD_DAYS} days with the switch on reported here (${covered.join(", ")})`
+      : requireGuard ? "no report with the budget on here - the switch isn't on (or Pepe's version doesn't report the days yet)"
+      : "no report with the budget on here (prod is dark until the flip) - read it on staging: node tools/policy-backend.js --dir=/home/PATV-staging preflight --for=budget --require-guard, or budget_client.json guard_hits on PEPESTAGE");
   }
   const p = h.pepe;
   const age = p && p.received_at ? Math.round((h.now - Number(p.received_at)) / 1000) : null;
@@ -453,9 +457,9 @@ function budgetHandoverChecks(s, { strict = false, now = Date.now() } = {}) {
     add("INFO", "budget drain", `not frozen (owner ${own.owner})`);
     add("INFO", "budget import = Pepe's export", own.owner === "site" ? `the site owns the week (hand-over ${k12(own.handover_key)})` : "not frozen");
   }
-  let h2b = null;
-  try { h2b = require(path.join(__dirname, "..", "casino", "mttbudget")).H2B_AT; } catch (e) { h2b = null; }
-  add("INFO", "casino guarantees", `their start (casino/mttbudget.js) ${h2b ? isoZ(h2b) : "?"}${h2b ? (now >= h2b ? " (past)" : " (ahead)") : ""} · mtt_guarantees ${s.mttGuarantees || "off"}`);
+  let guaranteesAt = null;
+  try { guaranteesAt = require(path.join(__dirname, "..", "casino", "mttbudget")).H2B_AT; } catch (e) { guaranteesAt = null; }
+  add("INFO", "casino guarantees", `their start (casino/mttbudget.js) ${guaranteesAt ? isoZ(guaranteesAt) : "?"}${guaranteesAt ? (now >= guaranteesAt ? " (past)" : " (ahead)") : ""} · mtt_guarantees ${s.mttGuarantees || "off"}`);
   return out;
 }
 /** PO-4: the derived dual read + the weekly shadow audit (H2a gate 5: "PO-4's derived dual read clean on a Monday and the shadow
@@ -739,9 +743,10 @@ async function main() {
   }
   if (!["status", "preflight"].includes(cmd)) throw new Error('usage: node tools/policy-backend.js [status|preflight]   (read-only) | --actor=<who> pause|resume <engine|all|feature|features> --note "why"');
   const s = await gather({ since: sinceArg });
-  if (process.argv.includes("--json")) { console.log(JSON.stringify(cmd === "preflight" ? preflight(s, { budget: argv.includes("--for=budget") }) : s, null, 2)); process.exit(0); }
+  const pfOpts = { budget: argv.includes("--for=budget"), requireGuard: argv.includes("--require-guard") };
+  if (process.argv.includes("--json")) { console.log(JSON.stringify(cmd === "preflight" ? preflight(s, pfOpts) : s, null, 2)); process.exit(0); }
   if (cmd === "status") { printStatus(s); process.exit(0); }
-  const res = preflight(s, { budget: argv.includes("--for=budget") });
+  const res = preflight(s, pfOpts);
   for (const r of res) console.log(`${r.level.padEnd(4)}  ${r.check}: ${r.detail}`);
   const fails = res.filter((r) => r.level === "FAIL").length;
   console.log(fails ? `\npreflight: ${fails} FAIL - not ready` : "\npreflight: the site's half is ready (now Pepe's: !econ policy status)");
