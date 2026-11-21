@@ -595,12 +595,18 @@ function usage() {
 }
 function parseArgs(argv) {
   const o = {};
-  const command = argv[0];
-  for (const a of argv.slice(1)) {
+  // the command is the one word that isn't an option, before or after them (`KIT="... --db=<copy>"; $KIT leg --leg=...`, as with
+  // tools/policy-backend.js --dir=); an option given twice with two values is refused, never silently the last one (a second --db)
+  const words = argv.filter((a) => !String(a).startsWith("--"));
+  if (words.length > 1) refuse(`one command, not ${words.length} (${words.join(", ")}) - ${usage()}`);
+  const command = words[0];
+  for (const a of argv) {
+    if (!String(a).startsWith("--")) continue;
     if (a === "--json") { o.json = true; continue; }
     if (a === "--simulate-pepe") { o.simulatePepe = true; continue; }
     const m = /^--(db|tag|actor|leg|file|sha|size|user|gang|flow|amount|out|until)=(.+)$/.exec(a);
     if (!m) refuse(`unknown option ${a} - ${usage()}`);
+    if (Object.hasOwn(o, m[1]) && o[m[1]] !== m[2]) refuse(`--${m[1]} given twice (${o[m[1]]}, ${m[2]}) - give it once`);
     o[m[1]] = m[2];
   }
   return { command, o };

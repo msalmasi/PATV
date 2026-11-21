@@ -58,6 +58,18 @@ test("guard: the CLI refuses without PATV_ENV=staging + STAGING=1, without an ex
   assert.equal(r.status, 2); assert.match(r.stderr, /--leg:/);
 });
 
+test("the command line: options before the command work (the runbook's KIT=\"... --db=<copy>\"; $KIT leg ...); two commands or a second --db are refused", () => {
+  let p = K.parseArgs([`--db=${DB}`, "leg", "--leg=site-kill", "--tag=abc"]);
+  assert.equal(p.command, "leg"); assert.equal(p.o.db, DB); assert.equal(p.o.leg, "site-kill");
+  p = K.parseArgs(["status", `--db=${DB}`, "--json"]);
+  assert.equal(p.command, "status"); assert.equal(p.o.json, true);
+  assert.equal(K.parseArgs(["--tag=abc", "--tag=abc", "undo"]).o.tag, "abc", "the same value twice is fine");
+  assert.throws(() => K.parseArgs([`--db=${DB}`, "leg", `--db=${DB}x`]), /--db given twice/);
+  assert.throws(() => K.parseArgs(["leg", "undo", "--tag=abc"]), /one command, not 2/);
+  const r = cli([`--db=${DB}`, "status"]);
+  assert.equal(r.status, 0, r.stderr + r.stdout); assert.match(r.stdout, /^budget owner /m);
+});
+
 test("the sequence end to end on a database whose own econ_docs differ from the export: the gap listed as INFO, then every step PASS", async () => {
   // Pepe's real export comes from a copy taken at another moment: one more settled claim, a little more spent
   const t = X.doc();
