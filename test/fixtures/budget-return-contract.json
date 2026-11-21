@@ -1,0 +1,336 @@
+{
+ "v": 1,
+ "generated_by": "tools/gen-budget-return-fixture.js (the site's policy/budgethandover.returnExport on the seeded database below)",
+ "seed": {
+  "flip": {
+   "key": "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+   "week": "W2026-11-30",
+   "at": 1796134080000
+  },
+  "weeks": [
+   [
+    "W2026-11-23",
+    512000,
+    73142
+   ],
+   [
+    "W2026-11-30",
+    600000,
+    85714
+   ],
+   [
+    "W2026-12-07",
+    642187,
+    91741
+   ]
+  ],
+  "spends": [
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:welcome",
+    "W2026-11-23",
+    "welcome",
+    0,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:levelup",
+    "W2026-11-23",
+    "levelup",
+    1000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:achievements",
+    "W2026-11-23",
+    "achievements",
+    2000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:misc",
+    "W2026-11-23",
+    "misc",
+    3000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:royalties",
+    "W2026-11-23",
+    "royalties",
+    4000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:roomgames",
+    "W2026-11-23",
+    "roomgames",
+    5000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:turf",
+    "W2026-11-23",
+    "turf",
+    6000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:season",
+    "W2026-11-23",
+    "season",
+    7000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:launchpad",
+    "W2026-11-23",
+    "launchpad",
+    8000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-23:activity",
+    "W2026-11-23",
+    "activity",
+    9000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:welcome",
+    "W2026-11-30",
+    "welcome",
+    0,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:levelup",
+    "W2026-11-30",
+    "levelup",
+    2500,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:achievements",
+    "W2026-11-30",
+    "achievements",
+    5000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:misc",
+    "W2026-11-30",
+    "misc",
+    7500,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:royalties",
+    "W2026-11-30",
+    "royalties",
+    10000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:roomgames",
+    "W2026-11-30",
+    "roomgames",
+    12500,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:turf",
+    "W2026-11-30",
+    "turf",
+    15000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:season",
+    "W2026-11-30",
+    "season",
+    17500,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:launchpad",
+    "W2026-11-30",
+    "launchpad",
+    20000,
+    "paid",
+    1796133600000
+   ],
+   [
+    "import:9f9f9f9f9f9f:W2026-11-30:activity",
+    "W2026-11-30",
+    "activity",
+    22500,
+    "paid",
+    1796133600000
+   ],
+   [
+    "beg:u1:aaaaaa",
+    "W2026-11-30",
+    "roomgames",
+    2000,
+    "paid",
+    1796205600000
+   ],
+   [
+    "act-D2026-12-03-ann",
+    "W2026-11-30",
+    "activity",
+    1500,
+    "paid",
+    1796271000000
+   ],
+   [
+    "beg:u2:bbbbbb",
+    "W2026-12-07",
+    "roomgames",
+    3000,
+    "paid",
+    1796720400000
+   ],
+   [
+    "sheist:9:u2:1",
+    "W2026-12-07",
+    null,
+    1000,
+    "paid",
+    1796720700000
+   ],
+   [
+    "beg:u3:cccccc",
+    "W2026-12-07",
+    null,
+    99999,
+    "refused",
+    1796720760000
+   ],
+   [
+    "g:turf-tick:2026-12-08:aa11bb22",
+    "W2026-12-07",
+    "turf",
+    7000,
+    "paid",
+    1796704200000
+   ]
+  ],
+  "settled": [
+   [
+    "c-import-1",
+    null,
+    "W2026-11-23",
+    null,
+    0,
+    1795608000000,
+    "import"
+   ],
+   [
+    "c-legacy-1",
+    1,
+    "W2026-11-30",
+    "achievements",
+    4000,
+    1796134140000,
+    "legacy"
+   ],
+   [
+    "c-site-1",
+    2,
+    "W2026-11-30",
+    "levelup",
+    25000,
+    1796407200000,
+    "site"
+   ],
+   [
+    "c-site-2",
+    3,
+    "W2026-12-07",
+    "welcome",
+    1500,
+    1796760000000,
+    "site"
+   ],
+   [
+    "c-staff-1",
+    4,
+    "W2026-12-07",
+    null,
+    7000,
+    1796803200000,
+    "site"
+   ]
+  ]
+ },
+ "at": 1796828400,
+ "hour": 4,
+ "return": {
+  "text": "{\"at\":1796828400,\"by\":\"owner_cf\",\"counts\":{\"settled\":4,\"spends\":5,\"weeks\":1},\"direction\":\"return\",\"feature\":\"budget\",\"flip_key\":\"9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f\",\"groups\":{\"achievements\":{\"spent\":0},\"activity\":{\"spent\":0},\"launchpad\":{\"spent\":0},\"levelup\":{\"spent\":0},\"misc\":{\"spent\":0},\"roomgames\":{\"spent\":3000},\"royalties\":{\"spent\":0},\"season\":{\"spent\":0},\"turf\":{\"spent\":7000},\"welcome\":{\"spent\":1500}},\"settled\":[[\"c-legacy-1\",1796134140,\"achievements\",4000],[\"c-site-1\",1796407200,\"levelup\",25000],[\"c-site-2\",1796760000,\"welcome\",1500],[\"c-staff-1\",1796803200,null,7000]],\"v\":1,\"week\":{\"id\":\"W2026-12-07\",\"release_per_day\":91741,\"share\":642187,\"spent\":{\"achievements\":0,\"activity\":0,\"launchpad\":0,\"levelup\":0,\"misc\":0,\"roomgames\":3000,\"royalties\":0,\"season\":0,\"turf\":7000,\"welcome\":1500}},\"weeks\":[{\"id\":\"W2026-11-30\",\"release_per_day\":85714,\"share\":600000,\"spent\":{\"achievements\":9000,\"activity\":24000,\"launchpad\":20000,\"levelup\":27500,\"misc\":7500,\"roomgames\":14500,\"royalties\":10000,\"season\":17500,\"turf\":15000,\"welcome\":0}}]}",
+  "sha": "7e7fd1cb95c8871a9d09211e77d30469602b0b3716fd5fc0aacdf327e338d12e",
+  "size": 1068
+ },
+ "expect": {
+  "week": {
+   "id": "W2026-12-07",
+   "release_per_day": 91741,
+   "share": 642187,
+   "spent": {
+    "achievements": 0,
+    "activity": 0,
+    "launchpad": 0,
+    "levelup": 0,
+    "misc": 0,
+    "roomgames": 3000,
+    "royalties": 0,
+    "season": 0,
+    "turf": 7000,
+    "welcome": 1500
+   }
+  },
+  "weeks": [
+   {
+    "id": "W2026-11-30",
+    "release_per_day": 85714,
+    "share": 600000,
+    "spent": {
+     "achievements": 9000,
+     "activity": 24000,
+     "launchpad": 20000,
+     "levelup": 27500,
+     "misc": 7500,
+     "roomgames": 14500,
+     "royalties": 10000,
+     "season": 17500,
+     "turf": 15000,
+     "welcome": 0
+    }
+   }
+  ],
+  "settled": {
+   "c-legacy-1": 1796134140,
+   "c-site-1": 1796407200,
+   "c-site-2": 1796760000,
+   "c-staff-1": 1796803200
+  }
+ }
+}

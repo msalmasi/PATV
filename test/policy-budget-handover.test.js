@@ -624,3 +624,18 @@ test("the smoke reads after the flip: a keyed !beg paid once, a level-up claim s
   assert.equal(s.lines.find((l) => l.check === "web level-up claim").level, "PASS", JSON.stringify(s.lines));
   assert.equal(s.lines.find((l) => l.check === "gang tick").level, "INFO");
 });
+
+test("a website claim over its group's weekly budget is refused inside its payout's transaction (settleClaimInTx's own check)", async () => {
+  await X.handOver();
+  const left = await X.B.remaining("misc");
+  assert.equal(left, 350000 - 500, "misc: its budget less the imported total");
+  const i0 = await X.P.balance("incentives");
+  const r = await X.B.takeClaim({ claimId: "over-misc-1", flow: "incentives:redeem_codes", userId: "u1", type: "code", amount: left + 1 });
+  assert.deepEqual([r.ok, r.code], [false, "E_OVER_BUDGET"]);
+  assert.equal(await X.P.balance("incentives"), i0, "nothing debited");
+  assert.equal(await count("reserve_claims", "claimId = 'over-misc-1'"), 0, "the claim row went with the refusal");
+  assert.equal(await X.B.remaining("misc"), left, "nothing counted");
+  const ok = await X.B.takeClaim({ claimId: "over-misc-2", flow: "incentives:redeem_codes", userId: "u1", type: "code", amount: left });
+  assert.equal(ok.ok, true);
+  assert.equal(await X.B.remaining("misc"), 0);
+});

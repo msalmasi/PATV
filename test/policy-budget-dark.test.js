@@ -36,8 +36,10 @@ test("the same economy with and without the budget code: identical tables, ident
   }
 });
 
+let booted = null;
+const bootOnce = async () => booted || (booted = await H.boot(repo));          // one temp site per process (its tables are created once)
 test("with Pepe as the owner: /spend answers not_owner and writes nothing, /spend-status 'unknown', /week the shadow; the sync writes nothing", async () => {
-  const X = await H.boot(repo);
+  const X = await bootOnce();
   const B = X.R("policy", "budget");
   await B.init();
   const express = require("express");
@@ -72,6 +74,43 @@ test("with Pepe as the owner: /spend answers not_owner and writes nothing, /spen
     assert.equal(before, await snap());
     // the noted sample stays in memory: only the funding state row (written today too) changes
     B.noteSync(H.syncBody().incentives);
+    assert.equal(before, await snap());
+  } finally { server.close(); }
+});
+
+// 1.99apm: the hand-over's routes and registrations change nothing while Pepe owns the week, and the legacy sweep's owner checks hold a
+// live Fed's flash claim (both checks removed, the sweep would open a Fed loan and settle it - 3 extra Fed records)
+test("dark with the hand-over code: its routes registered, the existing answers and every points table unchanged; the sweep settles nothing", async () => {
+  const X = await bootOnce();
+  const B = X.R("policy", "budget"), BH = X.R("policy", "budgethandover"), HO = X.R("policy", "handover");
+  await B.init();
+  const express = require("express");
+  const app = express();
+  app.use(express.json());
+  const deps = { isBotToken: (t) => t === "bot", addUser: (req, res, next) => next() };
+  B.register(app, deps); HO.register(app, deps); BH.register(app, deps);
+  const server = app.listen(0);
+  try {
+    const url = "http://127.0.0.1:" + server.address().port;
+    const post = (p, b) => fetch(url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ password: "bot" }, b)) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    await X.runQuery("INSERT INTO reserve_claims (claimId, flow, userId, type, amount) VALUES ('dark-fl-1', 'flash:house:wheel', 'u1', 'x', 50000), ('dark-inc-1', 'incentives:levelup', 'u1', 'x', 25000)");
+    assert.equal(await X.F.live(), true, "the Fed's books are live here");
+    const snap = async () => JSON.stringify([await H.pointTables(X.db), await X.getQuery("SELECT COUNT(*) AS n FROM incentive_spends"), await X.getQuery("SELECT COUNT(*) AS n FROM incentive_settled"),
+                                             await X.getQuery("SELECT COUNT(*) AS n FROM incentive_weeks"), await X.getQuery("SELECT COUNT(*) AS n FROM policy_handovers"),
+                                             await X.getQuery("SELECT key FROM policy_meta WHERE key LIKE 'budget%' ORDER BY key")]);
+    const before = await snap();
+    const r = await post("/api/policy/bot/spend", H.spendBody());
+    assert.deepEqual([r.status, r.body.state], [409, "not_owner"]);
+    assert.equal((await post("/api/policy/bot/spend-status", { key: "beg:u1:aaaaaa" })).body.state, "unknown");
+    assert.equal((await post("/api/policy/bot/week", {})).body.week, null);
+    assert.deepEqual((await B.sweepLegacyClaims()), { settled: 0 });
+    assert.equal(before, await snap(), "nothing written: no Fed loan, no settle, no hand-over row");
+    assert.equal((await X.getQuery("SELECT COUNT(*) AS n FROM fed_records WHERE key LIKE '%dark-fl-1%'"))[0].n, 0);
+    assert.equal((await X.getQuery("SELECT settled FROM reserve_claims WHERE claimId = 'dark-fl-1'"))[0].settled, 0);
+    // the read-only views of the hand-over answer without writing
+    const v = await B.adminView();
+    assert.equal(v.handover.owner, "pepe"); assert.equal(v.handover.flip_ready, false);
+    assert.equal((await BH.drain()).ok, false);
     assert.equal(before, await snap());
   } finally { server.close(); }
 });
