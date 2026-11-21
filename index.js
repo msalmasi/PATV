@@ -1477,6 +1477,7 @@ require("./policy/budget").register(app, { isBotToken, addUser, resolveCounterpa
 // hand-over endpoints - policy/config.js, policy/handover.js
 require("./policy/config").register(app, { isBotToken, addUser });
 require("./policy/handover").register(app, { isBotToken, addUser });
+require("./policy/budgethandover").register(app, { isBotToken, addUser });   // 1.99apm: the incentive week's hand-over (Pepe's report, the owner's flip)
 // P4-1: the Fed's one-off operations (admin mint, grants, Fed loans, flash, donation mints) + their journal and the monthly
 // mint caps on the site - one writer (fed/service.js, docs/fed-events-cutover-runbook.md)
 require("./fed/service").register(app, { isBotToken, addUser });

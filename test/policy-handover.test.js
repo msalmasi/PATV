@@ -117,9 +117,17 @@ test("every step is a Pepe owner's (the actor's role here); the upload can't sta
   assert.equal(r.status, 400);
   assert.equal(r.body.code, "bad_via");
   assert.equal((await PC.ownership()).cfg.owner, "pepe", "nothing frozen");
+  // 1.99apm: the budget's freeze is its own branch now (policy/budgethandover.js) - here its prerequisites aren't met: the budget's own text
   r = await post("/api/policy/bot/handover/freeze", { feature: "budget", actor: "owner_cf", on: true });
   assert.equal(r.status, 409);
   assert.equal(r.body.code, "not_ready");
+  assert.match(r.body.error, /the engines run on publicaccess\.tv first/);
+  assert.equal((await PC.ownership()).budget.owner, "pepe", "nothing frozen");
+  // its flip is the owner's on the site; the upload steps still refuse it (the guard moved, it isn't weakened)
+  r = await post("/api/policy/bot/handover/cutover", { feature: "budget", actor: "owner_cf", key: "a".repeat(64) });
+  assert.deepEqual([r.status, r.body.code], [409, "flip_on_admin"]);
+  r = await post("/api/policy/bot/handover/begin", { feature: "budget", key, size: buf.length, chunks: 1, actor: "owner_cf" });
+  assert.deepEqual([r.status, r.body.code], [409, "not_ready"]);
   r = await post("/api/policy/bot/handover/freeze", { feature: "cfg", actor: "Owner_CF", on: true, note: "H1 rehearsal" });
   assert.equal(r.body.ok, true);
   assert.equal(r.body.owner, "cutting");

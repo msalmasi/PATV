@@ -93,12 +93,36 @@ async function week(treasury, nowS) {
   // 1.99aop: once the site owns the incentive week its own record is the input (Pepe's doc is only his mirror then)
   const B = require("./budget");
   if (await B.isSite()) return B.weekForEngines(nowS === undefined ? C.nowS() : nowS);
+  // 1.99apm: while the week is being handed back (cutting with return_sha) the site's own record is the input - Pepe's pushed doc is
+  // still the record from before the flip until his push lands - with the effects written since the hand-back on top
+  const ret = typeof B.returningRow === "function" ? await B.returningRow() : null;
+  if (ret && ret.owner === "cutting" && ret.return_sha) {
+    const rm = (await C.meta(`budget_return:${ret.return_sha}`)) || {};
+    return returningWeek(B, nowS === undefined ? C.nowS() : nowS, Number(rm.wall) || ret.return_at);   // effects carry the wall clock
+  }
   const w = treasury.week && typeof treasury.week === "object" ? JSON.parse(JSON.stringify(treasury.week)) : null;
   if (!w) return null;
   const seen = treasury.site_spends || {};
   for (const e of await C.effectsAll(null, ["budget_spend"])) {
     if (e.key in seen || e.data.week !== w.id) continue;
     w.spent = w.spent || {};
+    w.spent[e.data.group] = Math.max(0, Math.trunc(Number(w.spent[e.data.group] || 0)) + Math.trunc(Number(e.data.amount) || 0));
+  }
+  for (const e of await C.effectsAll(null, ["week_share"])) {
+    if (e.data.week === w.id && (w.share === null || w.share === undefined)) {
+      w.share = e.data.share;
+      w.release_per_day = e.data.release_per_day;
+    }
+  }
+  return { id: w.id, budgets: w.budgets || {}, spent: w.spent || {}, share: w.share === undefined ? null : w.share,
+           release_per_day: w.release_per_day === undefined ? null : w.release_per_day };
+}
+/** 1.99apm: the site's own week while it is being handed back, plus the budget_spend / week_share effects written since `sinceMs`. */
+async function returningWeek(B, nowS, sinceMs) {
+  const w = await B.weekForEngines(nowS);
+  w.spent = Object.assign({}, w.spent || {});
+  for (const e of await C.effectsAll(null, ["budget_spend"])) {
+    if (Number(e.created) < Number(sinceMs || 0) || e.data.week !== w.id) continue;
     w.spent[e.data.group] = Math.max(0, Math.trunc(Number(w.spent[e.data.group] || 0)) + Math.trunc(Number(e.data.amount) || 0));
   }
   for (const e of await C.effectsAll(null, ["week_share"])) {

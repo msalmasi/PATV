@@ -1155,6 +1155,8 @@ async function rollback(b) {
   const { getQuery } = require("../dbUtils");
   // PO-2 (plan 2.3): roll back in reverse order - the budget (H2b) before the engines (H2a)
   if (engines.length && (await require("./config").owner("budget")) === "site") return { ok: false, code: "order", error: "roll the budget back first (H2b before H2a)" };
+  // 1.99apm: nor while the budget is frozen for its hand-over (or being handed back)
+  if (engines.length && (await require("./config").owner("budget")) === "cutting") return { ok: false, code: "order", error: "the budget is being handed over - finish or undo that first" };
   for (const e of engines) {
     if (engs[e].mode !== "live") return { ok: false, code: "not_live", error: `${e} isn't live here` };
     const moving = (await getQuery("SELECT key FROM policy_runs WHERE engine = ? AND state = 'moving'", [e]))[0];

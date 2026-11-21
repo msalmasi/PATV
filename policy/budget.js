@@ -227,7 +227,9 @@ const REFUSAL_TEXT = { E_OVER_BUDGET: "over the group's weekly budget", E_INSUFF
                        E_HOUSE_SHORT: "the House can't cover it", E_NO_ACCOUNT: "no such account", E_SITE_BANNED: "that account is banned", E_VOIDED: "given up by the caller",
                        E_EXPIRED: "expired in the caller's queue" };
 const REFUSAL_CODES = Object.keys(REFUSAL_TEXT);
-const answerOf = (row) => { try { return JSON.parse(row.result); } catch (e) { return { ok: row.status === "paid", state: row.status, key: row.key }; } };
+// 1.99apm: a row a rollback retired ("returned": its count went back to Pepe with the week) was paid - it answers as paid
+const stateOfRow = (status) => (status === "returned" ? "paid" : status);
+const answerOf = (row) => { try { return JSON.parse(row.result); } catch (e) { const st = stateOfRow(row.status); return { ok: st === "paid", state: st, key: row.key }; } };
 function gateAnswer(own) {
   if (own.owner === "pepe") return notOwner();
   if (own.owner === "cutting") return cutting();
@@ -262,9 +264,12 @@ function parseDest(raw, spec) {
   if (!ROOM_RE.test(id) || !P().isPool("room:" + id)) throw new Bad("dest.id");
   return { kind, id, tag };
 }
+// 1.99apm: the hand-over's own rows (import:<sha12>:<week>:<group>, return:...) - no spend can ever collide with them
+const RESERVED = ["import:", "return:"];
+const reserved = (key) => RESERVED.some((p) => key.startsWith(p));
 function parseSpend(b) {
   const key = String(b.key === undefined || b.key === null ? "" : b.key);
-  if (!KEY_RE.test(key)) throw new Bad("key");
+  if (!KEY_RE.test(key) || reserved(key)) throw new Bad("key");
   if (b.void === true) {
     const reason = String(b.reason || "");
     if (reason !== "ttl" && reason !== "gave_up") throw new Bad("reason");
@@ -519,7 +524,7 @@ async function status(body) {
   const keys = many ? b.keys.slice(0, MAX_STATUS_KEYS).map(String) : [String(b.key === undefined || b.key === null ? "" : b.key)];
   if (!keys.every((k) => KEY_RE.test(k)) || (many && b.keys.length > MAX_STATUS_KEYS)) return { status: 400, json: invalid("bad key") };
   const { rows, own } = await tx(async () => ({ own: await ownerRow(), rows: await Promise.all(keys.map(rowOf)) }));
-  const item = (row) => (row ? { state: row.status, result: answerOf(row) } : { state: "unknown", result: null });
+  const item = (row) => (row ? { state: stateOfRow(row.status), result: answerOf(row) } : { state: "unknown", result: null });
   const head = { ok: true, owner: own.owner, paused: !!own.paused };
   if (many) return { status: 200, json: Object.assign(head, { items: Object.fromEntries(keys.map((k, i) => [k, item(rows[i])])) }) };
   return { status: 200, json: Object.assign(head, { key: keys[0] }, item(rows[0])) };
@@ -567,7 +572,7 @@ async function spendInTx(a) {
   if (!inTx()) throw new Error("spendInTx needs the caller's transaction");
   await init();
   const key = String(a.key || "");
-  if (!KEY_RE.test(key)) throw new Bad("key");
+  if (!KEY_RE.test(key) || reserved(key)) throw new Bad("key");
   const own = await ownerRow();
   const gate = gateAnswer(own);
   const row = await rowOf(key);
@@ -758,7 +763,16 @@ async function adminView() {
     out.recent = await getQuery("SELECT key, flow, grp, amount, vault, dest_kind, status, code, ts FROM incentive_spends ORDER BY ts DESC, rowid DESC LIMIT 30");
     out.settled_recent = await getQuery("SELECT claim_id, grp, amount, ts, source FROM incentive_settled ORDER BY seq DESC LIMIT 30");
   }
+  // 1.99apm: the hand-over panel (state, Pepe's report, the drain, the import, the per-group verify and the flip's checks)
+  try { out.handover = await require("./budgethandover").adminHandover(); } catch (e) { console.error("[budget] hand-over view:", e.message); out.handover = null; }
   return out;
+}
+/** 1.99apm: the budget row's rollback state (policy/gather.week): {owner, return_sha, return_at} or null (no row / no table). */
+async function returningRow() {
+  try {
+    const r = (await getQuery("SELECT owner, return_sha, return_at FROM policy_ownership WHERE feature = 'budget'"))[0];
+    return r ? { owner: String(r.owner), return_sha: r.return_sha || null, return_at: Number(r.return_at) || 0 } : null;
+  } catch (e) { return null; }
 }
 
 function register(app, { isBotToken, addUser, resolveCounterparty = null }) {
@@ -793,4 +807,6 @@ const shadowPass = (nowS, info, engs) => Shadow().pass(nowS, info, engs);
 module.exports = { init, register, isSite, ownerRow, spend, status, weekView, spendInTx, remaining, weekOf, multiLeg, settleClaimInTx, undoClaim, takeClaim, flashClaim,
                    sweepLegacyClaims, setShareInTx, weekForEngines, fundingBlock, refreshGroupsDisplay, adminView, noteSync, shadowPass, weekCtx, leftOf, weekOfInputs, blockOfInputs,
                    groupOfSpend, groupOfClaim, resolveVault, fedGuarded, houseGap, flashHouseOn, GRANT_FLOWS, BOT_FLOWS, ACTIVITY_FLOWS, CLAIM_GROUPS, UNGROUPED, SPEND_FLOWS,
-                   REFUSAL_CODES, KEY_RE, HTTP, Stop, NotReady, Bad, GROUPS: E.GROUPS };
+                   REFUSAL_CODES, KEY_RE, HTTP, Stop, NotReady, Bad, GROUPS: E.GROUPS,
+                   // 1.99apm: for the hand-over tools (policy/budgethandover.js) and policy/gather.week
+                   configNow, mintsFor, spentOf, weekRow, returningRow, RESERVED };

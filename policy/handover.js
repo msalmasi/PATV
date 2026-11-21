@@ -40,6 +40,9 @@
 //                                                                   keys that differ). Then site -> pepe, econstore's routing table
 //                                                                   = the routes handed back, the funding block re-applied
 //                                          {feature, actor, cancel: true}   ends a step 1 without handing back (the site keeps it)
+// 1.99apm: the incentive week ("budget") is frozen and rolled back through the same freeze / rollback routes (its own branch,
+// policy/budgethandover.js); its import, verify and flip are the site's own tools (the shell tool and /admin/economy#budgets),
+// so begin / chunk / commit / verify still refuse it and its cutover answers 409 flip_on_admin.
 // The cfg export (Pepe, PO-3): {v: 1, feature: "cfg", at, by, bot_version, cfg: {every SPEC key: its stored value}, log: [{ts, by,
 // via, key, old, new}], ceil_log: [{ts, ceil_apr, ceil_cushion, ceil_cushion_days}], archive: {...the dead knobs, D-9}}.
 "use strict";
@@ -56,6 +59,7 @@ const MONEY_TABLES = ["pool_moves", "stash_moves", "fed_records", "fed_ops", "tr
 // review of PO-2: a balance UPDATE writes no row - the balances are summed too (a table / column a site doesn't have is skipped)
 const MONEY_SUMS = [["users", "points_balance"], ["pools", "balance"], ["stashes", "balance"], ["stashes", "staked"], ["stashes", "earned"], ["escrow_holds", "amount"]];
 const READY = ["cfg"];                    // the features whose import exists (budget: PO-5, staking_ops: PO-8, loans_desk: PO-9)
+const FREEZABLE = ["cfg", "budget"];      // 1.99apm: the features frozen / rolled back here (the budget through policy/budgethandover.js)
 const DIFFS_KEPT = 100;                   // reader differences kept in a verify record / an answer
 
 const PC = () => require("./config");
@@ -76,12 +80,13 @@ function chatOnly(b) {
   if (v === "telegram") throw Refuse(403, "telegram", "The economy is never handed over (or back) from Telegram.");
   if (v !== "chat") throw Refuse(400, "bad_via", "The hand-over steps are Pepe's chat commands (via chat).");
 }
-function featureOf(f) {
+function featureOf(f, ready = READY) {
   const x = String(f || "");
   if (!PC().FEATURES.includes(x)) throw Refuse(400, "bad_feature", `no such feature (one of ${PC().FEATURES.join(", ")})`);
-  if (!READY.includes(x)) throw Refuse(409, "not_ready", `${x} can't be handed over yet (its site service comes in a later slice)`);
+  if (!ready.includes(x)) throw Refuse(409, "not_ready", `${x} can't be handed over yet (its site service comes in a later slice)`);
   return x;
 }
+const BH = () => require("./budgethandover");
 /** The admin_audit row of a step - IN the step's transaction (review of PO-2: a step and its audit row land together or not at all). */
 async function audit(actor, step, detail) {
   await require("../adminaudit").record({ userId: `chat:${actor}`.slice(0, 64), username: actor }, "policy.handover", null, Object.assign({ step }, detail));
@@ -111,9 +116,10 @@ const trimDiffs = (diffs) => diffs.slice(0, DIFFS_KEPT).map((d) => ({ consumer: 
 // ── freeze ──
 async function freeze(b) {
   await PC().init();
-  const feature = featureOf(b.feature);
+  const feature = featureOf(b.feature, FREEZABLE);
   const actor = await ownerActor(b.actor);
   chatOnly(b);
+  if (feature === "budget") return BH().freeze(b, actor);      // 1.99apm: the incentive week's own freeze (no config snapshot)
   const on = b.on !== false;
   const r = await tx(async () => {
     const own = (await PC().ownership())[feature];
@@ -367,6 +373,10 @@ async function verifyRec(b) {
 // ── the flip and the way back ──
 async function cutover(b) {
   await PC().init();
+  // 1.99apm: the budget's flip is an owner's on the site (/admin/economy#budgets with the password, or the shell tool); Pepe follows it
+  if (String(b.feature || "") === "budget") {
+    throw Refuse(409, "flip_on_admin", "the budget is handed over from /admin/economy#budgets (an owner, with the password) or the shell tool; Pepe follows it");
+  }
   const feature = featureOf(b.feature);
   const actor = await ownerActor(b.actor);
   chatOnly(b);
@@ -407,15 +417,18 @@ async function cutover(b) {
 async function reverseOrder(own) {
   own = own || await PC().ownership();
   if (own.budget.owner === "site") throw Refuse(409, "order", "roll the budget back first (H2b before H1)");
+  // 1.99apm: nor while the budget is frozen for its hand-over (or being handed back)
+  if (own.budget.owner === "cutting") throw Refuse(409, "order", "the budget is being handed over - finish or undo that first");
   const liveE = Object.values(await C.engines()).filter((e) => e.mode === "live").map((e) => e.engine);
   if (liveE.length) throw Refuse(409, "order", `roll the engines back first (${liveE.join(", ")} live on the site: !econ engines rollback)`);
 }
 /** Rollback step 1: the site keeps the config (its readers keep its values, edits are 423) and hands its values back. */
 async function rollback(b) {
   await PC().init();
-  const feature = featureOf(b.feature);
+  const feature = featureOf(b.feature, FREEZABLE);
   const actor = await ownerActor(b.actor);
   chatOnly(b);
+  if (feature === "budget") return BH().rollbackBudget(b, actor);   // 1.99apm: the week handed back as absolute totals
   if (b.cancel === true) return cancelReturn(feature, actor, b);
   if (b.confirm_sha !== undefined && b.confirm_sha !== null && b.confirm_sha !== "") return confirmReturn(feature, actor, String(b.confirm_sha), b);
   const out = await tx(async () => {
@@ -517,4 +530,4 @@ function register(app, { isBotToken }) {
 }
 
 module.exports = { register, freeze, begin, chunk, commit, verify: verifyRec, cutover, rollback, checkCfgPayload, moneyCounts, moneySums, MONEY_TABLES, MONEY_SUMS,
-                   CHUNK_MAX, KEY_RE };
+                   CHUNK_MAX, KEY_RE, ownerActor, chatOnly, audit, checkForce, FREEZABLE };
