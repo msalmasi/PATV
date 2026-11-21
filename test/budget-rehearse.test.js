@@ -97,6 +97,29 @@ test("pool-refusal: (a) a /spend from the emptied pool refused for good, (b) a c
   assert.match((await K.undo({ tag: "pref1", leg: "pool-refusal" })).summary[0], /done before/);
 });
 
+test("a fresh process: the legs read the grant flows' routes only after funding.js restored Pepe's last sync from the database", async () => {
+  // In the CLI on a copy, funding.js is loaded seconds before the leg and its restore from funding_state is still in flight: the
+  // routes read "not routed" until it lands. Stand that in: the routes empty until init() resolves.
+  await X.handOver();
+  const F = X.FUND, keep = F.state.flows, realInit = F.init;
+  let inits = 0;
+  F.state.flows = {};
+  F.init = async () => { inits++; await realInit(); F.state.flows = keep; };
+  let r;
+  try { r = await K.poolRefusal({ tag: "pref2", user: "u1", amount: "1000" }); } finally { F.init = realInit; F.state.flows = keep; }
+  assert.ok(inits >= 1, "the leg waited for funding's restore");
+  assert.deepEqual(fails(r), [], r.summary.join("\n"));
+  assert.match(r.summary.join("\n"), /^PASS \(b\) .* reason short/m);
+  assert.match(r.summary.join("\n"), /^PASS \(c\) the uncapped levelup: ok false, reason budget/m);
+  assert.match((await K.undo({ tag: "pref2", leg: "pool-refusal" })).summary[0], /^PASS undo pool-refusal/);
+  // the smoke's website grant the same way: it reads the levelup route after the restore, so it isn't skipped
+  F.state.flows = {};
+  F.init = async () => { await realInit(); F.state.flows = keep; };
+  const lines = [];
+  try { await K.smokeStep(lines, { tag: "pref2", user: "u1" }); } finally { F.init = realInit; F.state.flows = keep; }
+  assert.ok(lines.some((l) => /^PASS website grant: claim /.test(l)), lines.join("\n"));
+});
+
 test("site-kill: a real child killed (SIGKILL) inside the spend's transaction - nothing recorded, the same key then paid once, then dup", async (t) => {
   await X.handOver();
   const r = await K.siteKill({ tag: "kill1", user: "u1", db: DB, childEnv: { PATV_ENV: "staging", STAGING: "1" } });
@@ -135,6 +158,41 @@ test("wrong-sha before the flip: a sha off by one refused E_SHA (nothing written
   assert.match(r.summary.join("\n"), /^PASS a sha off by one hex: E_SHA, nothing written$/m);
   assert.match(r.summary.join("\n"), /^PASS a second export over the first without --force: E_OTHER_IMPORT$/m);
   assert.match(r.summary.join("\n"), /^PASS --force --note: [0-9a-f]{12} replaced [0-9a-f]{12} \(state replaced, its rows 0, audited 1\)$/m);
+});
+
+test("sequence --until: stops after the drain / import / verify with the budget frozen; run again it stands Pepe in afresh (dup); the legs before the flip run", async () => {
+  const ex = await K.buildExport({ tag: "unt1" });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brh-until-"));
+  const file = path.join(dir, "policy_export_budget_2.json");
+  fs.writeFileSync(file, ex.text, "ascii");
+  const o = { tag: "unt1", actor: "owner_cf", file, sha: ex.sha, size: String(ex.size), simulatePepe: true, cwd: dir };
+  let r = await K.sequence(Object.assign({ until: "drain" }, o));
+  assert.deepEqual(fails(r), [], r.summary.join("\n"));
+  assert.match(r.summary.join("\n"), /^INFO stopped after the drain \(--until=drain\)/m);
+  assert.doesNotMatch(r.summary.join("\n"), /^PASS import /m);
+  assert.equal((await X.PC.ownership()).budget.owner, "cutting");
+  assert.equal((await X.getQuery("SELECT COUNT(*) AS n FROM policy_handovers WHERE feature = 'budget'"))[0].n, 0, "nothing imported");
+  r = await K.sequence(Object.assign({ until: "import" }, o));
+  assert.deepEqual(fails(r), [], r.summary.join("\n"));
+  assert.match(r.summary.join("\n"), /^PASS freeze: already cutting$/m);
+  assert.match(r.summary.join("\n"), /^PASS import [0-9a-f]{12}: /m);
+  assert.match(r.summary.join("\n"), /^INFO stopped after the import \(--until=import\)/m);
+  assert.doesNotMatch(r.summary.join("\n"), /^PASS (verify|flip)/m);
+  const rep1 = (await X.getQuery("SELECT value FROM policy_meta WHERE key = 'budget_pepe'"))[0];
+  X.setNow(H.T0 + 30e3);
+  r = await K.sequence(Object.assign({ until: "verify" }, o));
+  assert.deepEqual(fails(r), [], r.summary.join("\n"));
+  assert.match(r.summary.join("\n"), /^PASS import dry run [0-9a-f]{12}: imported already \(dup\) - nothing to write$/m);
+  assert.match(r.summary.join("\n"), /^PASS import [0-9a-f]{12} \(dup\)/m);
+  assert.match(r.summary.join("\n"), /^PASS verify /m);
+  assert.doesNotMatch(r.summary.join("\n"), /^PASS flip/m);
+  const rep2 = (await X.getQuery("SELECT value FROM policy_meta WHERE key = 'budget_pepe'"))[0];
+  assert.ok(rep1 && rep2); assert.notEqual(JSON.parse(rep2.value).received_at, JSON.parse(rep1.value).received_at, "Pepe's report stood in afresh");
+  assert.equal((await X.PC.ownership()).budget.owner, "cutting", "still frozen, not flipped");
+  const ws = await K.wrongSha({ tag: "unt1", actor: "owner_cf" });
+  assert.deepEqual(fails(ws), [], ws.summary.join("\n"));
+  assert.match(ws.summary.join("\n"), /^PASS a sha off by one hex: E_SHA, nothing written$/m);
+  await assert.rejects(K.sequence(Object.assign({}, o, { until: "flip" })), /--until: drain \| import \| verify/);
 });
 
 test("gangtick: the tagged tick's incentive leg counted under its key (group turf), its points given back", async () => {

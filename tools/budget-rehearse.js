@@ -10,11 +10,13 @@
 //                              site's own engine, hold {by: "rehearsal:<tag>"}; the .sha256 beside it. For copies without a Pepe: it
 //                              proves the site's half, not parity (that is the shared fixture and the PepeLab run)
 //   sequence --tag= --actor=<an owner login on the copy> [--file= --sha= --size=] [--simulate-pepe] [--user=<a test account id>]
-//            [--gang=<gang id>]
+//            [--gang=<gang id>] [--until=drain|import|verify]
 //                              freeze -> (with --simulate-pepe: the copy's docs vs the export listed as INFO, then Pepe's acked push
 //                              and his report stood in) -> drain -> export (or --file) -> import dry run -> import -> verify -> flip ->
 //                              legacy sweep -> smoke (a keyed spend paid once then dup; a website grant paid and settled in one tx;
-//                              with --gang the gang tick)
+//                              with --gang the gang tick). --until=<step> stops after that step with the budget still frozen: the rest
+//                              by hand with tools/policy-backend.js (the runbook's commands) or a leg that runs before the flip (wrong-sha);
+//                              the same command again stands Pepe's push and report in afresh (the freeze and the import answer dup)
 //   leg --leg=<name> --tag= [--user= --actor= --gang= --flow= --amount=]
 //       pool-refusal           the incentive pool emptied to amount - 1 (one keyed move between system pools): (a) a /spend paid by
 //                              the pool refused E_INSUFFICIENT and terminal, (b) a website grant of a capped group refused "short",
@@ -43,6 +45,7 @@ const PR = require("./policy-rehearse");
 
 const TAG_RE = /^[a-z][a-z0-9]{2,7}$/;
 const LEGS = ["pool-refusal", "site-kill", "rollback", "rehandover", "idempotent", "wrong-sha", "gangtick"];
+const UNTIL = ["drain", "import", "verify"];          // sequence --until=<step>: stop there, the budget still frozen (the steps after it by hand)
 const KILL_WAIT_MS = 5000;
 const sha256 = (b) => crypto.createHash("sha256").update(b).digest("hex");
 const fmt = (n) => (n === null || n === undefined ? "-" : Number(n).toLocaleString("en-US"));
@@ -58,6 +61,9 @@ const C = () => R("policy", "core");
 const P = () => R("pools");
 const nowS = () => Math.floor(C().nowMs() / 1000);
 const alerts = [];
+/** funding.js restores Pepe's last sync (the grant flows' routes) from the database asynchronously when it loads: in a fresh process
+ *  (this CLI on a copy) its routes read "not routed" until that finishes - read them only after it. */
+async function fundingReady() { const F = R("funding"); await F.init(); return F; }
 
 function validTag(o) { if (!TAG_RE.test(o.tag || "")) refuse("--tag: 3-8 lowercase letters / digits, a letter first"); }
 function noWindow() { if (PR.inWindow()) refuse("not between 03:30 and 04:30 UTC (the real 04:00 runs) - nothing written"); }
@@ -164,7 +170,8 @@ async function freezeStep(lines, actor) {
 }
 async function importStep(lines, ex, actor, { force = false, note = null } = {}) {
   const dry = await BH().importBudget({ text: Buffer.from(ex.text, "ascii"), sha: ex.sha, size: ex.size, actor, dryRun: true });
-  lines.push(L(dry.ok && dry.dry_run, `import dry run ${k12(ex.sha)}: would write ${dry.rows.weeks} week(s), ${dry.rows.spends} total row(s), ${fmt(dry.rows.settled_new)} marker(s)`));
+  if (dry.dup) lines.push(L(dry.ok, `import dry run ${k12(ex.sha)}: imported already (dup) - nothing to write`));
+  else lines.push(L(dry.ok && dry.dry_run, `import dry run ${k12(ex.sha)}: would write ${dry.rows.weeks} week(s), ${dry.rows.spends} total row(s), ${fmt(dry.rows.settled_new)} marker(s)`));
   const r = await BH().importBudget({ text: Buffer.from(ex.text, "ascii"), sha: ex.sha, size: ex.size, actor, force, note });
   lines.push(L(r.ok && !r.dry_run, `import ${k12(ex.sha)}${r.dup ? " (dup)" : ""}: ${r.rows ? `${r.rows.weeks} week(s) · ${r.rows.spends} absolute totals · ${fmt(r.rows.settled_new)} uncounted marker(s)${r.rows.replaced ? ` · replaced ${k12(r.rows.replaced.key)}` : ""}` : "-"}`));
   return r;
@@ -198,7 +205,7 @@ async function smokeStep(lines, o) {
   const a = await B().spend(body);
   const b2 = await B().spend(body);
   lines.push(L(a.json.state === "paid" && b2.json.dup === true && b2.json.state === "paid", `keyed spend ${k12(key)}...: ${a.json.state}${a.json.code ? " " + a.json.code : ""}, again ${b2.json.dup ? "dup" : "NOT dup"}`));
-  const F = R("funding");
+  const F = await fundingReady();
   if (F.vaultFor("levelup") !== "incentives") {
     lines.push(`INFO website grant: levelup isn't paid by the incentive budget on this copy (its route: ${F.vaultFor("levelup") || "none"} - Pepe's funding sync sets it) - skipped`);
     if (o.gang) await gangtick(o, lines);
@@ -214,6 +221,13 @@ async function smokeStep(lines, o) {
 async function sequence(o) {
   validTag(o); noWindow();
   if (!o.actor) refuse("--actor=<an owner login on the copy> is required");
+  if (o.until !== undefined && !UNTIL.includes(o.until)) refuse("--until: " + UNTIL.join(" | "));
+  const stop = (lines, ev, at) => {
+    lines.push(`INFO stopped after the ${at} (--until=${at}): the budget stays frozen - the next steps by hand (tools/policy-backend.js budget ` +
+               `${at === "drain" ? "import / verify / flip" : at === "import" ? "verify / flip" : "flip"}, or a leg that runs before the flip); ` +
+               "running the same command again stands Pepe's push and report in afresh");
+    return { summary: lines, evidence: ev };
+  };
   const actor = await HO().ownerActor(o.actor);
   const lines = [];
   const ev = {};
@@ -234,9 +248,12 @@ async function sequence(o) {
     const d = await BH().drain();
     for (const l of d.lines) lines.push(`${l.level === "FAIL" ? "FAIL" : l.level === "PASS" ? "PASS" : l.level} drain ${l.check}: ${l.detail}`);
     if (!d.ok) { lines.push("FAIL drain: not drained - stop"); return { summary: lines, evidence: ev }; }
+    if (o.until === "drain") return stop(lines, ev, "drain");
     const imp = await step(lines, "import", () => importStep(lines, ex, actor));
     ev.import = { key: imp.key, rows: imp.rows };
+    if (o.until === "import") return stop(lines, ev, "import");
     await step(lines, "verify", () => verifyStep(lines, ex.sha));
+    if (o.until === "verify") return stop(lines, ev, "verify");
     const f = await step(lines, "flip", () => flipStep(lines, ex.sha, actor));
     if (!f.ok) return { summary: lines, evidence: ev };
     ev.flip = { key: ex.sha, week: f.week };
@@ -295,7 +312,7 @@ async function poolRefusal(o) {
   validTag(o); noWindow();
   if (!o.user) refuse("--user=<a test account id> is required (the refused spends name it)");
   if (!(await B().isSite())) refuse("pool-refusal: the site must own the week (run it after the sequence)");
-  const F0 = R("funding");
+  const F0 = await fundingReady();
   const routes = ["new_account", "levelup"].filter((f) => F0.vaultFor(f) !== "incentives");
   if (routes.length) refuse(`pool-refusal: ${routes.join(", ")} isn't paid by the incentive budget on this copy (Pepe's funding sync sets the routes) - nothing moved`);
   const amount = Math.max(2, int(o.amount) || 1000);
@@ -410,7 +427,7 @@ async function rollbackLeg(o) {
   const D = R("dbUtils");
   const mk = (n) => ({ key: `act-rehearse-${o.tag}-rb${n}`, flow: "activity_rewards", amount: 100 + n, dest: { kind: "user", userId: String(o.user), type: "activity" }, why: "rehearsal rollback", keep: 0 });
   const s1 = await B().spend(mk(1)), s2 = await B().spend(mk(2));
-  const g = await R("funding").takeFundsRef("levelup", 50, String(o.user), "levelup");
+  const g = await (await fundingReady()).takeFundsRef("levelup", 50, String(o.user), "levelup");
   lines.push(L(s1.json.state === "paid" && s2.json.state === "paid" && g.ok, `two spends and a website claim on the site: ${s1.json.state}, ${s2.json.state}, ${g.ok ? "settled" : "refused " + (g.reason || "")}`));
   const eid = R("policy", "engines").epochId(nowS(), await R("policy", "source").hour());
   const spentBefore = await B().spentOf(eid);
@@ -574,7 +591,7 @@ async function exportCmd(o) {
 // ── the CLI ──
 function usage() {
   return "usage: PATV_ENV=staging STAGING=1 node tools/budget-rehearse.js <status|export|sequence|leg|undo> --db=<staging copy>/myapp.db [--tag=] [--actor=] [--leg=" + LEGS.join("|") + "] " +
-         "[--file= --sha= --size=] [--simulate-pepe] [--user=] [--gang=] [--flow=] [--amount=] [--out=] [--json]";
+         "[--file= --sha= --size=] [--simulate-pepe] [--until=" + UNTIL.join("|") + "] [--user=] [--gang=] [--flow=] [--amount=] [--out=] [--json]";
 }
 function parseArgs(argv) {
   const o = {};
@@ -582,7 +599,7 @@ function parseArgs(argv) {
   for (const a of argv.slice(1)) {
     if (a === "--json") { o.json = true; continue; }
     if (a === "--simulate-pepe") { o.simulatePepe = true; continue; }
-    const m = /^--(db|tag|actor|leg|file|sha|size|user|gang|flow|amount|out)=(.+)$/.exec(a);
+    const m = /^--(db|tag|actor|leg|file|sha|size|user|gang|flow|amount|out|until)=(.+)$/.exec(a);
     if (!m) refuse(`unknown option ${a} - ${usage()}`);
     o[m[1]] = m[2];
   }
@@ -606,6 +623,10 @@ async function main(argv) {
   try {
     const tables = new Set((await D.getQuery("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name));
     for (const t of ["users", "pools", "pool_moves", "policy_engines", "policy_meta", "policy_ownership"]) if (!tables.has(t)) refuse(`not an initialized site database: no ${t} table`);
+    // A fresh process loads the policy modules lazily: a first spend would run their table setup INSIDE its transaction, each such
+    // write waiting the write gate out (5 s apiece - the site-kill child then reaches its legs a minute late). Set them up first, and
+    // let funding.js restore Pepe's last sync (the grant flows' routes) before any command reads it. `status` stays read only.
+    if (command !== "status") { await BH().init(); await fundingReady(); }
     const r = await PR.noTelegram(() => COMMANDS[command](o));
     const lines = (r.summary || []).concat(alerts.map((a) => `INFO alert (not sent): ${a.title}`));
     if (command === "_kill-child") { out(lines.join("\n")); return; }
@@ -626,5 +647,5 @@ if (require.main === module) {
     process.exitCode = e.refused || e.status === 409 || e.status === 403 ? 2 : 1;
   });
 }
-module.exports = { main, parseArgs, buildExport, standInPepe, report, copyGap, sequence, leg, undo, status, exportCmd, poolRefusal, siteKill, rollbackLeg, rehandover,
+module.exports = { main, parseArgs, buildExport, standInPepe, report, copyGap, sequence, smokeStep, leg, undo, status, exportCmd, poolRefusal, siteKill, rollbackLeg, rehandover,
                    idempotent, wrongSha, gangtick, applyReturn, weekDigest, LEGS, alerts };
