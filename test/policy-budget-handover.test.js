@@ -205,7 +205,7 @@ test("every refusal of the import writes nothing: size, sha, format, hold, pendi
   assert.equal(await variant((p) => { p.v = 1; }), "E_FORMAT");
   assert.equal(await variant((p) => { delete p.week_digest; }), "E_FORMAT");
   assert.equal(await variant((p) => { p.groups.welcome.remaining = 1.5; }), "E_FORMAT");
-  assert.equal(await variant((p) => { p.hold = null; }), "E_NOT_HELD");
+  assert.equal(await variant((p) => { p.hold = null; p.docs = null; }), "E_NOT_HELD", "an export taken outside a hold (hold and docs null)");
   assert.equal(await variant((p) => { p.pending.topups = ["rc-1"]; }), "E_PENDING");
   assert.equal(await variant((p) => { p.econ_treasury.unsure = { "c-9": 1 }; p.counts.unsure = 1; }), "E_UNSURE");
   assert.equal(await variant((p) => { p.counts.settled = 9; }), "E_COUNTS");

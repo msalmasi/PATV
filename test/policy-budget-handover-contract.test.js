@@ -45,19 +45,36 @@ test("the return fixture: pinned, what the site's real hand-back writes now (byt
   }
 });
 
-test("the export fixture: Pepe's real export imports and verifies with 0 difference on every group (parity of _tr_budget_left)", async (t) => {
-  if (!fs.existsSync(EXP)) return t.skip("test/fixtures/budget-export-contract.json is the bot's (tools/gen_budget_vectors.py --handover): not copied here yet");
-  const f = JSON.parse(lf(fs.readFileSync(EXP)).toString("utf8"));
+const EXP_SHA = "5c137c1217baba7fbf4e89f4267222a8b55e14c7fd0539ae66f73c1ee8be05e8";
+test("the export fixture: pinned; Pepe's real remaining per group = the site's engine on the same inputs (parity of _tr_budget_left)", () => {
+  const buf = lf(fs.readFileSync(EXP));
+  assert.equal(sha(buf), EXP_SHA, "the bot's bytes, pinned (re-pin in both repos when the bot's export changes)");
   if (process.env.PEPE_BOT_DIR) {
     const other = path.join(process.env.PEPE_BOT_DIR, "ci", "fixtures", "budget-export-contract.json");
-    assert.equal(sha(lf(fs.readFileSync(other))), sha(lf(fs.readFileSync(EXP))), "byte-identical with the bot's copy");
+    assert.equal(sha(lf(fs.readFileSync(other))), EXP_SHA, "byte-identical with the bot's copy");
   }
+  const f = JSON.parse(buf.toString("utf8"));
+  const E = require(path.join(repo, "policy", "engines"));
+  const p = JSON.parse(f.export.text);
+  assert.equal(p.v, 2); assert.equal(sha(Buffer.from(f.export.text, "ascii")), f.export.sha); assert.equal(Buffer.byteLength(f.export.text, "ascii"), f.export.size);
+  const inp = Object.assign({}, f.state.inputs, { week: p.econ_treasury.week });
+  const c = E.C(inp);
+  const w = E.resolveWeek(inp, c, p.at);
+  for (const g of E.GROUPS) {
+    assert.equal(E.pyInt(w.budgets[g]), p.groups[g].budget, `${g} budget`);
+    assert.equal(E.budgetLeft(inp, c, g, p.at), p.groups[g].remaining, `${g} remaining`);
+  }
+  assert.ok(E.GROUPS.some((g) => p.groups[g].budget < 0) && E.GROUPS.some((g) => E.paceOf(c, g) > 0), "the case covers uncapped and paced groups");
+});
+
+test("the export fixture: Pepe's real export imports and verifies with 0 difference on every group", async () => {
+  const f = JSON.parse(lf(fs.readFileSync(EXP)).toString("utf8"));
   const st = f.state || {};
   const X = await H.boot(repo, { clock: Math.round(Number(st.clock) * 1000) });
   // the state Pepe exported from: his budgets / pace (the site's config store), the incentive pool's balance
   const snap = await X.PC.load();
   const S = X.R("policy", "cfgspec");
-  const cfg = st.cfg || {};
+  const cfg = Object.assign({}, st.cfg || {}, (st.inputs || {}).cfg || {});
   const diff = Object.keys(cfg).filter((k) => S.SPEC[k] && JSON.stringify(snap.cfg[k]) !== JSON.stringify(cfg[k])).map((k) => [k, snap.cfg[k], cfg[k]]);
   if (diff.length) await X.tx(() => X.PC.writeChanges(diff, { by: "test", via: "migration", snap }));
   X.PC.forget();

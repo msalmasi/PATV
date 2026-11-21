@@ -1,0 +1,373 @@
+{
+ "export": {
+  "sha": "0c2752d524a2a507cdf8ebc36d797d72ffe9385ea7525db4633e1bbf4d771f85",
+  "size": 2545,
+  "text": "{\"at\":1796738162,\"balance\":3459403,\"balance_at\":1796738162,\"bot_version\":\"fixture\",\"by\":\"owner_fixture\",\"counts\":{\"activity\":0,\"days\":2,\"monetary_days\":1,\"settled\":12,\"site_spends\":0,\"unsure\":0,\"weeks\":2},\"docs\":{\"at\":1796738158},\"econ_monetary\":{\"activity\":{},\"days\":{\"D2026-12-08\":{\"state\":\"done\"}},\"flash_repaid\":{},\"house_retry\":{},\"notified\":{},\"paused\":{},\"refund_cover\":[],\"uncovered\":[]},\"econ_treasury\":{\"armed_at\":1793282162,\"bank_lent\":[[1796651762,1200000]],\"days\":{\"D2026-12-07\":{\"state\":\"done\"},\"D2026-12-08\":{\"state\":\"done\"}},\"flag_log\":[{\"by\":\"owner_fixture\",\"live\":true,\"ts\":1794146162,\"via\":\"chat\"}],\"settled\":{\"rc-0000-00000\":1796734562,\"rc-0001-07919\":1796730962,\"rc-0002-15838\":1796727362,\"rc-0003-23757\":1796723762,\"rc-0004-31676\":1796720162,\"rc-0005-39595\":1796716562,\"rc-0006-47514\":1796712962,\"rc-0007-55433\":1796709362,\"rc-0008-63352\":1796705762,\"rc-0009-71271\":1796702162,\"rc-0010-79190\":1796698562,\"rc-0011-87109\":1796694962},\"site_spends\":{},\"unsure\":{},\"week\":{\"budgets\":{\"achievements\":-1,\"activity\":0,\"launchpad\":1000000,\"levelup\":-1,\"misc\":350000,\"roomgames\":3500000,\"royalties\":300000,\"season\":124844,\"turf\":500000,\"welcome\":1500000},\"id\":\"W2026-12-07\",\"release_per_day\":700000,\"share\":5000000,\"spent\":{\"achievements\":640000,\"activity\":0,\"launchpad\":150000,\"levelup\":1150000,\"misc\":12500,\"roomgames\":612345,\"royalties\":4210,\"season\":0,\"turf\":0,\"welcome\":80000}},\"weeks\":[{\"budgets\":{\"welcome\":1500000},\"id\":\"W2026-11-23\",\"release_per_day\":580000,\"share\":4100000,\"spent\":{\"levelup\":2310000,\"roomgames\":3400000,\"welcome\":1499000}},{\"budgets\":{\"welcome\":1500000},\"id\":\"W2026-11-30\",\"release_per_day\":640000,\"share\":4480000,\"spent\":{\"levelup\":2005500,\"misc\":350000,\"roomgames\":3499999,\"welcome\":1220000}}]},\"feature\":\"budget\",\"groups\":{\"achievements\":{\"budget\":-1,\"remaining\":3459403,\"spent\":640000},\"activity\":{\"budget\":0,\"remaining\":0,\"spent\":0},\"launchpad\":{\"budget\":1000000,\"remaining\":850000,\"spent\":150000},\"levelup\":{\"budget\":-1,\"remaining\":3459403,\"spent\":1150000},\"misc\":{\"budget\":350000,\"remaining\":337500,\"spent\":12500},\"roomgames\":{\"budget\":3500000,\"remaining\":387655,\"spent\":612345},\"royalties\":{\"budget\":300000,\"remaining\":295790,\"spent\":4210},\"season\":{\"budget\":124844,\"remaining\":83229,\"spent\":0},\"turf\":{\"budget\":500000,\"remaining\":142857,\"spent\":0},\"welcome\":{\"budget\":1500000,\"remaining\":1420000,\"spent\":80000}},\"hold\":{\"by\":\"owner_fixture\",\"since\":1796737802},\"hour\":4,\"pending\":{\"launchpad\":[],\"topups\":[]},\"v\":2,\"week_digest\":\"ca5ee9b315535e66e50c5d56ce1b9e5ac136127a9b96e83edeb880a9f58a5591\"}"
+ },
+ "generated_by": "camfrog-bot tools/gen_budget_vectors.py --handover",
+ "groups": {
+  "achievements": {
+   "budget": -1,
+   "remaining": 3459403,
+   "spent": 640000
+  },
+  "activity": {
+   "budget": 0,
+   "remaining": 0,
+   "spent": 0
+  },
+  "launchpad": {
+   "budget": 1000000,
+   "remaining": 850000,
+   "spent": 150000
+  },
+  "levelup": {
+   "budget": -1,
+   "remaining": 3459403,
+   "spent": 1150000
+  },
+  "misc": {
+   "budget": 350000,
+   "remaining": 337500,
+   "spent": 12500
+  },
+  "roomgames": {
+   "budget": 3500000,
+   "remaining": 387655,
+   "spent": 612345
+  },
+  "royalties": {
+   "budget": 300000,
+   "remaining": 295790,
+   "spent": 4210
+  },
+  "season": {
+   "budget": 124844,
+   "remaining": 83229,
+   "spent": 0
+  },
+  "turf": {
+   "budget": 500000,
+   "remaining": 142857,
+   "spent": 0
+  },
+  "welcome": {
+   "budget": 1500000,
+   "remaining": 1420000,
+   "spent": 80000
+  }
+ },
+ "state": {
+  "balance": 3459403,
+  "cfg": {
+   "activity_rewards": true,
+   "bank_hard_floor": 1000000,
+   "bank_lent_mult_pct": 200,
+   "bank_peak_days": 30,
+   "bank_target": 2000000,
+   "budget_achievements": -1,
+   "budget_activity": 0,
+   "budget_launchpad": 1000000,
+   "budget_levelup": -1,
+   "budget_misc": 350000,
+   "budget_roomgames": 3500000,
+   "budget_royalties": 300000,
+   "budget_season": 124844,
+   "budget_turf": 500000,
+   "budget_welcome": 1500000,
+   "casino_cap": 10000000,
+   "casino_cap_pct": 40.0,
+   "casino_floor": 2000000,
+   "donation_bonus_pct": 20.0,
+   "donation_rate": 500000,
+   "fed_ceiling": 20954878,
+   "fed_ceiling_action": "burn",
+   "fed_floor": 13635298,
+   "fed_floor_mint_daily": 2881242,
+   "fed_split_pct": 50.0,
+   "fedloan_cap": 10000000,
+   "flash_bank": true,
+   "flash_house": false,
+   "flash_mm": true,
+   "fortknox_cap": 15000000,
+   "fortknox_cap_pct": 60.0,
+   "fortknox_floor": 2000000,
+   "grant_weekly_cap": -1,
+   "guarantee_base": 25000000,
+   "guarantee_max": 40000000,
+   "guarantee_min": 15000000,
+   "guarantee_ref_weeks": 4,
+   "guarantee_scaled": false,
+   "guarantee_smooth_weeks": 3,
+   "heist_cap_mode": "pct",
+   "house_hard_floor": 0,
+   "house_target": 15000000,
+   "incentive_guarantee": true,
+   "incentive_guarantee_target": 56033293,
+   "issuance_activity_scaling": true,
+   "issuance_fixed_month": 10000000,
+   "issuance_mode": "off",
+   "issuance_pct_month": 1.0,
+   "issuance_to_guarantee": true,
+   "mintcap_floor": 30000000,
+   "mintcap_issuance": -1,
+   "mintcap_loan": 31050419,
+   "mintcap_restore": -1,
+   "mintcap_total": 3422862,
+   "mm_hard_floor": 500000,
+   "mm_target": 1000000,
+   "pace_achievements": 0,
+   "pace_activity": 7,
+   "pace_launchpad": 0,
+   "pace_levelup": 0,
+   "pace_misc": 0,
+   "pace_roomgames": 7,
+   "pace_royalties": 2,
+   "pace_season": 3,
+   "pace_turf": 7,
+   "pace_welcome": 0,
+   "room_vault_cap": 50000000,
+   "staker_share_pct": 20.0,
+   "wf_staker_cap_pct": 10.0
+  },
+  "clock": 1796738162,
+  "econ_monetary": {
+   "activity": {},
+   "days": {
+    "D2026-12-08": {
+     "state": "done"
+    }
+   },
+   "flash_repaid": {},
+   "house_retry": {},
+   "notified": {},
+   "paused": {},
+   "refund_cover": [],
+   "uncovered": []
+  },
+  "econ_treasury": {
+   "armed_at": 1793282162,
+   "bank_lent": [
+    [
+     1796651762,
+     1200000
+    ]
+   ],
+   "days": {
+    "D2026-12-07": {
+     "state": "done"
+    },
+    "D2026-12-08": {
+     "state": "done"
+    }
+   },
+   "flag_log": [
+    {
+     "by": "owner_fixture",
+     "live": true,
+     "ts": 1794146162,
+     "via": "chat"
+    }
+   ],
+   "settled": {
+    "rc-0000-00000": 1796734562,
+    "rc-0001-07919": 1796730962,
+    "rc-0002-15838": 1796727362,
+    "rc-0003-23757": 1796723762,
+    "rc-0004-31676": 1796720162,
+    "rc-0005-39595": 1796716562,
+    "rc-0006-47514": 1796712962,
+    "rc-0007-55433": 1796709362,
+    "rc-0008-63352": 1796705762,
+    "rc-0009-71271": 1796702162,
+    "rc-0010-79190": 1796698562,
+    "rc-0011-87109": 1796694962
+   },
+   "site_spends": {},
+   "unsure": {},
+   "week": {
+    "budgets": {
+     "achievements": -1,
+     "activity": 0,
+     "launchpad": 1000000,
+     "levelup": -1,
+     "misc": 350000,
+     "roomgames": 3500000,
+     "royalties": 300000,
+     "season": 124844,
+     "turf": 500000,
+     "welcome": 1500000
+    },
+    "id": "W2026-12-07",
+    "release_per_day": 700000,
+    "share": 5000000,
+    "spent": {
+     "achievements": 640000,
+     "activity": 0,
+     "launchpad": 150000,
+     "levelup": 1150000,
+     "misc": 12500,
+     "roomgames": 612345,
+     "royalties": 4210,
+     "season": 0,
+     "turf": 0,
+     "welcome": 80000
+    }
+   },
+   "weeks": [
+    {
+     "budgets": {
+      "welcome": 1500000
+     },
+     "id": "W2026-11-23",
+     "release_per_day": 580000,
+     "share": 4100000,
+     "spent": {
+      "levelup": 2310000,
+      "roomgames": 3400000,
+      "welcome": 1499000
+     }
+    },
+    {
+     "budgets": {
+      "welcome": 1500000
+     },
+     "id": "W2026-11-30",
+     "release_per_day": 640000,
+     "share": 4480000,
+     "spent": {
+      "levelup": 2005500,
+      "misc": 350000,
+      "roomgames": 3499999,
+      "welcome": 1220000
+     }
+    }
+   ]
+  },
+  "hold": {
+   "by": "owner_fixture",
+   "since": 1796737802
+  },
+  "inputs": {
+   "cfg": {
+    "activity_rewards": true,
+    "bank_hard_floor": 1000000,
+    "bank_lent_mult_pct": 200,
+    "bank_peak_days": 30,
+    "bank_target": 2000000,
+    "budget_achievements": -1,
+    "budget_activity": 0,
+    "budget_launchpad": 1000000,
+    "budget_levelup": -1,
+    "budget_misc": 350000,
+    "budget_roomgames": 3500000,
+    "budget_royalties": 300000,
+    "budget_season": 124844,
+    "budget_turf": 500000,
+    "budget_welcome": 1500000,
+    "casino_cap": 10000000,
+    "casino_cap_pct": 40.0,
+    "casino_floor": 2000000,
+    "donation_bonus_pct": 20.0,
+    "donation_rate": 500000,
+    "fed_ceiling": 20954878,
+    "fed_ceiling_action": "burn",
+    "fed_floor": 13635298,
+    "fed_floor_mint_daily": 2881242,
+    "fed_split_pct": 50.0,
+    "fedloan_cap": 10000000,
+    "flash_bank": true,
+    "flash_house": false,
+    "flash_mm": true,
+    "fortknox_cap": 15000000,
+    "fortknox_cap_pct": 60.0,
+    "fortknox_floor": 2000000,
+    "grant_weekly_cap": -1,
+    "guarantee_base": 25000000,
+    "guarantee_max": 40000000,
+    "guarantee_min": 15000000,
+    "guarantee_ref_weeks": 4,
+    "guarantee_scaled": false,
+    "guarantee_smooth_weeks": 3,
+    "heist_cap_mode": "pct",
+    "house_hard_floor": 0,
+    "house_target": 15000000,
+    "incentive_guarantee": true,
+    "incentive_guarantee_target": 56033293,
+    "issuance_activity_scaling": true,
+    "issuance_fixed_month": 10000000,
+    "issuance_mode": "off",
+    "issuance_pct_month": 1.0,
+    "issuance_to_guarantee": true,
+    "mintcap_floor": 30000000,
+    "mintcap_issuance": -1,
+    "mintcap_loan": 31050419,
+    "mintcap_restore": -1,
+    "mintcap_total": 3422862,
+    "mm_hard_floor": 500000,
+    "mm_target": 1000000,
+    "pace_achievements": 0,
+    "pace_activity": 7,
+    "pace_launchpad": 0,
+    "pace_levelup": 0,
+    "pace_misc": 0,
+    "pace_roomgames": 7,
+    "pace_royalties": 2,
+    "pace_season": 3,
+    "pace_turf": 7,
+    "pace_welcome": 0,
+    "room_vault_cap": 50000000,
+    "staker_share_pct": 20.0,
+    "wf_staker_cap_pct": 10.0
+   },
+   "consts": {
+    "HEIST_VAULT_CAP": 10000000,
+    "HEIST_VAULT_MIN": 2000000,
+    "HOUSE_MIN_CASH": 0,
+    "VAULT_CEIL_APR": 0.25,
+    "VAULT_EPOCH_UTC_HOUR": 4,
+    "VAULT_MIN_MOVE": 1000,
+    "VAULT_MM_MIN_TARGET": 1000000,
+    "VAULT_TARGET_MULT": 1.5
+   },
+   "flags": {
+    "ap_on": false,
+    "layers": true,
+    "tr_live": true
+   },
+   "mints": [
+    {
+     "amount": 2087124,
+     "dest": "incentives",
+     "key": "m0-floor",
+     "policy": "floor",
+     "source": "floor",
+     "state": "done",
+     "ts": 1793292691.111823
+    },
+    {
+     "amount": 4649659,
+     "dest": "reserve",
+     "key": "m2-issuance",
+     "policy": "issuance",
+     "state": "failed",
+     "ts": 1795918847.2030778
+    },
+    {
+     "amount": 5093743,
+     "dest": "site",
+     "key": "m1-loan",
+     "policy": "loan",
+     "source": "loan",
+     "state": "pending",
+     "ts": 1796534701.4604292
+    }
+   ],
+   "now": 1796738162,
+   "pools": {
+    "incentives": 3459403
+   }
+  }
+ },
+ "v": 1
+}

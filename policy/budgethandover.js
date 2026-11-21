@@ -214,7 +214,7 @@ async function claimsOpen() {
 }
 /** POST /api/policy/bot/budget/report. Stores Pepe's state; moves nothing. -> what Pepe follows (the owner, the key, the import). */
 async function report(b) {
-  await PC().init();
+  await PC().init(); await C.init();
   const size = Buffer.byteLength(JSON.stringify(b || {}), "utf8");
   if (size > REPORT_MAX) throw refuse(413, "too_big", `a report is at most ${REPORT_MAX} bytes`);
   const rep = cleanReport(b || {});
@@ -310,6 +310,8 @@ function drainLines(st) {
   return out;
 }
 const linesPass = (lines) => !lines.some((l) => l.level === "FAIL");
+/** The tables every step uses (each step also calls it): the config store's, the policy core's, the week's. */
+async function init() { await PC().init(); await C.init(); await B().init(); }
 async function drain() {
   const st = await readState({ full: false });
   const lines = drainLines(st);
@@ -366,7 +368,7 @@ function checkFormat(p) {
   if (!isObj(p.counts)) throw bad("counts");
   if (!isObj(p.pending)) throw bad("pending");
   if (p.hold !== null && !isObj(p.hold)) throw bad("hold");
-  if (!isObj(p.docs)) throw bad("docs");
+  if (p.docs !== null && !isObj(p.docs)) throw bad("docs");          // null: an export taken outside a hold (E_NOT_HELD next)
   for (const g of Object.keys(p.groups)) {
     const x = p.groups[g];
     if (!isObj(x) || !Number.isSafeInteger(x.budget) || !Number.isSafeInteger(x.spent) || !Number.isSafeInteger(x.remaining)) throw bad(`groups.${g}`);
@@ -823,7 +825,7 @@ async function rollbackBudget(b, actor) {
     }
     if (own.owner !== "site") throw refuse(409, "not_site", `the budget isn't the site's (${own.owner})`);
     const w = windowWhy();
-    if (w) throw refuse(409, "window", `not ${w} - pause the budget instead if it can't wait`);
+    if (w) throw refuse(409, "window", `not ${w}`);                // Pepe relays it, adding "pause the budget instead if it can't wait"
     const moving = await getQuery("SELECT key FROM policy_runs WHERE state = 'moving'").catch(() => []);
     if (moving.length) throw refuse(409, "busy", `${moving[0].key} is running - try again in a moment`);
     const ex = await returnExport({ actor, flipKey: own.handover_key });
@@ -1054,6 +1056,6 @@ function register(app, { isBotToken, addUser }) {
   });
 }
 
-module.exports = { register, report, freeze, drain, drainLines, readState, guardedQ, importBudget, verifyBudget, verifyAt, flipBudget, flipChecks, rollbackBudget,
+module.exports = { init, register, report, freeze, drain, drainLines, readState, guardedQ, importBudget, verifyBudget, verifyAt, flipBudget, flipChecks, rollbackBudget,
                    returnExport, exportNow, smokeLines, adminHandover, storeReport, cleanReport, docsDiff, pushBehind, windowWhy, weekStartOf, canon, balanceAt,
                    claimsOpen, linesPass, flushAlerts, Refuse, KEY_RE, RESERVED_PREFIXES, IMPORT_PREFIX, RETURN_PREFIX, REPORT_FRESH_FLIP_S, REPORT_FRESH_IMPORT_S, REPORT_MAX, BLOB_MAX };
