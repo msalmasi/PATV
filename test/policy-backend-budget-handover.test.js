@@ -141,7 +141,15 @@ test("the real CLI: budget drain / import --dry-run / verify / flip --check / ex
   r = cli(["--actor=anybody", "budget", "import", `--file=${file}`, `--sha=${ex.sha}`, `--size=${ex.size}`, "--dry-run"]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, new RegExp(`budget import ${ex.sha.slice(0, 12)} \\(dry run\\)`));
-  assert.match(r.stdout, /incentive_spends 30 \(absolute totals\)/); assert.match(r.stdout, /-> nothing written \(dry run\)/);
+  // the weeks it writes follow the wall clock: the pushed record's week and its closed weeks, plus the week the export's clock is in once
+  // that isn't the record's (the week rolled on the copy - the kit opens it as Pepe's _tr_week does): 3 inside the record's week, 4 after it;
+  // one absolute total per group in each
+  const E = X.R("policy", "engines");
+  const rec = X.doc();
+  const nWeeks = 1 + rec.weeks.length + (E.epochId(ex.p.at, ex.p.hour) === rec.week.id ? 0 : 1);
+  assert.equal(1 + ex.p.econ_treasury.weeks.length, nWeeks, "the export: the record's weeks, then the clock's");
+  assert.match(r.stdout, new RegExp(`incentive_weeks ${nWeeks} · incentive_spends ${nWeeks * E.GROUPS.length} \\(absolute totals\\)`));
+  assert.match(r.stdout, /-> nothing written \(dry run\)/);
   assert.deepEqual(await X.allCounts(), before, "the dry run wrote nothing");
   r = cli(["--actor=admin_cf", "budget", "import", `--file=${file}`, `--sha=${ex.sha}`, `--size=${ex.size}`]);
   assert.equal(r.status, 2, r.stdout + r.stderr); assert.match(r.stderr, /owner_only/);
