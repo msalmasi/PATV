@@ -424,7 +424,7 @@ function budgetHandoverChecks(s, { strict = false, now = Date.now(), requireGuar
     const closed = strict && (on.size > 0 || requireGuard);
     add(closed ? "FAIL" : "INFO", gTitle, covered.length ? `only ${covered.length} of ${GUARD_DAYS} days with the switch on reported here (${covered.join(", ")})`
       : requireGuard ? "no report with the budget on here - the switch isn't on (or Pepe's version doesn't report the days yet)"
-      : "no report with the budget on here (prod is dark until the flip) - read it on staging: node tools/policy-backend.js --dir=/home/PATV-staging preflight --for=budget --require-guard, or budget_client.json guard_hits on PEPESTAGE");
+      : "no report with the budget on here (prod is dark until the flip) - read it on staging: node tools/policy-backend.js --dir=/home/PATV-staging preflight --for=budget --require-guard, or budget_client.json guard_hits on the staging bot's machine");
   }
   const p = h.pepe;
   const age = p && p.received_at ? Math.round((h.now - Number(p.received_at)) / 1000) : null;
