@@ -14,6 +14,7 @@
 <section class="adm-card" id="reserve" aria-labelledby="reserveT">
   <h2 id="reserveT">Federal Reserve &amp; today's flows <span class="adm-pill admin">admins</span></h2>
   <p class="adm-help">The Federal Reserve is one of the protocol pools on the site (since the pools moved here; before that Pepe synced its balance). Site payouts (level-ups, welcome and connect bonuses, codes…) are booked as claims against the vault that pays them: the site settles plain Reserve, Fort Knox and likeness claims from its own pools; incentive-budget and flash claims are still settled by Pepe. If a vault can't cover a payout, it's skipped.</p>
+  <% if (_can('econ.telemetry_policy')) { %><p class="adm-help" id="flowsPointer"><span aria-hidden="true">📊</span> <a href="/admin/economy/flows">Daily PAT flows ›</a> - per New York day, what every source paid to players and took from them, and how PAT moved between the vaults.</p><% } %>
   <% if (!sensOk) { %><p class="adm-help">Admins only.</p><% } else if (!R) { %><p class="adm-help">Couldn't read the Reserve numbers.</p><% } else { %>
     <div class="adm-kv">
       <div><b>Balance (<%= R.onSite ? 'site pool' : 'from Pepe' %>)</b><span><%= R.balance === null || R.balance === undefined ? (R.onSite ? 'unknown' : 'never synced') : fmt(R.balance) + ' PAT' %></span></div>
@@ -417,7 +418,7 @@
   <h2 id="elseT">On Pepe's admin panel, not here</h2>
   <p class="adm-help">These are still Pepe's settings, changed from his own admin panel (or chat commands); the website shows what he syncs. (PAT Routing and <code>!econ</code> settings are changed from the Protocol pools card above - Pepe applies them.)</p>
   <ul class="adm-list">
-    <li><b>Vault flows</b> - the share of all Reserve outflows.</li>
+    <li><b>Vault flows</b> - his table of each vault's share of all Reserve outflows.<% if (_can('econ.telemetry_policy')) { %> Every vault's flows, per New York day, are also on the website: <a href="/admin/economy/flows">Daily PAT flows</a>.<% } %></li>
     <li><b>Staking</b> - the daily APR ceiling, the cushion and its window, the Auto staker limit (the staking card shows them).</li>
     <li><b>Reserve top-ups</b> and the Reserve loan rate and limits.</li>
     <li><b>Burn reserve</b> mode (accrual / batch) and the manual-burn caps.</li>

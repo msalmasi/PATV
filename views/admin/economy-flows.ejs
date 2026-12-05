@@ -1,0 +1,105 @@
+<%- include('../partials/admin-open', { title, user, section: 'economy', navPage: '/admin/economy/flows', admIsAdmin: isAdmin }) %>
+<%# 1.99app econ flows (S-4): /admin/economy/flows (econflows.js). Daily PAT flows per New York day: what each source paid to players and
+    took from them, staking and the Treasury payout apart, moves between players apart, and how PAT moved between the vaults.
+    public/js/admin-econflows.js draws every card from GET /api/admin/econ/flows (members=1); this view holds the shells only.
+    Staff without econ.telemetry_policy get "Admins only." and no script. Plain English (admin page, like the other Economy cards). %>
+<div class="adm-head">
+  <h1>📊 Daily PAT flows</h1>
+  <p>What every source paid to players and took from them, day by day, and how PAT moved between the vaults. Players are their wallets, stashes and escrow holds. Days are New York days; the other admin cards count UTC days. <a href="/admin/economy#reserve">Economy ›</a></p>
+</div>
+<% if (!allowed) { %>
+<section class="adm-card" id="flows-range" aria-labelledby="efNoT">
+  <h2 id="efNoT">Daily PAT flows <span class="adm-pill admin">admins</span></h2>
+  <p class="adm-help">Admins only.</p>
+</section>
+<% } else { %>
+<section class="adm-card" id="flows-range" aria-labelledby="efRangeT" data-today="<%= today %>" data-max="<%= maxDays %>">
+  <h2 id="efRangeT">Range <span class="adm-pill admin">admins</span></h2>
+  <div class="ef-range">
+    <div class="ef-seg" role="group" aria-label="Last days">
+      <button type="button" class="ef-segbtn" data-days="7" aria-pressed="false">7 days</button>
+      <button type="button" class="ef-segbtn" data-days="14" aria-pressed="false">14 days</button>
+      <button type="button" class="ef-segbtn" data-days="30" aria-pressed="false">30 days</button>
+      <button type="button" class="ef-segbtn" data-days="90" aria-pressed="false">90 days</button>
+    </div>
+    <form class="ef-dates" id="efForm" novalidate>
+      <label for="efFrom">From<input type="date" id="efFrom" name="from" max="<%= today %>" required></label>
+      <label for="efTo">To<input type="date" id="efTo" name="to" max="<%= today %>" required></label>
+      <button type="submit" class="adm-btn">Show</button>
+    </form>
+  </div>
+  <p class="adm-msg" id="efMsg" role="status" aria-live="polite">Loading…</p>
+</section>
+
+<section class="adm-card" id="flows-totals" aria-labelledby="efTotT">
+  <h2 id="efTotT">For the range</h2>
+  <div class="adm-kv ef-kv" id="efTiles"><div><b>Net to players</b><span>…</span></div></div>
+  <p class="adm-help ef-note" id="efTilesNote"></p>
+</section>
+
+<section class="adm-card" id="flows-chart" aria-labelledby="efChartT">
+  <h2 id="efChartT">Per day</h2>
+  <div class="ef-toolbar">
+    <div class="ef-seg" role="group" aria-label="Chart">
+      <button type="button" class="ef-segbtn" data-chart="net" aria-pressed="true">Net by source</button>
+      <button type="button" class="ef-segbtn" data-chart="gross" aria-pressed="false">Gross</button>
+    </div>
+  </div>
+  <p class="adm-help" id="efChartHelp">Each day stacks every source's net to players: a source that paid players more than it took sits above the line, one that took more sits below. The line is the day's net to players. Staking and the Treasury payout aren't in it.</p>
+  <div class="ef-chartwrap" id="efChart"><p class="adm-help">Loading…</p></div>
+  <ul class="ef-legend" id="efLegend" aria-label="Legend"></ul>
+</section>
+
+<section class="adm-card" id="flows-players" aria-labelledby="efPlT">
+  <h2 id="efPlT">Players ⇄ sources, per day</h2>
+  <p class="adm-help">Paid = from a source to players, Taken = from players to a source; Net = Paid − Taken. Staking (stashes ⇄ the capital vaults) and the Treasury payout have their own columns. Within players = PAT that moved between players, through escrow, or in and out of stashes - never paid or taken. Residual = the players' side's change less what the sources explain. Open a day for its sources and categories.</p>
+  <div class="adm-tbl ef-tbl"><table data-nofilter aria-label="Players and sources per day">
+    <thead><tr><th scope="col">Day</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Taken</th><th scope="col" class="num">Net</th><th scope="col" class="num">Staking</th><th scope="col" class="num">Treasury</th><th scope="col" class="num">Within players</th><th scope="col" class="num">Residual</th></tr></thead>
+    <tbody id="efPlayers"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+    <tfoot id="efPlayersFoot"></tfoot>
+  </table></div>
+</section>
+
+<section class="adm-card" id="flows-sources" aria-labelledby="efSrcT">
+  <h2 id="efSrcT">By source</h2>
+  <p class="adm-help">Each source over the range, largest net first. Pad vaults, gang treasuries and market pots open to their members (what went in and out of each, all counterparties). Profile vaults are only ever shown as a group.</p>
+  <div class="adm-tbl ef-tbl"><table data-nofilter aria-label="By source">
+    <thead><tr><th scope="col">Source</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Taken</th><th scope="col" class="num">Net</th><th scope="col">Top categories</th></tr></thead>
+    <tbody id="efSources"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+  </table></div>
+</section>
+
+<section class="adm-card" id="flows-diagram" aria-labelledby="efDiaT">
+  <h2 id="efDiaT">Flow diagram</h2>
+  <div class="ef-toolbar">
+    <div class="ef-seg" role="group" aria-label="Diagram">
+      <button type="button" class="ef-segbtn" data-dia="net" aria-pressed="true">Net</button>
+      <button type="button" class="ef-segbtn" data-dia="gross" aria-pressed="false">Gross</button>
+    </div>
+  </div>
+  <p class="adm-help" id="efDiaHelp">Sources that paid players (left) → players → sources that took from them (right), over the range. Widths follow the amounts; small sources are merged into Others.</p>
+  <div class="ef-diagram" id="efDiagram"><p class="adm-help">Loading…</p></div>
+  <h3>Between vaults</h3>
+  <p class="adm-help">PAT that moved from one holder to another without touching players (mints, burns and Pepe-local included), largest first.</p>
+  <ol class="ef-pairs" id="efPairs"><li class="adm-help">Loading…</li></ol>
+</section>
+
+<section class="adm-card" id="flows-vaults" aria-labelledby="efVT">
+  <h2 id="efVT">Vaults</h2>
+  <p class="adm-help">Every holder's balance at the first New York midnight of the range, what went in and out, and the balance at the end. Open a row for its counterparties (with the flow names) and its days. The House's casino rows are per-round net: a round's stake and payout are one row.</p>
+  <div class="adm-tbl ef-tbl"><table data-nofilter aria-label="Vaults">
+    <thead><tr><th scope="col">Vault</th><th scope="col" class="num">Open</th><th scope="col" class="num">In</th><th scope="col" class="num">Out</th><th scope="col" class="num">Close</th><th scope="col" class="num">Change</th></tr></thead>
+    <tbody id="efVaults"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+  </table></div>
+</section>
+
+<section class="adm-card" id="flows-recon" aria-labelledby="efRecT">
+  <h2 id="efRecT">Reconciliation</h2>
+  <p class="ef-recline" id="efRecon">Loading…</p>
+  <div id="efReconMore"></div>
+</section>
+<script src="/public/js/admin-econflows.js?v=1" defer></script>
+<% } %>
+<%- include('../partials/admin-close') %>
+</body>
+</html>

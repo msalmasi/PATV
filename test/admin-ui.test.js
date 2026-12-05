@@ -94,8 +94,8 @@ test("gate: /admin and every section are Admin + Staff only (others go to /login
       const r = await page(url, who);
       assert.equal(r.status, 200, url + " for " + who.username);
       assert.match(r.html, /class="adm-side"/, url + " renders in the shell");
-      assert.match(r.html, /\/public\/css\/admin\.css\?v=3/);
-      assert.match(r.html, /\/public\/js\/admin-shell\.js\?v=1/);
+      assert.match(r.html, /\/public\/css\/admin\.css\?v=4/);
+      assert.match(r.html, /\/public\/js\/admin-shell\.js\?v=2/);
       assert.match(r.html, /aria-current="page"/, url + " marks its section");
     }
   }
@@ -280,4 +280,15 @@ test("1.99ada: /admin/economy's 💸 payout recipe card - Admins see it after Ac
   h = (await page("/admin/economy", U.staff)).html;
   assert.match(h, /id="recipe-cfg"/);
   assert.doesNotMatch(h, /id="rcfgForm"/, "Staff: no form (econ.telemetry_policy is Admins')");
+});
+
+test("1.99app econ flows: /admin/economy points Admins at /admin/economy/flows (the #reserve card, the nav sub-link, #elsewhere); Staff get none of it", async () => {
+  let h = (await page("/admin/economy", U.admin)).html;
+  assert.match(h, /id="flowsPointer"><span aria-hidden="true">📊<\/span> <a href="\/admin\/economy\/flows">Daily PAT flows ›<\/a>/);
+  assert.ok(h.indexOf('id="reserve"') < h.indexOf('id="flowsPointer"') && h.indexOf('id="flowsPointer"') < h.indexOf('id="donations"'), "in the Reserve card");
+  assert.match(h, /href="\/admin\/economy\/flows">Flows \(daily\)</, "the nav sub-link");
+  assert.match(h, /<li><b>Vault flows<\/b> - his table of each vault's share of all Reserve outflows\. Every vault's flows, per New York day, are also on the website: <a href="\/admin\/economy\/flows">/);
+  h = (await page("/admin/economy", U.staff)).html;
+  assert.doesNotMatch(h, /\/admin\/economy\/flows/, "Staff (no econ.telemetry_policy): no link to a page that says Admins only");
+  assert.match(h, /<li><b>Vault flows<\/b> - his table of each vault's share of all Reserve outflows\.<\/li>/);
 });

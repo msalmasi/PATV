@@ -3,6 +3,8 @@
 // One handler, two routes (docs: G:/ops design "Daily PAT flows", §2):
 //   POST /api/g/econ/flows      Pepe (bot token in body.password, or a resolved X-PATV-Key caller). members is ignored.
 //   GET  /api/admin/econ/flows  the admin page (session; capability econ.telemetry_policy). 401 "Sign in first." / 403 "Admins only."
+//   GET  /admin/economy/flows   the page itself (views/admin/economy-flows.ejs + public/js/admin-econflows.js): the admin area's
+//                               gate, then econ.telemetry_policy ("Admins only." for Staff without it).
 // Request: from / to (YYYY-MM-DD, New York days; to = today by default and clipped to today, from = to - 13; at most 92 days),
 // parts (any of players / vaults / matrix / recon; default all), members (1 = the pads, gangs and markets one by one - GET only).
 //
@@ -1528,6 +1530,23 @@ function register(app, { isBotToken, addUser, job: runJob = true }) {
     const qy = req.query || {};
     const parts = typeof qy.parts === "string" ? qy.parts.split(",") : Array.isArray(qy.parts) ? qy.parts : undefined;
     return answer(res, { from: qy.from, to: qy.to, parts, members: qy.members });
+  });
+  // S-4, the page: /admin/economy/flows - the admin area's gate first (admin.area: Admins and Staff; anyone else -> /login, as on
+  // /admin/economy), then econ.telemetry_policy by the account's class in the database: Staff without it see "Admins only." and the
+  // page never asks for the data. The page draws GET /api/admin/econ/flows (public/js/admin-econflows.js).
+  const SP = require("./siteperms");
+  app.get("/admin/economy/flows", addUser, SP.gate(), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.set("X-Robots-Tag", "noindex");
+    try {
+      const me = (await require("./dbUtils").getQuery("SELECT userId, username, class FROM users WHERE userId = ?", [req.user.userId]))[0] || null;
+      res.render("admin/economy-flows", { user: req.user.username, title: "Admin · Daily PAT flows", section: "economy", me,
+                                          isAdmin: SP.can(me, "admin.sensitive_overview"), allowed: SP.can(me, "econ.telemetry_policy"),
+                                          today: JF.nyDay(now()), maxDays: JF.MAX_DAYS });
+    } catch (e) {
+      console.error("[econflows] page:", e.message);
+      res.status(500).send("Couldn't load the admin page.");
+    }
   });
   if (runJob && process.env.ECONFLOWS_JOB !== "0") startJob();
 }

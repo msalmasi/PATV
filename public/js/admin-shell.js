@@ -1,6 +1,6 @@
 // admin-shell.js — the admin area's shared behaviour (1.99cv), loaded by views/partials/admin-close.ejs.
 //  - a filter box on every long table (more than FILTER_MIN rows, or any table marked data-filter),
-//    including tables that fill in later (stage admin, welcome bonus, the Pepe audit log)
+//    including tables that fill in later (stage admin, welcome bonus, the Pepe audit log); never one marked data-nofilter
 //  - opens a collapsed "advanced" block when the URL's #anchor points inside it
 //  - marks the section sub-link you're reading
 (function () {
@@ -16,6 +16,7 @@
   }
   function addFilter(t) {
     if (t.getAttribute('data-filtered') === '1') return;
+    if (t.hasAttribute('data-nofilter')) return;   // tables whose rows open detail rows (filtering would split them)
     var rows = rowsOf(t);
     if (!t.hasAttribute('data-filter') && rows.length <= FILTER_MIN) return;
     t.setAttribute('data-filtered', '1');
