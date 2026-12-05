@@ -7,6 +7,13 @@
 //   * a reseed whose spin was staked before the range is still a reseed (lookback)
 //   * funding.takeFunds tags its House rows "fund:<flow>"
 //   * the bot route needs the bot token
+//   1.99app vault flows (the split report, {split: 1}):
+//   * the staking cut-off's House rows (capital/vaults.js -> capital/core.js legs) leave in / out for staking: the rows
+//     before 1.99app (spinId "capital:vaults", the kind from jackpotId + pool_moves) and the new "capital:vaults:<why>" ones
+//   * the markets' capital rows stay income ("capital: <flow>"); the waterfall's "policy:" rows go to treasury; "fed:" rows
+//     are site flows named by their tag; untagged.by groups what is left by spinId prefix (escrow:* stays untagged)
+//   * without split the answer is the 1.99gx one, value for value (the same fixture, deep-equal)
+//   * pools: staking / treasury from pool_move_legs per NY day, key validation, unknown keys left out
 //   NODE_PATH=G:/PATV/node_modules node --test test/jackpot-flows.test.js
 "use strict";
 const test = require("node:test");
@@ -143,4 +150,231 @@ test("funding.takeFunds tags a House-paid reward fund:<flow>", async () => {
   assert.equal(await F.takeFunds("levelup", 123, "u1", "level up"), true);
   const r = await getQuery("SELECT spinId, amount FROM jackpot_rakes WHERE amount = -123");
   assert.deepEqual(r.map((x) => [x.spinId, x.amount]), [["fund:levelup", -123]]);
+});
+
+// ── 1.99app vault flows: the split report ──
+// The prod evidence (amounts only). NY day 2026-11-22 = 2026-11-22 05:00 .. 2026-11-23 05:00 UTC (EST): the 04:00 UTC cut-off
+// and the weekly waterfall land on the NY day before.
+const C = require(path.join(repo, "capital", "core"));
+const P = require(path.join(repo, "pools"));
+const rakeId = (jackpotId, spinId, amount, ts) =>
+  runQuery("INSERT INTO jackpot_rakes (jackpotId, spinId, userId, amount, timestamp) VALUES (?, ?, NULL, ?, ?)", [jackpotId, spinId, amount, ts]);
+// a pool move as pools.js / policy/apply.js record it: one pool_moves row + its pool_move_legs (ts = ms)
+async function poolMove(key, { flow, why, via = "capital", kind = "capital" }, legs, iso) {
+  const ts = Date.parse(iso);
+  await runQuery(`INSERT INTO pool_moves (key, kind, flow, why, via, ts, net, legs, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
+                 [key, kind, flow, why, via, ts, legs.reduce((s, l) => s + l[1], 0), JSON.stringify(legs)]);
+  for (let i = 0; i < legs.length; i++) {
+    await runQuery("INSERT INTO pool_move_legs (move_key, i, pool, amount, after, ts) VALUES (?, ?, ?, ?, 0, ?)", [key, i, legs[i][0], legs[i][1], ts]);
+  }
+}
+// capital/core.js legs() for real (a House leg -> jackpot_rakes, the rest -> pools), then moved onto a fixture instant
+async function capLegs(mk, list, flow, why, sqlTime) {
+  await C.tx(() => C.legs(mk, list, { kind: "capital", flow, why }));
+  await runQuery("UPDATE jackpot_rakes SET timestamp = ? WHERE jackpotId LIKE ?", [sqlTime, `cap-${mk}-%`]);
+  await runQuery("UPDATE pool_move_legs SET ts = ? WHERE move_key = ?", [Date.parse(sqlTime.replace(" ", "T") + "Z"), mk]);
+}
+let seeded = null;
+const seedNov = () => seeded || (seeded = (async () => {
+  await P.init();
+  for (const [k, b] of [["bank", 5000000], ["mm", 1000000], ["reserve", 10000000], ["vaultfloat", 10000000], ["incentives", 0], ["fortknox", 1000000]]) {
+    await runQuery("INSERT INTO pools (key, label, balance, updated) VALUES (?, NULL, ?, 0)", [k, b]);
+  }
+  // ── 11-22 (NY): the House ──
+  await spin("s10"); await rake("s10", 5000, "2026-11-22 15:00:00"); await rake("s10", -2000, "2026-11-22 15:00:30");
+  await rakeId("cap-cap:buy:k1-0", "capital:market_buy", 1200, "2026-11-22 18:00:00");          // markets fee (before 1.99app)
+  await rakeId("fed-vl1:in", "fed:vault fed loan", 500000, "2026-11-22 19:00:00");              // fed/service.js leg
+  await rakeId("esc-w12-0", "escrow:W12", 3000, "2026-11-22 20:00:00");                         // Pepe logs his escrow fees
+  await rakeId("esc-w12-1", "escrow:W12", -1000, "2026-11-22 20:05:00");
+  await rakeId("dl-1:house", "acctdel:inactive", 700, "2026-11-22 20:10:00");
+  await rakeId("legacy-2", "0b7c-legacy-uuid-2", 999, "2026-11-22 20:20:00");
+  await rakeId("ba-1", "bot:adj", 10000, "2026-11-22 21:00:00");
+  // the 04:00 UTC staking cut-off (pre-1.99app rows: spinId exactly "capital:vaults")
+  await rakeId("cap-cap:vt:q146-house-0", "capital:vaults", -4067409, "2026-11-23 04:00:01");    // auto-vault withdraw -> a stash
+  await rakeId("cap-cap:vt:q147-house-0", "capital:vaults", 3150000, "2026-11-23 04:00:02");     // auto deposits from vaultfloat
+  await rakeId("cap-cap:vt:q148-house-0", "capital:vaults", 1050000, "2026-11-23 04:00:03");
+  await rakeId("cap-cap:vt:vt149-0", "capital:vaults", -1329650, "2026-11-23 04:00:04");         // House -> bank, auto rebalance
+  await rakeId("cap-cap:vt:vt150-0", "capital:vaults", 63393, "2026-11-23 04:00:05");            // bank -> House
+  await rakeId("pol-wf-2026-11-23-house-inc:out", "policy:waterfall incentives", -327077, "2026-11-23 04:00:13");   // the waterfall
+  // ── 11-23 (NY): more pre-1.99app staking rows ──
+  await rakeId("cap-cap:vt:vt151-0", "capital:vaults", 25000, "2026-11-24 04:00:01");            // the floor top-up (pool_moves why)
+  await rakeId("cap-cap:vt:vt154-0", "capital:vaults", -5000, "2026-11-24 04:00:02");            // no pool_moves row: a rebalance
+  await rakeId("cap-cap:vt:div-house-1795000000-0", "capital:vaults", -30000, "2026-11-24 04:00:03");   // v1 protocol dividend
+  // ── the pools' side (pool_moves + pool_move_legs) ──
+  await poolMove("cap:vt:q147-hold", { flow: "vaults", why: "vault deposit" }, [["vaultfloat", 3150000]], "2026-11-22T14:00:00Z");
+  await poolMove("cap:vt:q147-house", { flow: "vaults", why: "vault deposit" }, [["vaultfloat", -3150000]], "2026-11-23T04:00:02Z");
+  await poolMove("cap:vt:q148-house", { flow: "vaults", why: "vault deposit" }, [["vaultfloat", -1050000]], "2026-11-23T04:00:03Z");
+  await poolMove("cap:vt:vt149", { flow: "vaults", why: "auto rebalance" }, [["bank", 1329650]], "2026-11-23T04:00:04Z");
+  await poolMove("cap:vt:vt150", { flow: "vaults", why: "auto rebalance" }, [["bank", -63393]], "2026-11-23T04:00:05Z");
+  await poolMove("cap:vt:q152-bank", { flow: "vaults", why: "vault deposit" }, [["vaultfloat", -200000], ["bank", 200000]], "2026-11-23T04:00:06Z");
+  await poolMove("cap:vt:q153-bank", { flow: "vaults", why: "vault withdrawal" }, [["bank", -50000]], "2026-11-23T04:00:07Z");
+  const W = { via: "policy", kind: "move" };
+  await poolMove("wf-2026-11-23-bank-stk-40:out", Object.assign({ flow: "waterfall stakers", why: "waterfall stakers" }, W), [["bank", -90000]], "2026-11-23T04:00:12Z");
+  await poolMove("wf-2026-11-23-bank-loan:out", Object.assign({ flow: "vault fed loan repaid", why: "vault fed loan repaid" }, W), [["bank", -40000]], "2026-11-23T04:00:12Z");
+  await poolMove("wf-2026-11-23-bank-loan:in", Object.assign({ flow: "vault fed loan repaid", why: "vault fed loan repaid" }, W), [["reserve", 40000]], "2026-11-23T04:00:12Z");
+  await poolMove("wf-2026-11-23-bank-fed:out", Object.assign({ flow: "waterfall fed", why: "waterfall fed" }, W), [["bank", -250000]], "2026-11-23T04:00:13Z");
+  await poolMove("wf-2026-11-23-bank-fed:in", Object.assign({ flow: "waterfall fed", why: "waterfall fed" }, W), [["reserve", 250000]], "2026-11-23T04:00:13Z");
+  await poolMove("wf-2026-11-23-house-inc:in", Object.assign({ flow: "waterfall incentives", why: "waterfall incentives" }, W), [["incentives", 327077]], "2026-11-23T04:00:13Z");
+  // not staking, not the weekly waterfall: the daily release's loan repayment, Pepe's own move, a market fee, an import leg
+  await poolMove("tr-2026-11-23-fkover-loan:out", Object.assign({ flow: "vault fed loan repaid", why: "vault fed loan repaid" }, W), [["fortknox", -1000]], "2026-11-23T04:00:20Z");
+  await poolMove("pepe-move-1", { flow: "waterfall fed", why: "waterfall fed", via: "pepe", kind: "move" }, [["bank", -7]], "2026-11-22T12:00:00Z");
+  await poolMove("cap:buy:k1", { flow: "market_buy", why: "markets fees (M12)" }, [["mm", 300]], "2026-11-22T18:00:00Z");
+  await runQuery("INSERT INTO pool_move_legs (move_key, i, pool, amount, after, ts) VALUES ('import:x', 0, 'bank', 999, 999, ?)", [Date.parse("2026-11-22T12:00:00Z")]);
+  // NY midnight (EST 05:00 UTC) on the pools' side
+  await poolMove("cap:vt:vt156", { flow: "vaults", why: "auto rebalance" }, [["bank", 11]], "2026-11-23T04:59:59.999Z");   // still 11-22
+  await poolMove("cap:vt:vt155", { flow: "vaults", why: "vault top-up" }, [["reserve", -13], ["bank", 13]], "2026-11-23T05:00:00.000Z");   // 11-23
+  await poolMove("cap:vt:vt151", { flow: "vaults", why: "vault top-up" }, [["reserve", -25000]], "2026-11-24T04:00:01Z");
+  await poolMove("cap:vt:div-house-1795000000", { flow: "vaults", why: "protocol dividend" }, [["reserve", 30000]], "2026-11-24T04:00:03Z");
+  // ── 11-29 (NY): rows written by capital/core.js legs() itself (1.99app: "capital:<flow>:<why>") ──
+  await capLegs("cap:vt:q160-house", [{ pool: "vaultfloat", amount: -600000 }, { pool: "jackpot", amount: 600000 }], "vaults", "vault deposit", "2026-11-30 04:00:01");
+  await capLegs("cap:vt:q161-house", [{ pool: "jackpot", amount: -75000 }], "vaults", "vault withdrawal", "2026-11-30 04:00:02");
+  await capLegs("cap:vt:vt162", [{ pool: "reserve", amount: -25000 }, { pool: "jackpot", amount: 25000 }], "vaults", "vault top-up", "2026-11-30 04:00:03");
+  await capLegs("cap:vt:vt163", [{ pool: "jackpot", amount: -40000 }, { pool: "mm", amount: 40000 }], "vaults", "auto rebalance", "2026-11-30 04:00:04");
+  await capLegs("cap:sell:k2", [{ pool: "mm", amount: -800 }, { pool: "jackpot", amount: 800 }], "market_sell", "markets fees (M12)", "2026-11-30 03:00:00");
+  await rakeId("pol-wf-2026-11-30-house-fed:out", "policy:waterfall fed", -1168908, "2026-11-30 04:00:11");
+  await rakeId("fed-mint-x:in", "fed:fed-mint", 2000000, "2026-11-29 12:00:00");
+})());
+const net = (o) => sum((o || {}).in) - sum((o || {}).out);
+
+
+test("capital/core.js legs(): a House leg's spinId is capital:<flow>:<why>, at most 80 characters", async () => {
+  assert.equal(C.houseSpinId("vaults", "vault deposit"), "capital:vaults:vault deposit");
+  assert.equal(C.houseSpinId("vaults", null), "capital:vaults");
+  assert.equal(C.houseSpinId(null, "market seed"), "capital:market seed");
+  assert.equal(C.houseSpinId(null, null), "capital:move");
+  const long = C.houseSpinId("vaults", "x".repeat(200));
+  assert.equal(long.length, 80);
+  assert.ok(long.startsWith("capital:vaults:xxx"));
+  await seedNov();
+  const r = await getQuery("SELECT jackpotId, spinId, amount FROM jackpot_rakes WHERE jackpotId LIKE 'cap-cap:vt:q16%' OR jackpotId LIKE 'cap-cap:vt:vt16%' OR jackpotId = 'cap-cap:sell:k2-0' ORDER BY rowid");
+  assert.deepEqual(r.map((x) => [x.jackpotId, x.spinId, x.amount]), [
+    ["cap-cap:vt:q160-house-0", "capital:vaults:vault deposit", 600000],
+    ["cap-cap:vt:q161-house-0", "capital:vaults:vault withdrawal", -75000],
+    ["cap-cap:vt:vt162-0", "capital:vaults:vault top-up", 25000],
+    ["cap-cap:vt:vt163-0", "capital:vaults:auto rebalance", -40000],
+    ["cap-cap:sell:k2-0", "capital:market_sell:markets fees (M12)", 800]]);
+  // a House-only leg (a withdrawal paid to a stash) records no pool move; one with a pool leg does
+  assert.equal((await getQuery("SELECT COUNT(*) AS n FROM pool_moves WHERE key = 'cap:vt:q161-house'"))[0].n, 0);
+  assert.deepEqual(await getQuery("SELECT flow, why, via FROM pool_moves WHERE key = 'cap:vt:vt163'"), [{ flow: "vaults", why: "auto rebalance", via: "capital" }]);
+});
+
+test("split: the staking cut-off leaves in / out (pre-1.99app rows), the waterfall is treasury, fed rows are named", async () => {
+  await seedNov();
+  const [d22, d23] = await JF.summary("2026-11-22", "2026-11-23", { split: 1 });
+  assert.equal(d22.day, "2026-11-22");
+  assert.equal(d22.spins, 1);
+  assert.deepEqual(d22.in, { "wheel spins": 5000, "capital: market_buy": 1200, "vault fed loan": 500000 });
+  assert.deepEqual(d22.out, { "wheel prizes": 2000 });
+  assert.deepEqual(d22.bot, { in: 10000, out: 0 });
+  // the five prod amounts: q146-house -4,067,409, q147-house +3,150,000, q148-house +1,050,000, vt149 -1,329,650, vt150 +63,393
+  assert.deepEqual(d22.staking, { in: { "vault deposits": 3150000 + 1050000, "vault rebalances": 63393 },
+                                  out: { "vault withdrawals": 4067409, "vault rebalances": 1329650 } });
+  assert.equal(net(d22.staking), -4067409 + 3150000 + 1050000 - 1329650 + 63393);
+  assert.deepEqual(d22.treasury, { in: {}, out: { "treasury: waterfall incentives": 327077 } });
+  // never untagged: what's left is escrow (Pepe logs those fees), an account deletion and a row with no prefix
+  assert.deepEqual(d22.untagged, { in: 3000 + 700 + 999, out: 1000, by: { escrow: 2000, acctdel: 700, noprefix: 999 } });
+  // the vt<n> kind comes from its pool_moves row: a floor top-up; none at all = a rebalance; any other move by its why
+  assert.deepEqual(d23.staking, { in: { "vault top-ups": 25000 }, out: { "vault rebalances": 5000, "vault: protocol dividend": 30000 } });
+  assert.deepEqual(d23.untagged, { in: 0, out: 0, by: {} });
+  assert.deepEqual([d23.in, d23.out, d23.treasury], [{}, {}, { in: {}, out: {} }]);
+});
+
+test("split: rows written by capital/core.js legs() (capital:vaults:<why>); market fees stay income", async () => {
+  await seedNov();
+  const [d29] = await JF.summary("2026-11-29", "2026-11-29", { split: true });
+  assert.deepEqual(d29.staking, { in: { "vault deposits": 600000, "vault top-ups": 25000 }, out: { "vault withdrawals": 75000, "vault rebalances": 40000 } });
+  assert.deepEqual(d29.in, { "capital: market_sell": 800, "fed-mint": 2000000 });
+  assert.deepEqual(d29.out, {});
+  assert.deepEqual(d29.treasury, { in: {}, out: { "treasury: waterfall fed": 1168908 } });
+  assert.deepEqual(d29.untagged, { in: 0, out: 0, by: {} });
+});
+
+test("split: every day still conserves, and the untagged prefixes add up", async () => {
+  await seedNov();
+  const days = await JF.summary("2026-11-20", "2026-11-30", { split: 1 });
+  for (let i = 0; i < days.length; i++) {
+    const d = days[i];
+    const all = net(d) + d.bot.in - d.bot.out + d.untagged.in - d.untagged.out + net(d.staking) + net(d.treasury);
+    assert.equal(d.close - d.open, all, `${d.day} conserves`);
+    assert.equal(sum(d.untagged.by), d.untagged.in - d.untagged.out, `${d.day} untagged.by`);
+    if (i) assert.equal(d.open, days[i - 1].close);
+  }
+  // Pepe's Website for the House (change - every itemised flow - staking - treasury) is only the untagged rows now
+  const d = days.find((x) => x.day === "2026-11-22");
+  const website = (d.close - d.open) - (net(d) + d.bot.in - d.bot.out) - net(d.staking) - net(d.treasury);
+  assert.equal(website, 3000 - 1000 + 700 + 999);
+});
+
+// what 1.99gx (before the split) answered for this fixture - the no-split answer must not change by a single value
+const NOSPLIT_1122 = [
+  { day: "2026-11-22", open: 9827316, close: 8884472, spins: 1, in: { "wheel spins": 5000 },
+    out: { "wheel prizes": 2000, "treasury: waterfall incentives": 327077 }, bot: { in: 10000, out: 0 }, untagged: { in: 4769292, out: 5398059 } },
+  { day: "2026-11-23", open: 8884472, close: 8874472, spins: 0, in: {}, out: {}, bot: { in: 0, out: 0 }, untagged: { in: 25000, out: 35000 } }];
+const NOSPLIT_1129 = [
+  { day: "2026-11-29", open: 8874472, close: 10216364, spins: 0, in: {}, out: { "treasury: waterfall fed": 1168908 }, bot: { in: 0, out: 0 },
+    untagged: { in: 2625800, out: 115000 } }];
+
+test("without split the answer is exactly the 1.99gx one", async () => {
+  await seedNov();
+  assert.deepEqual(await JF.summary("2026-11-22", "2026-11-23"), NOSPLIT_1122);
+  assert.deepEqual(await JF.summary("2026-11-29", "2026-11-29"), NOSPLIT_1129);
+  assert.deepEqual(await JF.summary("2026-11-29", "2026-11-29", { split: false }), NOSPLIT_1129);
+  // and over the HTTP route, byte for byte (pools are ignored without split)
+  for (const extra of [{}, { split: 0 }, { pools: ["bank"] }]) {
+    const r = await fetch(base + "/api/g/vault/jackpot-flows", { method: "POST", headers: { "content-type": "application/json" },
+                                                               body: JSON.stringify(Object.assign({ password: "bot-token", from: "2026-11-22", to: "2026-11-23" }, extra)) });
+    assert.equal(r.status, 200);
+    assert.equal(await r.text(), JSON.stringify({ ok: true, tz: "America/New_York", from: "2026-11-22", to: "2026-11-23", days: NOSPLIT_1122 }));
+  }
+});
+
+test("pools: staking and the weekly waterfall from pool_move_legs, per NY day", async () => {
+  await seedNov();
+  const p = await JF.poolFlows("2026-11-22", "2026-11-23", ["bank", "vaultfloat", "reserve", "incentives", "mm", "fortknox", "jackpot", "nope"]);
+  assert.deepEqual(Object.keys(p), ["bank", "vaultfloat", "reserve", "incentives", "mm", "fortknox"], "known site pools only, never the House");
+  const E = { staking: { in: {}, out: {} }, treasury: { in: {}, out: {} } };
+  assert.deepEqual(p.bank, {
+    // vt149's counter-leg + a rebalance at 04:59:59.999 UTC (still 11-22 in New York); not Pepe's own move or an import leg
+    "2026-11-22": { staking: { in: { "vault rebalances": 1329650 + 11, "vault deposits": 200000 }, out: { "vault rebalances": 63393, "vault withdrawals": 50000 } },
+                    treasury: { in: {}, out: { "treasury: waterfall stakers": 90000, "treasury: vault fed loan repaid": 40000, "treasury: waterfall fed": 250000 } } },
+    "2026-11-23": { staking: { in: { "vault top-ups": 13 }, out: {} }, treasury: { in: {}, out: {} } } });             // 05:00:00.000 UTC = 11-23
+  assert.deepEqual(p.vaultfloat["2026-11-22"], { staking: { in: { "vault deposits": 3150000 }, out: { "vault deposits": 3150000 + 1050000 + 200000 } },
+                                                 treasury: { in: {}, out: {} } });
+  assert.deepEqual(p.vaultfloat["2026-11-23"], E);
+  assert.deepEqual(p.reserve, {
+    "2026-11-22": { staking: { in: {}, out: {} }, treasury: { in: { "treasury: vault fed loan repaid": 40000, "treasury: waterfall fed": 250000 }, out: {} } },
+    "2026-11-23": { staking: { in: { "vault: protocol dividend": 30000 }, out: { "vault top-ups": 25000 + 13 } }, treasury: { in: {}, out: {} } } });
+  assert.deepEqual(p.incentives["2026-11-22"].treasury, { in: { "treasury: waterfall incentives": 327077 }, out: {} });
+  assert.deepEqual(p.mm, { "2026-11-22": E, "2026-11-23": E }, "a market fee is not staking");
+  assert.deepEqual(p.fortknox, { "2026-11-22": E, "2026-11-23": E }, "the daily release is not the weekly waterfall");
+  const q = await JF.poolFlows("2026-11-29", "2026-11-29", ["vaultfloat", "reserve", "mm"]);
+  assert.deepEqual(q.vaultfloat["2026-11-29"].staking, { in: {}, out: { "vault deposits": 600000 } });
+  assert.deepEqual(q.reserve["2026-11-29"].staking, { in: {}, out: { "vault top-ups": 25000 } });
+  assert.deepEqual(q.mm["2026-11-29"].staking, { in: { "vault rebalances": 40000 }, out: {} });
+});
+
+test("pools: keys are checked, repeats dropped, at most 12", async () => {
+  assert.deepEqual(JF.poolKeys(["bank", "Bank", "bank", "jackpot", "house", "casino", "a b", "", 7, null, "x".repeat(41), "room:abc", "x".repeat(40)]),
+                   ["bank", "room:abc", "x".repeat(40)]);
+  assert.equal(JF.poolKeys(Array.from({ length: 20 }, (_, i) => `p${i}`)).length, 12);
+  assert.equal(JF.poolKeys("bank"), null);
+  assert.deepEqual(await JF.poolFlows("2026-11-22", "2026-11-22", []), {});
+  assert.deepEqual(await JF.poolFlows("2026-11-22", "2026-11-22", ["nope", "BANK"]), {});
+  await assert.rejects(JF.poolFlows("2026-11-23", "2026-11-22", ["bank"]), /range/);
+});
+
+test("the route: split + pools", async () => {
+  await seedNov();
+  const r = await post("/api/g/vault/jackpot-flows", { password: "bot-token", from: "2026-11-22", to: "2026-11-22", split: 1,
+                                                       pools: ["bank", "reserve", "jackpot", "nope", "NOT OK"] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys(r.body), ["ok", "tz", "from", "to", "days", "pools"]);
+  assert.deepEqual(Object.keys(r.body.pools), ["bank", "reserve"]);
+  assert.equal(r.body.pools.bank["2026-11-22"].staking.in["vault rebalances"], 1329661);
+  assert.deepEqual(r.body.days[0].staking.out, { "vault withdrawals": 4067409, "vault rebalances": 1329650 });
+  assert.deepEqual(r.body.days[0].treasury.out, { "treasury: waterfall incentives": 327077 });
+  const nop = await post("/api/g/vault/jackpot-flows", { password: "bot-token", from: "2026-11-22", to: "2026-11-22", split: true });
+  assert.deepEqual(Object.keys(nop.body), ["ok", "tz", "from", "to", "days"], "split without pools: no pools section");
+  assert.deepEqual(nop.body.days, r.body.days);
+  assert.equal((await post("/api/g/vault/jackpot-flows", { password: "nope", split: 1, pools: ["bank"] })).status, 403);
 });

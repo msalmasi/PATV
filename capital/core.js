@@ -195,7 +195,10 @@ async function settledOpStatus(key) {
 
 // ── PAT legs (inside an open transaction) ──
 /** Pool legs [{pool, amount}] all-or-nothing through pools.js; the move recorded under mk. A House leg ("jackpot") is a
- *  jackpot_rakes row. -> {after} */
+ *  jackpot_rakes row: jackpotId "cap-<mk>-<i>", spinId "capital:<flow>:<why>" (1.99app vault flows - before it "capital:<flow>";
+ *  jackpotflows.js reads both: flow "vaults" is a staking move, any other flow is the House's income). -> {after} */
+const houseSpinId = (flow, why) => (flow && why ? `capital:${String(flow).slice(0, 60)}:${String(why)}`
+                                                : `capital:${String(flow || why || "move").slice(0, 60)}`).slice(0, 80);
 async function legs(mk, list, { kind = "capital", flow = null, why = null, via = "capital" } = {}) {
   const pl = [], house = [];
   for (const l of list) {
@@ -209,7 +212,7 @@ async function legs(mk, list, { kind = "capital", flow = null, why = null, via =
       if (h < -house[i]) throw new Refuse(409, `the House holds ${fmt(h)} - can't take ${fmt(-house[i])}`, "E_INSUFFICIENT", { pool: "jackpot", balance: h });
     }
     await runQuery("INSERT INTO jackpot_rakes (jackpotId, spinId, userId, amount) VALUES (?, ?, ?, ?)",
-                   [`cap-${mk}-${i}`.slice(0, 190), `capital:${String(flow || why || "move").slice(0, 60)}`, null, house[i]]);
+                   [`cap-${mk}-${i}`.slice(0, 190), houseSpinId(flow, why), null, house[i]]);
   }
   if (!pl.length) return { after: {} };
   const a = await P()._applyLegs(mk, pl, { kind, flow, why, via });
@@ -268,5 +271,5 @@ async function emit(kind, room, data) {
 const wake = () => { try { L().wake(); } catch (e) { /* no poll waiting */ } };
 
 module.exports = { init, meta, setMeta, enabled, live, forgetLive, rev, bumpRev, requireLive, checkKey, cfg, cfgAge, DEFAULT_CFG,
-                   load, list, save, remove, doc, putDoc, nextId, seen, record, opStatus, settledOpStatus, legs, wallet, houseBalance, poolBalance,
+                   load, list, save, remove, doc, putDoc, nextId, seen, record, opStatus, settledOpStatus, legs, houseSpinId, wallet, houseBalance, poolBalance,
                    account, same, emit, wake, tx, Refuse, isRefuse, now, nowS, str, J, parse, low, fmt, KINDS, KEY_RE };
