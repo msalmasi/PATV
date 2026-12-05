@@ -36,8 +36,12 @@
 //                         taken OUT of in / out
 //   "fed:<tag>" rows become site flows named by their tag ("fed-mint", "vault fed loan", ...); untagged rows stay untagged,
 //   with untagged.by {<spinId prefix> | "noprefix": net PAT} (escrow:* fees stay there - Pepe logs his own).
-// With split and pools: [<pool key>, ...] the answer also has pools {<key>: {<day>: {staking, treasury}}} for the site pools
-// asked for (poolFlows below): the other legs of those moves, from pool_moves + pool_move_legs.
+// With split and pools: [<pool key>, ...] the answer also has pools {<key>: {<day>: {open, close, staking, treasury}}} for the
+// site pools asked for (poolFlows below): the other legs of those moves, from pool_moves + pool_move_legs, and the pool's
+// balance at the day's NY midnights (open / close, like the House's). Pepe's own snapshot of a pool is taken whenever his
+// tick first runs that day; from the DST start (2027-03-14) the 04:00 UTC cut-off and waterfall ARE New York midnight, so his
+// snapshot may or may not hold their legs while the staking / treasury columns put them on the new day - with the site's
+// open / close both sides agree.
 "use strict";
 const { getQuery } = require("./dbUtils");
 
@@ -247,13 +251,52 @@ function poolKeys(list) {
   return out;
 }
 /**
+ * 1.99app vault flows (review VF-1 / R3-1): each pool's balance at the NY midnights of `days` -> Map key -> {<day>: {open, close}},
+ * for the pools in `ks` that exist. The balance now minus every leg at or after the instant: exact, because every change to a
+ * pool's balance writes a pool_move_legs row (moves, charges, funds, claims, the rollback and the imports alike - the same
+ * reading as policy/budgethandover.js balanceAt). ONE statement (the pools row + its legs summed per NY day), so a move that
+ * lands while it reads can't fall between two reads.
+ */
+async function poolBalances(days, start, end, ks) {
+  const n = days.length;
+  const bounds = days.slice(1).map(nyMidnight).concat([end]);   // bucket i (days[i]) ends at bounds[i]; bucket n = after `to`
+  const qs = ks.map(() => "?").join(",");
+  const when = bounds.map((_, i) => `WHEN ts < ? THEN ${i}`).join(" ");
+  const rows = await getQuery(
+    `SELECT p.key AS pool, p.balance AS balance, s.b AS b, s.t AS t
+       FROM pools p LEFT JOIN (
+         SELECT pool, CASE ${when} ELSE ${n} END AS b, SUM(amount) AS t
+           FROM pool_move_legs WHERE pool IN (${qs}) AND ts >= ? GROUP BY pool, b) s ON s.pool = p.key
+      WHERE p.key IN (${qs})`, [...bounds, ...ks, start, ...ks]);
+  const per = new Map();
+  for (const r of rows) {
+    let x = per.get(r.pool);
+    if (!x) per.set(r.pool, (x = { balance: Math.trunc(Number(r.balance) || 0), sums: new Array(n + 1).fill(0) }));
+    if (r.b != null) x.sums[Number(r.b)] += Math.trunc(Number(r.t) || 0);
+  }
+  const out = new Map();
+  for (const [k, x] of per) {
+    const at = {};
+    let bal = x.balance - x.sums[n];            // the balance at the NY midnight that ends `to`
+    for (let i = n - 1; i >= 0; i--) {
+      at[days[i]] = { open: bal - x.sums[i], close: bal };
+      bal -= x.sums[i];
+    }
+    out.set(k, at);
+  }
+  return out;
+}
+/**
  * For each site pool in `keys` (a pools row; unknown keys are left out): per NY day from..to (the days of summary())
- * {staking: {in, out}, treasury: {in, out}} from its pool_move_legs:
- *   staking   the legs of capital "vaults" moves (pool_moves flow "vaults": the cut-off's deposits, withdrawals, rebalances,
- *             top-ups), named like the House's (stakingName of the move's why)
- *   treasury  the legs of the weekly waterfall (policy/apply.js poolLeg: via "policy", flow = the leg's why - "waterfall
- *             stakers" / "waterfall fed" / "waterfall incentives"; and its Fed loan repayment, flow "vault fed loan repaid",
- *             whose move key is the waterfall's "wf-<epoch>-<vault>-loan:<side>"), named "treasury: <flow>"
+ * {open, close, staking: {in, out}, treasury: {in, out}}:
+ *   open/close  the pool's balance at the day's NY midnights (poolBalances) - what Pepe's table uses for a site pool, as it uses
+ *               the House's, so a leg at 04:00:05 UTC in summer (00:00:05 New York) sits on the same day in the balance change
+ *               and in the columns below
+ *   staking     the legs of capital "vaults" moves (pool_moves flow "vaults": the cut-off's deposits, withdrawals, rebalances,
+ *               top-ups), named like the House's (stakingName of the move's why)
+ *   treasury    the legs of the weekly waterfall (policy/apply.js poolLeg: via "policy", flow = the leg's why - "waterfall
+ *               stakers" / "waterfall fed" / "waterfall incentives"; and its Fed loan repayment, flow "vault fed loan repaid",
+ *               whose move key is the waterfall's "wf-<epoch>-<vault>-loan:<side>"), named "treasury: <flow>"
  * Nothing else. -> {<key>: {<day>: {...}}}
  */
 async function poolFlows(from, to, keys) {
@@ -262,10 +305,10 @@ async function poolFlows(from, to, keys) {
   const ks = poolKeys(keys) || [];
   if (!ks.length) return out;
   const qs = ks.map(() => "?").join(",");
-  let known, rows;
+  let bals, rows;
   try {
-    known = new Set((await getQuery(`SELECT key FROM pools WHERE key IN (${qs})`, ks)).map((r) => r.key));
-    if (!known.size) return out;
+    bals = await poolBalances(days, start, end, ks);
+    if (!bals.size) return out;
     rows = await getQuery(
       `SELECT l.pool AS pool, l.amount AS amount, l.ts AS ts, m.flow AS flow, m.why AS why
          FROM pool_move_legs l JOIN pool_moves m ON m.key = l.move_key
@@ -277,9 +320,10 @@ async function poolFlows(from, to, keys) {
     throw e;
   }
   for (const k of ks) {
-    if (!known.has(k)) continue;
+    const at = bals.get(k);
+    if (!at) continue;
     out[k] = {};
-    for (const d of days) out[k][d] = { staking: { in: {}, out: {} }, treasury: { in: {}, out: {} } };
+    for (const d of days) out[k][d] = { open: at[d].open, close: at[d].close, staking: { in: {}, out: {} }, treasury: { in: {}, out: {} } };
   }
   for (const r of rows) {
     const p = out[r.pool];
@@ -315,4 +359,4 @@ function register(app, { isBotToken }) {
   });
 }
 
-module.exports = { register, summary, poolFlows, poolKeys, classify, stakingName, nyDay, nyMidnight, nextDay, TZ };
+module.exports = { register, summary, poolFlows, poolBalances, poolKeys, classify, stakingName, nyDay, nyMidnight, nextDay, TZ };

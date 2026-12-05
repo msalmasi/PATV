@@ -14,6 +14,8 @@
 //     are site flows named by their tag; untagged.by groups what is left by spinId prefix (escrow:* stays untagged)
 //   * without split the answer is the 1.99gx one, value for value (the same fixture, deep-equal)
 //   * pools: staking / treasury from pool_move_legs per NY day, key validation, unknown keys left out
+//   * pools: open / close = each pool's balance at the NY midnights (review VF-1 / R3-1), so in summer a cut-off leg at
+//     04:00:05 UTC (00:00:05 New York) lands on the same day in the balance change and in the staking column
 //   NODE_PATH=G:/PATV/node_modules node --test test/jackpot-flows.test.js
 "use strict";
 const test = require("node:test");
@@ -235,6 +237,9 @@ const seedNov = () => seeded || (seeded = (async () => {
   await rakeId("fed-mint-x:in", "fed:fed-mint", 2000000, "2026-11-29 12:00:00");
 })());
 const net = (o) => sum((o || {}).in) - sum((o || {}).out);
+// a pool's days with the staking / treasury columns alone (open / close have their own tests)
+const colsDay = (x) => ({ staking: x.staking, treasury: x.treasury });
+const cols = (per) => Object.fromEntries(Object.entries(per).map(([d, x]) => [d, colsDay(x)]));
 
 
 test("capital/core.js legs(): a House leg's spinId is capital:<flow>:<why>, at most 80 characters", async () => {
@@ -333,24 +338,106 @@ test("pools: staking and the weekly waterfall from pool_move_legs, per NY day", 
   const p = await JF.poolFlows("2026-11-22", "2026-11-23", ["bank", "vaultfloat", "reserve", "incentives", "mm", "fortknox", "jackpot", "nope"]);
   assert.deepEqual(Object.keys(p), ["bank", "vaultfloat", "reserve", "incentives", "mm", "fortknox"], "known site pools only, never the House");
   const E = { staking: { in: {}, out: {} }, treasury: { in: {}, out: {} } };
-  assert.deepEqual(p.bank, {
+  assert.deepEqual(cols(p.bank), {
     // vt149's counter-leg + a rebalance at 04:59:59.999 UTC (still 11-22 in New York); not Pepe's own move or an import leg
     "2026-11-22": { staking: { in: { "vault rebalances": 1329650 + 11, "vault deposits": 200000 }, out: { "vault rebalances": 63393, "vault withdrawals": 50000 } },
                     treasury: { in: {}, out: { "treasury: waterfall stakers": 90000, "treasury: vault fed loan repaid": 40000, "treasury: waterfall fed": 250000 } } },
     "2026-11-23": { staking: { in: { "vault top-ups": 13 }, out: {} }, treasury: { in: {}, out: {} } } });             // 05:00:00.000 UTC = 11-23
-  assert.deepEqual(p.vaultfloat["2026-11-22"], { staking: { in: { "vault deposits": 3150000 }, out: { "vault deposits": 3150000 + 1050000 + 200000 } },
-                                                 treasury: { in: {}, out: {} } });
-  assert.deepEqual(p.vaultfloat["2026-11-23"], E);
-  assert.deepEqual(p.reserve, {
+  assert.deepEqual(colsDay(p.vaultfloat["2026-11-22"]), { staking: { in: { "vault deposits": 3150000 }, out: { "vault deposits": 3150000 + 1050000 + 200000 } },
+                                                          treasury: { in: {}, out: {} } });
+  assert.deepEqual(colsDay(p.vaultfloat["2026-11-23"]), E);
+  assert.deepEqual(cols(p.reserve), {
     "2026-11-22": { staking: { in: {}, out: {} }, treasury: { in: { "treasury: vault fed loan repaid": 40000, "treasury: waterfall fed": 250000 }, out: {} } },
     "2026-11-23": { staking: { in: { "vault: protocol dividend": 30000 }, out: { "vault top-ups": 25000 + 13 } }, treasury: { in: {}, out: {} } } });
   assert.deepEqual(p.incentives["2026-11-22"].treasury, { in: { "treasury: waterfall incentives": 327077 }, out: {} });
-  assert.deepEqual(p.mm, { "2026-11-22": E, "2026-11-23": E }, "a market fee is not staking");
-  assert.deepEqual(p.fortknox, { "2026-11-22": E, "2026-11-23": E }, "the daily release is not the weekly waterfall");
+  assert.deepEqual(cols(p.mm), { "2026-11-22": E, "2026-11-23": E }, "a market fee is not staking");
+  assert.deepEqual(cols(p.fortknox), { "2026-11-22": E, "2026-11-23": E }, "the daily release is not the weekly waterfall");
   const q = await JF.poolFlows("2026-11-29", "2026-11-29", ["vaultfloat", "reserve", "mm"]);
   assert.deepEqual(q.vaultfloat["2026-11-29"].staking, { in: {}, out: { "vault deposits": 600000 } });
   assert.deepEqual(q.reserve["2026-11-29"].staking, { in: {}, out: { "vault top-ups": 25000 } });
   assert.deepEqual(q.mm["2026-11-29"].staking, { in: { "vault rebalances": 40000 }, out: {} });
+});
+
+test("pools: open / close are each pool's balance at the NY midnights (review VF-1 / R3-1)", async () => {
+  await seedNov();
+  const ks = ["bank", "vaultfloat", "reserve", "incentives", "mm", "fortknox"];
+  const p = await JF.poolFlows("2026-11-22", "2026-11-23", ks);
+  // bank: vt149's counter-leg (+1,329,650 at 04:00:04 UTC = 23:00:04 New York in winter) is in 11-22's balance change AND in
+  // its staking column - and so is every other leg of that NY day (Pepe's own move, the import leg, the waterfall)
+  assert.deepEqual([p.bank["2026-11-22"].open, p.bank["2026-11-22"].close, p.bank["2026-11-23"].open, p.bank["2026-11-23"].close],
+                   [5000000 - 13 - (-7 + 999 + 1329650 - 63393 + 200000 - 50000 - 90000 - 40000 - 250000 + 11), 5000000 - 13, 5000000 - 13, 5000000]);
+  // every pool: the balance now less every later leg; each day's change is that NY day's legs, whatever made them
+  const legs = await getQuery("SELECT pool, amount, ts FROM pool_move_legs");
+  const legSum = (f) => legs.filter(f).reduce((s, l) => s + l.amount, 0);
+  const end = JF.nyMidnight("2026-11-24");
+  for (const k of ks) {
+    const per = p[k];
+    const days = Object.keys(per);
+    assert.deepEqual(days, ["2026-11-22", "2026-11-23"]);
+    assert.equal(per["2026-11-23"].close, (await P.balance(k)) - legSum((l) => l.pool === k && l.ts >= end), `${k} closes at its balance less what came later`);
+    for (let i = 0; i < days.length; i++) {
+      const d = days[i];
+      assert.equal(per[d].close - per[d].open, legSum((l) => l.pool === k && JF.nyDay(l.ts) === d), `${k} ${d}: the change is the day's legs`);
+      if (i) assert.equal(per[d].open, per[days[i - 1]].close, `${k} ${d} opens where the day before closed`);
+    }
+  }
+  // a shorter range reads the same balances, and so does the longest one (92 days: 92 NY-midnight buckets in one statement)
+  const one = await JF.poolFlows("2026-11-23", "2026-11-23", ["bank"]);
+  assert.deepEqual([one.bank["2026-11-23"].open, one.bank["2026-11-23"].close], [p.bank["2026-11-23"].open, p.bank["2026-11-23"].close]);
+  const long = await JF.poolFlows("2026-08-24", "2026-11-23", ks);
+  assert.equal(Object.keys(long.bank).length, 92);
+  for (const k of ks) for (const d of ["2026-11-22", "2026-11-23"]) assert.deepEqual(long[k][d], p[k][d], `${k} ${d} over 92 days`);
+  assert.equal(long.bank["2026-08-24"].open, long.bank["2026-11-22"].open, "nothing moved the bank before 11-22");
+});
+
+// a real pool move (capital/core.js legs -> pools.js applyLegs: the balance AND the legs), moved onto a fixture instant
+async function realMove(mk, list, opts, iso) {
+  await C.tx(() => C.legs(mk, list, Object.assign({ kind: "capital" }, opts)));
+  const t = Date.parse(iso);
+  await runQuery("UPDATE pool_move_legs SET ts = ? WHERE move_key = ?", [t, mk]);
+  await runQuery("UPDATE pool_moves SET ts = ? WHERE key = ?", [t, mk]);
+}
+
+test("pools in summer: a 04:00:05 UTC cut-off leg is New York's new day in the balance AND in the staking / treasury columns", async () => {
+  await seedNov();
+  // EDT: 04:00 UTC is New York midnight (in winter it was 23:00 the day before)
+  assert.equal(JF.nyDay(Date.parse("2027-07-15T04:00:05Z")), "2027-07-15");
+  assert.equal(JF.nyDay(Date.parse("2026-11-23T04:00:04Z")), "2026-11-22");
+  await realMove("cap:seed:sum1", [{ pool: "stakers", amount: 5000000 }], { flow: "fund", why: "seed" }, "2027-07-01T12:00:00Z");
+  await realMove("pepe-move-sum2", [{ pool: "stakers", amount: -1000 }], { flow: "staking rewards", why: "payout", via: "pepe", kind: "move" }, "2027-07-15T03:59:59Z");
+  await realMove("cap:vt:vt201", [{ pool: "stakers", amount: 1329650 }], { flow: "vaults", why: "auto rebalance" }, "2027-07-15T04:00:05Z");
+  await realMove("wf-2027-07-15-stakers:in", [{ pool: "stakers", amount: 327077 }],
+                 { flow: "waterfall stakers", why: "waterfall stakers", via: "policy", kind: "move" }, "2027-07-15T04:00:11Z");
+  await realMove("pepe-move-sum3", [{ pool: "stakers", amount: 2500 }], { flow: "staking rewards", why: "refund", via: "pepe", kind: "move" }, "2027-07-16T15:00:00Z");
+  await realMove("pepe-move-sum4", [{ pool: "stakers", amount: 7 }], { flow: "staking rewards", why: "refund", via: "pepe", kind: "move" }, "2027-07-20T12:00:00Z");
+  assert.equal(await P.balance("stakers"), 5000000 - 1000 + 1329650 + 327077 + 2500 + 7);
+  const p = await JF.poolFlows("2027-07-14", "2027-07-16", ["stakers"]);
+  assert.deepEqual(p.stakers, {
+    "2027-07-14": { open: 5000000, close: 4999000, staking: { in: {}, out: {} }, treasury: { in: {}, out: {} } },
+    "2027-07-15": { open: 4999000, close: 4999000 + 1329650 + 327077,
+                    staking: { in: { "vault rebalances": 1329650 }, out: {} }, treasury: { in: { "treasury: waterfall stakers": 327077 }, out: {} } },
+    "2027-07-16": { open: 4999000 + 1329650 + 327077, close: 4999000 + 1329650 + 327077 + 2500,
+                    staking: { in: {}, out: {} }, treasury: { in: {}, out: {} } } });
+  // Pepe's organic net for the pool (change - staking - treasury): the cut-off and the waterfall cancel on the SAME day - no false
+  // income on 07-14, no false shortfall on 07-15
+  const organic = (d) => (d.close - d.open) - net(d.staking) - net(d.treasury);
+  assert.deepEqual(Object.values(p.stakers).map(organic), [-1000, 0, 2500]);
+  // a one-day range reads the same balances (the later legs come off the close)
+  const one = await JF.poolFlows("2027-07-15", "2027-07-15", ["stakers"]);
+  assert.deepEqual(one.stakers["2027-07-15"], p.stakers["2027-07-15"]);
+});
+
+test("pools on the DST start day (2027-03-14, 23 hours): the buckets follow New York's midnights", async () => {
+  await seedNov();
+  assert.equal(new Date(JF.nyMidnight("2027-03-14")).toISOString(), "2027-03-14T05:00:00.000Z");
+  assert.equal(new Date(JF.nyMidnight("2027-03-15")).toISOString(), "2027-03-15T04:00:00.000Z");
+  await realMove("cap:seed:dst1", [{ pool: "bingo", amount: 1000 }], { flow: "fund", why: "seed" }, "2027-03-14T04:30:00Z");      // 03-13 23:30 EST
+  await realMove("pepe-move-dst2", [{ pool: "bingo", amount: 50 }], { flow: "bingo", why: "pot", via: "pepe", kind: "move" }, "2027-03-15T03:59:59Z");   // 03-14 23:59:59 EDT
+  await realMove("cap:vt:q202-bingo", [{ pool: "bingo", amount: 20 }], { flow: "vaults", why: "vault deposit" }, "2027-03-15T04:00:05Z");   // 03-15 00:00:05 EDT
+  const p = await JF.poolFlows("2027-03-14", "2027-03-15", ["bingo"]);
+  assert.deepEqual(p.bingo, {
+    "2027-03-14": { open: 1000, close: 1050, staking: { in: {}, out: {} }, treasury: { in: {}, out: {} } },
+    "2027-03-15": { open: 1050, close: 1070, staking: { in: { "vault deposits": 20 }, out: {} }, treasury: { in: {}, out: {} } } });
 });
 
 test("pools: keys are checked, repeats dropped, at most 12", async () => {
@@ -371,6 +458,8 @@ test("the route: split + pools", async () => {
   assert.deepEqual(Object.keys(r.body), ["ok", "tz", "from", "to", "days", "pools"]);
   assert.deepEqual(Object.keys(r.body.pools), ["bank", "reserve"]);
   assert.equal(r.body.pools.bank["2026-11-22"].staking.in["vault rebalances"], 1329661);
+  assert.deepEqual(Object.keys(r.body.pools.bank["2026-11-22"]), ["open", "close", "staking", "treasury"]);
+  assert.deepEqual([r.body.pools.bank["2026-11-22"].open, r.body.pools.bank["2026-11-22"].close], [3962727, 4999987]);
   assert.deepEqual(r.body.days[0].staking.out, { "vault withdrawals": 4067409, "vault rebalances": 1329650 });
   assert.deepEqual(r.body.days[0].treasury.out, { "treasury: waterfall incentives": 327077 });
   const nop = await post("/api/g/vault/jackpot-flows", { password: "bot-token", from: "2026-11-22", to: "2026-11-22", split: true });
