@@ -16,6 +16,9 @@
 //   * pools: staking / treasury from pool_move_legs per NY day, key validation, unknown keys left out
 //   * pools: open / close = each pool's balance at the NY midnights (review VF-1 / R3-1), so in summer a cut-off leg at
 //     04:00:05 UTC (00:00:05 New York) lands on the same day in the balance change and in the staking column
+//   * 1.99app econ flows (A1): a capital "vaults" move whose why is the v1 "protocol dividend" or a "vault top-up" (the Reserve
+//     topping a vault up) is the Treasury's - "treasury: protocol dividend" / "treasury: vault top-up" - in the House rows (old
+//     and new) and in the pools section, never staking
 //   NODE_PATH=G:/PATV/node_modules node --test test/jackpot-flows.test.js
 "use strict";
 const test = require("node:test");
@@ -278,19 +281,20 @@ test("split: the staking cut-off leaves in / out (pre-1.99app rows), the waterfa
   assert.deepEqual(d22.treasury, { in: {}, out: { "treasury: waterfall incentives": 327077 } });
   // never untagged: what's left is escrow (Pepe logs those fees), an account deletion and a row with no prefix
   assert.deepEqual(d22.untagged, { in: 3000 + 700 + 999, out: 1000, by: { escrow: 2000, acctdel: 700, noprefix: 999 } });
-  // the vt<n> kind comes from its pool_moves row: a floor top-up; none at all = a rebalance; any other move by its why
-  assert.deepEqual(d23.staking, { in: { "vault top-ups": 25000 }, out: { "vault rebalances": 5000, "vault: protocol dividend": 30000 } });
+  // the vt<n> kind comes from its pool_moves row: a top-up (1.99app A1: the Treasury's); none at all = a rebalance; the v1
+  // dividend (cap:vt:div-*) is the Treasury's too
+  assert.deepEqual(d23.staking, { in: {}, out: { "vault rebalances": 5000 } });
   assert.deepEqual(d23.untagged, { in: 0, out: 0, by: {} });
-  assert.deepEqual([d23.in, d23.out, d23.treasury], [{}, {}, { in: {}, out: {} }]);
+  assert.deepEqual([d23.in, d23.out, d23.treasury], [{}, {}, { in: { "treasury: vault top-up": 25000 }, out: { "treasury: protocol dividend": 30000 } }]);
 });
 
 test("split: rows written by capital/core.js legs() (capital:vaults:<why>); market fees stay income", async () => {
   await seedNov();
   const [d29] = await JF.summary("2026-11-29", "2026-11-29", { split: true });
-  assert.deepEqual(d29.staking, { in: { "vault deposits": 600000, "vault top-ups": 25000 }, out: { "vault withdrawals": 75000, "vault rebalances": 40000 } });
+  assert.deepEqual(d29.staking, { in: { "vault deposits": 600000 }, out: { "vault withdrawals": 75000, "vault rebalances": 40000 } });
   assert.deepEqual(d29.in, { "capital: market_sell": 800, "fed-mint": 2000000 });
   assert.deepEqual(d29.out, {});
-  assert.deepEqual(d29.treasury, { in: {}, out: { "treasury: waterfall fed": 1168908 } });
+  assert.deepEqual(d29.treasury, { in: { "treasury: vault top-up": 25000 }, out: { "treasury: waterfall fed": 1168908 } }, "A1: a Reserve top-up is the Treasury's");
   assert.deepEqual(d29.untagged, { in: 0, out: 0, by: {} });
 });
 
@@ -308,6 +312,21 @@ test("split: every day still conserves, and the untagged prefixes add up", async
   const d = days.find((x) => x.day === "2026-11-22");
   const website = (d.close - d.open) - (net(d) + d.bot.in - d.bot.out) - net(d.staking) - net(d.treasury);
   assert.equal(website, 3000 - 1000 + 700 + 999);
+});
+
+test("A1: protocol dividends and Reserve top-ups of the vaults are the Treasury's, never staking", () => {
+  assert.equal(JF.stakingName("vault deposit"), "vault deposits");
+  assert.equal(JF.stakingName("auto rebalance"), "vault rebalances");
+  assert.deepEqual(JF.vaultsKind("protocol dividend"), { kind: "treasury", name: "treasury: protocol dividend" });
+  assert.deepEqual(JF.vaultsKind("vault top-up"), { kind: "treasury", name: "treasury: vault top-up" });
+  assert.deepEqual(JF.vaultsKind("vault withdrawal"), { kind: "staking", name: "vault withdrawals" });
+  assert.deepEqual(JF.vaultsKind("vault deposit refund"), { kind: "staking", name: "vault: vault deposit refund" });
+  const kind = (spinId, jid, amount = -5) => { const c = JF.classify({ spinId, jid, amount }, new Set(), { split: true, whyOf: new Map() }); return [c.kind, c.name]; };
+  assert.deepEqual(kind("capital:vaults:protocol dividend"), ["treasury", "treasury: protocol dividend"]);
+  assert.deepEqual(kind("capital:vaults:vault top-up", "cap-cap:vt:vt9-0", 5), ["treasury", "treasury: vault top-up"]);
+  assert.deepEqual(kind("capital:vaults", "cap-cap:vt:div-house-1795000000-0"), ["treasury", "treasury: protocol dividend"], "a v1 dividend row with no pool_moves row");
+  assert.deepEqual(kind("capital:vaults", "cap-cap:vt:vt9-0"), ["staking", "vault rebalances"]);
+  assert.deepEqual(kind("capital:vaults:auto rebalance"), ["staking", "vault rebalances"]);
 });
 
 // what 1.99gx (before the split) answered for this fixture - the no-split answer must not change by a single value
@@ -342,19 +361,20 @@ test("pools: staking and the weekly waterfall from pool_move_legs, per NY day", 
     // vt149's counter-leg + a rebalance at 04:59:59.999 UTC (still 11-22 in New York); not Pepe's own move or an import leg
     "2026-11-22": { staking: { in: { "vault rebalances": 1329650 + 11, "vault deposits": 200000 }, out: { "vault rebalances": 63393, "vault withdrawals": 50000 } },
                     treasury: { in: {}, out: { "treasury: waterfall stakers": 90000, "treasury: vault fed loan repaid": 40000, "treasury: waterfall fed": 250000 } } },
-    "2026-11-23": { staking: { in: { "vault top-ups": 13 }, out: {} }, treasury: { in: {}, out: {} } } });             // 05:00:00.000 UTC = 11-23
+    "2026-11-23": { staking: { in: {}, out: {} }, treasury: { in: { "treasury: vault top-up": 13 }, out: {} } } });     // 05:00:00.000 UTC = 11-23
   assert.deepEqual(colsDay(p.vaultfloat["2026-11-22"]), { staking: { in: { "vault deposits": 3150000 }, out: { "vault deposits": 3150000 + 1050000 + 200000 } },
                                                           treasury: { in: {}, out: {} } });
   assert.deepEqual(colsDay(p.vaultfloat["2026-11-23"]), E);
   assert.deepEqual(cols(p.reserve), {
     "2026-11-22": { staking: { in: {}, out: {} }, treasury: { in: { "treasury: vault fed loan repaid": 40000, "treasury: waterfall fed": 250000 }, out: {} } },
-    "2026-11-23": { staking: { in: { "vault: protocol dividend": 30000 }, out: { "vault top-ups": 25000 + 13 } }, treasury: { in: {}, out: {} } } });
+    "2026-11-23": { staking: { in: {}, out: {} }, treasury: { in: { "treasury: protocol dividend": 30000 }, out: { "treasury: vault top-up": 25000 + 13 } } } });
   assert.deepEqual(p.incentives["2026-11-22"].treasury, { in: { "treasury: waterfall incentives": 327077 }, out: {} });
   assert.deepEqual(cols(p.mm), { "2026-11-22": E, "2026-11-23": E }, "a market fee is not staking");
   assert.deepEqual(cols(p.fortknox), { "2026-11-22": E, "2026-11-23": E }, "the daily release is not the weekly waterfall");
   const q = await JF.poolFlows("2026-11-29", "2026-11-29", ["vaultfloat", "reserve", "mm"]);
   assert.deepEqual(q.vaultfloat["2026-11-29"].staking, { in: {}, out: { "vault deposits": 600000 } });
-  assert.deepEqual(q.reserve["2026-11-29"].staking, { in: {}, out: { "vault top-ups": 25000 } });
+  assert.deepEqual(q.reserve["2026-11-29"].staking, { in: {}, out: {} });
+  assert.deepEqual(q.reserve["2026-11-29"].treasury, { in: {}, out: { "treasury: vault top-up": 25000 } }, "A1: the Reserve top-up's Reserve leg");
   assert.deepEqual(q.mm["2026-11-29"].staking, { in: { "vault rebalances": 40000 }, out: {} });
 });
 

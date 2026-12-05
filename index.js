@@ -1359,6 +1359,7 @@ require("./padflair").register(app, { addUser });   // 1.99ir: user flair per pa
 require("./search").register(app, { addUser });     // 1.99is: /search + /api/search - people, posts, pads (FTS5 index on posts)
 require("./aigen").register(app, { isBotToken, addUser });
 require("./jackpotflows").register(app, { isBotToken });   // 1.99gx: the House's site-side flows per day (wheel spins/prizes...) for Pepe's vault flow table   // 1.99di: AI pictures / videos for posts (Pepe's !imagine / !video from the composer)
+require("./econflows").register(app, { isBotToken, addUser });   // 1.99app econ flows: daily PAT flows, players <-> sources and between the vaults (POST /api/g/econ/flows bot, GET /api/admin/econ/flows admin)
 require("./pepefeed").register(app, { isBotToken, addUser });   // 1.99cg: Pepe answers mentions / takes part on the feed (bot API + settings)
 require("./feedautomod").register(app, { isBotToken, addUser });   // 1.99dc: Pepe's feed automod (verdicts, settings, reversals, notices)
 require("./padrules").register(app, { addUser });   // 1.99dc: a pad's own rules (else Padiquette)
