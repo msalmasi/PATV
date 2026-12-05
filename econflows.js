@@ -33,7 +33,9 @@
 // after its NY midnight) is computed once per REV; today (and yesterday in the grace) is live, memoised 60 s. Up to 14 missing
 // closed days are computed per request, the rest are `pending` for the background job (3 min after boot: the last 92 days, newest
 // first, 7-day chunks, balances carried backwards; nightly at 00:30 New York: yesterday; never 03:40-04:20 UTC). Single-flight
-// per day. A day older than 29 days keeps its cached in-flight values on a recompute (their source rows are pruned at 30 days).
+// per day. A run whose next day is cached at this REV starts from that day's opening balances (no "balance now" read). A day older
+// than 29 days keeps its cached in-flight values and recomputes from its cached turf-inbox inputs (flows, inbox keys) - their
+// source rows are pruned at 30 days. The server reads through its own read-only connection (committed data only).
 //
 // Privacy: the answer carries category / holder keys, whitelisted flow names, counts and sums - never a userId, login, username,
 // transactionId, counterparty, note, raw type, stash id or a raw room / gang key (members are hashed ids with labels).
@@ -55,8 +57,41 @@ const LINK_PAD_MS = 120000;
 const BATCH = 400;
 const FLOOR = { transactions: 0, jackpot_rakes: 0, bonus_winners: 0 };   // rowid floors (tools/econflows-backfill.js --audit)
 
-// ── the query function: dbUtils' by default, or a caller's (the read-only CLI) ──
-const defaultQ = (sql, params) => require("./dbUtils").getQuery(sql, params);
+// ── the query function: the server's read-only side connection, else dbUtils', or a caller's (the read-only CLI, tests) ──
+// The site has ONE shared connection (dbUtils.js) and its reads never wait at the write gate: a statement here issued while another
+// request's dbUtils.tx() sat between two statements (ledger.postIn's row written, the balance not yet) saw that transaction half
+// done - a closed day's cached open / close off by it for good - and a long statement here held every other module's statements
+// behind it. So the server (register() turns it on) reads through its own OPEN_READONLY connection to the same file, chatlogdb.js's
+// pattern: in WAL each statement sees committed data only, and the shared connection is never held. The cache's writes stay on
+// dbUtils. A connection that can't be opened falls back to dbUtils' (logged once).
+const ro = { on: false, p: null, warned: false };
+function roConn() {
+  if (!ro.p) {
+    ro.p = (async () => {
+      const sqlite3 = require("sqlite3");
+      const file = require("path").resolve("myapp.db");
+      if (!require("fs").existsSync(file)) throw new Error("no database file");
+      const db = await new Promise((resolve, reject) => {
+        const d = new sqlite3.Database(file, sqlite3.OPEN_READONLY, (e) => (e ? reject(e) : resolve(d)));
+      });
+      await require("./sqlitecfg").tune(db, { label: "econflows-read", wal: false });
+      db.on("error", () => { ro.p = null; });
+      return db;
+    })().catch((e) => {
+      if (!ro.warned) { ro.warned = true; console.warn(`[econflows] no read-only connection (${e.message}) - reading through the shared one`); }
+      const again = setTimeout(() => { ro.p = null; }, 60000);       // tried again in a minute, not on every statement
+      if (again.unref) again.unref();
+      return null;
+    });
+  }
+  return ro.p;
+}
+const roAll = (db, sql, params) => require("./sqlitecfg").withBusyRetry(() => new Promise((resolve, reject) =>
+  db.all(sql, params || [], (e, rows) => (e ? reject(e) : resolve(rows)))));
+const defaultQ = async (sql, params) => {
+  const db = ro.on ? await roConn() : null;
+  return db ? roAll(db, sql, params) : require("./dbUtils").getQuery(sql, params);
+};
 const missingTable = (e) => /no such (table|column)/i.test(String(e && e.message));
 async function all(q, sql, params = []) {
   try { return await q(sql, params); } catch (e) { if (missingTable(e)) return []; throw e; }
@@ -256,6 +291,60 @@ function pairs(neg, pos) {
   return out;
 }
 
+// ── Pepe's own House adjusts <-> their bot_credit_log rows ──
+/**
+ * `rows` (bot:<uuid> House rows {ms, amount}) -> the bot_credit_log jackpot-adjust row each one is: in time order, each takes the log
+ * row with the same amount within 2 s that is nearest in time and not taken yet (equal distances: the first in the log's order). The
+ * log rows are bucketed by amount and sorted by time; the nearest untaken one each side is found by binary search and "next / previous
+ * untaken" links (path-compressed) - O((n + m) log m), never every log row for every House row. -> Map row -> log row
+ */
+function pairBotLog(rows, log) {
+  const buckets = new Map();
+  log.forEach((x, i) => {
+    const a = int(x.amount);
+    let b = buckets.get(a);
+    if (!b) buckets.set(a, (b = []));
+    b.push({ x, ts: Number(x.ts), i });
+  });
+  for (const b of buckets.values()) {
+    b.sort((p, q) => p.ts - q.ts || p.i - q.i);
+    b.next = b.map((_, j) => j);           // -> the first untaken index >= j (b.length: none)
+    b.prev = b.map((_, j) => j);           // -> the last untaken index <= j (-1: none)
+  }
+  const follow = (links, j, stop) => {
+    let r = j;
+    while (r !== stop && links[r] !== r) r = links[r];
+    while (j !== stop && links[j] !== r) { const nx = links[j]; links[j] = r; j = nx; }
+    return r;
+  };
+  const lowerBound = (b, t) => {
+    let lo = 0, hi = b.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (b[mid].ts < t) lo = mid + 1; else hi = mid; }
+    return lo;
+  };
+  const hits = new Map();
+  for (const r of [...rows].sort((a, c) => a.ms - c.ms)) {
+    const b = buckets.get(r.amount);
+    if (!b) continue;
+    const p = lowerBound(b, r.ms);
+    const ri = follow(b.next, p, b.length);
+    const right = ri < b.length && b[ri].ts - r.ms <= 2000 ? ri : -1;
+    const lq = p > 0 ? follow(b.prev, p - 1, -1) : -1;
+    // the left side's nearest time may hold several untaken rows: the first of them in the log's order
+    const left = lq >= 0 && r.ms - b[lq].ts <= 2000 ? follow(b.next, lowerBound(b, b[lq].ts), b.length) : -1;
+    let k = -1;
+    if (left >= 0 && right >= 0) {
+      const dl = r.ms - b[left].ts, dr = b[right].ts - r.ms;
+      k = dl < dr ? left : dr < dl ? right : b[left].i < b[right].i ? left : right;
+    } else k = left >= 0 ? left : right;
+    if (k < 0) continue;
+    b.next[k] = k + 1;
+    b.prev[k] = k - 1;
+    hits.set(r, b[k].x);
+  }
+  return hits;
+}
+
 // ── coverage ──
 /** -> {family: [[ts, on], ...]} sorted - each family's PAT came to the site at an "on" and went back to Pepe at an "off". Memoised 60 s
  *  per query function (they change only at a cutover or a rollback). */
@@ -281,7 +370,11 @@ async function readCoverage(q) {
   await fromMeta("stashes", "stash_meta");
   await fromMeta("gangs", "gangs_meta");
   await fromMeta("capital", "capital_meta");
-  for (const m of await all(q, "SELECT kind, flow, why, ts FROM pool_moves WHERE kind IN ('import', 'rollback')")) {
+  // every import / rollback move is keyed "import:..." / "rollback:..." (pools.js, gangs.js, capital/service.js - since the first
+  // cutover): two ranges of the primary key, never a scan of pool_moves (no index on kind)
+  for (const m of await all(q, `SELECT kind, flow, why, ts FROM pool_moves
+                                 WHERE ((key >= 'import:' AND key < 'import;') OR (key >= 'rollback:' AND key < 'rollback;'))
+                                   AND kind IN ('import', 'rollback')`)) {
     const flow = String(m.flow || ""), why = String(m.why || "");
     const fam = m.kind === "import"
       ? (flow === "gangs-cutover" ? "gangs" : flow === "capital-cutover" ? "capital" : flow === "cutover" ? "pools" : null)
@@ -325,7 +418,7 @@ const halfBase = (k) => SPLIT_RE.exec(k)[1].replace(/^rv-/, "");
  * Compute the days of one contiguous span. -> {docs: Map day -> internal doc, carry: the balances at the span's start (for the
  * next, older span)}. opts: {q, carry (balances at the span's end - skips the "balance now" reads), collect ({types, unmapped}: the
  * CLI's debug lists: wallet types no rule matched, unmapped flows), stats ({nowReads, order}), keepInbox (Map day -> a cached doc's
- * _inbox {toPepe: [[cat, amount, n]], keys}: that day's turf-inbox flows and inbox keys, used instead of the pruned rows - S9)}.
+ * _inbox {perFlow: [[flow, amount, n]], keys}: that day's turf-inbox flows and inbox keys, used instead of the pruned rows - S9)}.
  */
 async function computeSpan(days, opts = {}) {
   const q = opts.q || defaultQ;
@@ -566,20 +659,14 @@ async function computeSpan(days, opts = {}) {
   // Pepe's own House adjustments (bot:<uuid>): each takes the bot_credit_log jackpot-adjust row with the same amount within 2 s (the
   // nearest one not taken yet - one log row per House row). Its source names the row; a source that is a flow paid to / taken from
   // players (B-4's "heist buy-ins" / "heist loot", "<x> refunds", ...) makes it a players row (below)
-  const botName = new Map(), botHit = new Map();
+  const botName = new Map();
+  let botHit = new Map();
   if (botRows.length) {
-    const lo = Math.min(...botRows.map((r) => r.ms)) - 2000, hi = Math.max(...botRows.map((r) => r.ms)) + 2000;
-    const log = await all(q, "SELECT ts, amount, source, ref FROM bot_credit_log WHERE endpoint = 'jackpot-adjust' AND ts >= ? AND ts <= ?", [lo, hi]);
-    const used = new Set();
-    for (const r of [...botRows].sort((a, b) => a.ms - b.ms)) {
-      let hit = null;
-      for (const x of log) {
-        if (used.has(x) || int(x.amount) !== r.amount || Math.abs(Number(x.ts) - r.ms) > 2000) continue;
-        if (!hit || Math.abs(Number(x.ts) - r.ms) < Math.abs(Number(hit.ts) - r.ms)) hit = x;
-      }
-      if (!hit) continue;
-      used.add(hit);
-      botHit.set(r, hit);
+    let lo = Infinity, hi = -Infinity;
+    for (const r of botRows) { if (r.ms < lo) lo = r.ms; if (r.ms > hi) hi = r.ms; }
+    const log = await all(q, "SELECT ts, amount, source, ref FROM bot_credit_log WHERE endpoint = 'jackpot-adjust' AND ts >= ? AND ts <= ?", [lo - 2000, hi + 2000]);
+    botHit = pairBotLog(botRows, log);
+    for (const [r, hit] of botHit) {
       const src = /^[a-z]+([ _-][a-z]+){0,3}$/.test(String(hit.source || "")) ? String(hit.source).replace(/[_-]/g, " ") : null;
       if (src) botName.set(r, "pepe adjust: " + src);
     }
@@ -593,7 +680,8 @@ async function computeSpan(days, opts = {}) {
     if (!m) return [];
     return [m[1].replace(/-\d+$/, ""), m[1].replace(/-\d+-\d+$/, "")].filter((x) => x && x !== m[1]);
   };
-  const rtKeys = [...groups.keys()].filter((gid) => /^(rt-.+-\d+|rv-rt-.+-\d+)$/.test(gid));
+  const RT_GROUP_RE = /^(rt-.+-\d+|rv-rt-.+-\d+)$/;
+  const rtKeys = [...groups.keys()].filter((gid) => RT_GROUP_RE.test(gid));
   for (const h of botHit.values()) if (/^rt-/.test(String(h.ref || ""))) rtKeys.push(String(h.ref));
   const inboxSet = new Set();
   if (rtKeys.length) for (const r of await byKeys(q, "turf_inbox", "key", rtKeys.flatMap(inboxCands), "key")) inboxSet.add(String(r.key));
@@ -601,18 +689,26 @@ async function computeSpan(days, opts = {}) {
   const keepInbox = new Map();
   for (const [day, v] of opts.keepInbox || []) {
     const d = days.indexOf(day);
-    if (d < 0 || !v || !Array.isArray(v.toPepe) || !Array.isArray(v.keys)) continue;
+    if (d < 0 || !v || !Array.isArray(v.perFlow) || !Array.isArray(v.keys)) continue;
     keepInbox.set(d, v);
     for (const key of v.keys) inboxSet.add(String(key));
   }
-  // per day: the inbox keys that decided a leg and the inbox legs' flows (cached with the doc, for the recompute of an older day)
-  const inboxUsed = days.map(() => ({ keys: new Set(), toPepe: new Map() }));
-  const inboxSub = (k, d) => {
-    const c = inboxCands(k).find((x) => inboxSet.has(x));
-    if (c === undefined) return false;
-    if (d >= 0 && d < n) inboxUsed[d].keys.add(c);
-    return true;
-  };
+  const inboxKeyOf = (k) => inboxCands(k).find((x) => inboxSet.has(x));
+  const inboxSub = (k) => inboxKeyOf(k) !== undefined;
+  // per day, cached with the doc for the recompute of an older day (S9) - the INPUTS, never what today's rules made of them, so a
+  // later REV classifies them again: the inbox legs' flows (perFlow: [flow, amount, n] per flow and sign) and EVERY inbox key the day's keyed
+  // route legs (rt- / rv-rt-, on each leg's day) and Pepe's House adjusts (their refs) resolve to, whether or not a rule asked today
+  const inboxUsed = days.map(() => ({ keys: new Set(), perFlow: new Map() }));
+  for (const [gid, g] of groups) {
+    if (!RT_GROUP_RE.test(gid)) continue;
+    const c = inboxKeyOf(gid);
+    if (c !== undefined) for (const l of g.legs) if (l.d >= 0 && l.d < n) inboxUsed[l.d].keys.add(c);
+  }
+  for (const [L, h] of botHit) {
+    const c = inboxKeyOf(h.ref);
+    if (c !== undefined && L.d >= 0 && L.d < n) inboxUsed[L.d].keys.add(c);
+  }
+  for (const [d, v] of keepInbox) for (const key of v.keys) inboxUsed[d].keys.add(String(key));
 
   // ── 5. classify ──
   const P = (L, amount, cp, cpKey, cat, name, origin) => piece(A[L.d], L.holder, L.member, amount, cp, cpKey, cat, name, origin);
@@ -699,11 +795,17 @@ async function computeSpan(days, opts = {}) {
   };
 
   for (const g of groups.values()) {
-    // a pad credit's cap excess (Pepe's "rv-<key>:ovf" to Fort Knox, flow "room vault overflow" outside a routed charge) never
-    // names its group: the credit's own leg does
+    // a pad credit's cap excess (Pepe's "rv-<key>:ovf" to Fort Knox: pepe_roomvault._rv_credit tags every one "room vault overflow",
+    // whoever credits the pad) never names its group: the credit's own leg does
     const L = g.legs.find((l) => l.src === "pool" && l.flow !== OVF_FLOW) || g.legs.find((l) => l.src === "pool") || g.legs[0];
     const k = L.src === "pool" ? L.key : g.id;
     const kind = L.kind;
+    // ...and alone (the pad was full: no ":in"), its key family does: Room Wars' pad credits ("rv-<tx>:<i>:ovf", pepe_roomwars
+    // _rw_tx_run) are Pepe-local (P-3); any other lone one (the pools replay's "room_credit", a rehearsal) is counted unmapped below
+    if (L.src === "pool" && L.flow === OVF_FLOW && /^rv-[^:]+:\d+:ovf$/.test(k) && !partnerOf(g)) {
+      settleGroup(g, ["pepe", ""], "heists", OVF_FLOW);
+      continue;
+    }
     // book: cutovers, rollbacks, imports, rehearsals
     if (L.src === "pool" && (kind === "import" || kind === "rollback" || kind === "cutover" || L.flow === "policy_rehearsal" ||
                              /^cutover-.+:delta$/.test(k) || /^(import|rollback):/.test(k))) {
@@ -725,7 +827,7 @@ async function computeSpan(days, opts = {}) {
       const fc = R.flowCat(L.flow);
       if (!fc.known) unmapped(L, g);
       // inside an applied turf-inbox leg (a spill to a vault): Pepe-local -> the vault; any other keyed route leg: the players'
-      if (inboxSub(g.id, L.d)) settleGroup(g, ["pepe", ""], fc.known ? fc.cat : "heists", L.flow);
+      if (inboxSub(g.id)) settleGroup(g, ["pepe", ""], fc.known ? fc.cat : "heists", L.flow);
       else settleGroup(g, ["players", ""], fc.cat, L.flow);
       continue;
     }
@@ -883,11 +985,15 @@ async function computeSpan(days, opts = {}) {
     if (/^bot:/.test(sid)) {
       // Pepe's own House adjust: Pepe-local <-> the House, unless its logged source is a flow paid to / taken from players (B-4:
       // the convoy's "heist buy-ins" go to the House, a casino job's "heist loot" comes out of it; "<x> refunds") - then the
-      // players' (their wallet rows are on the vault side). Before B-4 the source was "pepe": Pepe-local, as before. Inside an
-      // applied turf-inbox leg (its ref) it stays Pepe-local: the inbox leg already took the players' PAT to Pepe-local
+      // players' (their wallet rows are on the vault side) - as are a Pepe-run table's routed losses / rake and a won hand's profit
+      // draw (R.PEPE_TABLE_FLOWS, "blackjack_payout": those rounds' wallet rows are on the House side too). Before B-4 the source
+      // was "pepe": Pepe-local, as before. Inside an applied turf-inbox leg (its ref) it stays Pepe-local: the inbox leg already took
+      // the players' PAT to Pepe-local
       const hit = botHit.get(L);
-      const fc = hit ? R.flowCat(String(hit.source || "")) : null;
-      if (fc && fc.known && (fc.cp === "in" || fc.cp === "out") && !inboxSub(hit.ref, L.d)) { P(L, a, "players", "", fc.cat, String(hit.source)); continue; }
+      const srcFlow = hit ? String(hit.source || "") : "";
+      const fc = hit ? R.flowCat(srcFlow) : null;
+      const players = fc && fc.known && (fc.cp === "in" || fc.cp === "out" || R.PEPE_TABLE_FLOWS.has(srcFlow));
+      if (players && !inboxSub(hit.ref)) { P(L, a, "players", "", fc.cat, srcFlow); continue; }
       P(L, a, "pepe", "", fc && fc.known ? fc.cat : "other", botName.get(L) || "pepe adjust");
       continue;
     }
@@ -997,21 +1103,22 @@ async function computeSpan(days, opts = {}) {
     if (r.state === "expired") piece(A[de], "auto_escrow", null, -amt, "vault", "incentives", "chat_bonus", "auto escrow");
     else piece(A[de], "auto_escrow", null, -amt, "players", "", "chat_bonus", "auto escrow");
   }
-  // turf inbox: an applied leg is the players' PAT going to Pepe-local (when he applied it); an older day takes its cached flows
-  const inboxFlow = (d, cat, amount, k = 1) => {
-    pepeWalletFlow(A[d], amount, cat, "turf inbox", "inbox", k);
-    const fk = cat + "\t" + Math.sign(amount);
-    const f = inboxUsed[d].toPepe.get(fk) || [cat, 0, 0];
+  // turf inbox: an applied leg is the players' PAT going to Pepe-local (when he applied it); an older day takes its cached flows,
+  // classified now (the flow name is a routing key: it stays in the server's cache, never in an answer)
+  const inboxFlow = (d, flow, amount, k = 1) => {
+    pepeWalletFlow(A[d], amount, R.flowCat(flow).cat, "turf inbox", "inbox", k);
+    const fk = flow + "\t" + Math.sign(amount);
+    const f = inboxUsed[d].perFlow.get(fk) || [flow, 0, 0];
     f[1] += amount; f[2] += k;
-    inboxUsed[d].toPepe.set(fk, f);
+    inboxUsed[d].perFlow.set(fk, f);
   };
   for (const r of inbox) {
     if (r.applied_at == null) continue;
     const d = dayOf(Number(r.applied_at));
     if (d < 0 || keepInbox.has(d) || !int(r.amount)) continue;
-    inboxFlow(d, R.flowCat(r.flow).cat, int(r.amount));
+    inboxFlow(d, r.flow == null ? "" : String(r.flow), int(r.amount));
   }
-  for (const [d, v] of keepInbox) for (const [cat, amount, k] of v.toPepe) if (int(amount)) inboxFlow(d, String(cat), int(amount), Math.max(1, int(k)));
+  for (const [d, v] of keepInbox) for (const [flow, amount, k] of v.perFlow) if (int(amount)) inboxFlow(d, String(flow == null ? "" : flow), int(amount), Math.max(1, int(k)));
   // rules P-1 / P-2 per day
   for (let d = 0; d < n; d++) {
     const D = A[d], X = deferred[d];
@@ -1061,6 +1168,7 @@ async function computeSpan(days, opts = {}) {
   if (C) endBal = C;
   else {
     stats.nowReads = (stats.nowReads || 0) + 1;
+    counters.nowReads += 1;
     const t1 = JF.sqlTs(end);
     const wb = (await all(q, `SELECT (SELECT COALESCE(SUM(points_balance),0) FROM users) AS bal,
                                      (SELECT COALESCE(SUM(points),0) FROM transactions WHERE rowid >= ? AND timestamp >= ?) AS later`, [wal.lo, t1]))[0] || {};
@@ -1078,15 +1186,24 @@ async function computeSpan(days, opts = {}) {
       for (const [k, v] of b) pools[k] = v[days[n - 1]].close;
     }
     // a pool with legs but no pools row any more (a disbanded gang's treasury, deleted at 0; a market pot dropped at an import):
-    // 0 now, less its legs from `end` on - those in the span and those after it (a gang disbanded after the span held PAT in it)
+    // 0 now, less its legs from `end` on - those in the span and those after it (a gang disbanded after the span held PAT in it).
+    // With moves from `end` on (never for today's live span), the pools that ever had a leg come from the pool_move_legs_pool
+    // (pool, ts) index one distinct key at a time (a recursive skip-scan: a seek per pool, never every leg since `end`), and only the
+    // gone ones' legs from `end` on are summed
     const known = new Set(poolKeys);
     const gone = new Set(legs.filter((l) => !known.has(l.pool)).map((l) => l.pool));
+    const later = (await all(q, "SELECT 1 AS x FROM pool_moves WHERE ts >= ? LIMIT 1", [end])).length > 0;
+    const everPools = !later ? [] : (await all(q, `WITH RECURSIVE p(pool) AS (SELECT MIN(pool) FROM pool_move_legs
+                                        UNION ALL SELECT (SELECT MIN(pool) FROM pool_move_legs WHERE pool > p.pool) FROM p WHERE p.pool IS NOT NULL)
+                                      SELECT pool FROM p WHERE pool IS NOT NULL`)).map((r) => r.pool).filter((k) => !known.has(k));
     const after = new Map();
-    for (const r of await all(q, `SELECT l.pool AS pool, COALESCE(SUM(l.amount), 0) AS t FROM pool_moves m JOIN pool_move_legs l ON l.move_key = m.key
-                                   WHERE m.ts >= ? GROUP BY l.pool`, [end])) {
-      if (known.has(r.pool)) continue;
-      gone.add(r.pool);
-      after.set(r.pool, int(r.t));
+    for (let i = 0; i < everPools.length; i += BATCH) {
+      const part = everPools.slice(i, i + BATCH);
+      for (const r of await all(q, `SELECT pool, COALESCE(SUM(amount), 0) AS t FROM pool_move_legs WHERE pool IN (${part.map(() => "?").join(",")}) AND ts >= ?
+                                     GROUP BY pool`, [...part, end])) {
+        gone.add(r.pool);
+        after.set(r.pool, int(r.t));
+      }
     }
     for (const k of gone) pools[k] = -(after.get(k) || 0);
     endBal = { wallets: int(wb.bal) - int(wb.later), house: int(hb.bal) - int(hb.later),
@@ -1127,7 +1244,7 @@ async function computeSpan(days, opts = {}) {
     const autoOpen = autoBal(bounds[d]), autoClose = autoBal(bounds[d + 1]);
     const cov = coverageOf(ev, bounds[d], bounds[d + 1]);
     const doc = assemble(days[d], D, b, { escOpen, escClose, autoOpen, autoClose }, F[d], F[d + 1], cov);
-    doc._inbox = { toPepe: [...inboxUsed[d].toPepe.values()], keys: [...inboxUsed[d].keys].sort() };
+    doc._inbox = { perFlow: [...inboxUsed[d].perFlow.values()], keys: [...inboxUsed[d].keys].sort() };
     docs.set(days[d], doc);
   }
   return { docs, carry: carryOut };
@@ -1137,20 +1254,30 @@ async function computeSpan(days, opts = {}) {
 async function inflightAt(q, bounds, start, end, inboxRows) {
   const out = bounds.map(() => ({ claims: 0, unrouted: 0, inbox: 0 }));
   // claims: the ones a player was paid / charged for that no vault has settled yet
-  const settledAt = new Map();
-  for (const m of await all(q, "SELECT key, ts FROM pool_moves WHERE ts >= ? AND (key LIKE 'claim:%' OR key LIKE 'rv-rvc-%')", [start])) {
-    const k = String(m.key);
-    const mm = /^claim:([^:]+)$/.exec(k) || /^rv-rvc-(.+):(in|ovf)$/.exec(k);
-    if (!mm) continue;
-    const t = Number(m.ts);
-    if (!settledAt.has(mm[1]) || settledAt.get(mm[1]) > t) settledAt.set(mm[1], t);
-  }
   const rows = new Map();
   const cols = "claimId, flow, type, amount, created, settled, queued, paid_at";
   for (const c of await all(q, `SELECT ${cols} FROM reserve_claims WHERE queued IN (0, 1, 2, 9) AND created >= ? AND created < ?`,
                             [JF.sqlTs(start - 86400000 * 2), JF.sqlTs(end)])) rows.set(String(c.claimId), c);
   for (const c of await all(q, `SELECT ${cols} FROM reserve_claims WHERE queued IN (0, 2) AND created < ? AND settled = 0`, [JF.sqlTs(end)])) rows.set(String(c.claimId), c);
-  for (const c of await byKeys(q, "reserve_claims", "claimId", [...settledAt.keys()], cols)) rows.set(String(c.claimId), c);
+  // when each was first settled (claim:<id>, rv-rvc-<id>:in | :ovf) from `start` on - and the claims settled since `start` that were
+  // created before `end` (a long-queued one): ONE statement, the settle legs by the pool_moves_ts index and each claim by its key.
+  // Claims created from `end` on never count here, so an old range no longer looks up every claim settled in the history after it
+  const settledAt = new Map();
+  for (const c of await all(q, `SELECT m.key AS mkey, m.ts AS mts, c.claimId AS claimId, c.flow AS flow, c.type AS type, c.amount AS amount,
+                                       c.created AS created, c.settled AS settled, c.queued AS queued, c.paid_at AS paid_at
+                                  FROM pool_moves m JOIN reserve_claims c ON c.claimId = (CASE
+                                         WHEN m.key LIKE 'claim:%' THEN substr(m.key, 7)
+                                         WHEN m.key LIKE 'rv-rvc-%:in' THEN substr(m.key, 8, length(m.key) - 10)
+                                         WHEN m.key LIKE 'rv-rvc-%:ovf' THEN substr(m.key, 8, length(m.key) - 11) END)
+                                 WHERE m.ts >= ? AND (m.key LIKE 'claim:%' OR m.key LIKE 'rv-rvc-%') AND c.created < ?`, [start, JF.sqlTs(end)])) {
+    const k = String(c.mkey);
+    const mm = /^claim:([^:]+)$/.exec(k) || /^rv-rvc-(.+):(in|ovf)$/.exec(k);
+    if (!mm || mm[1] !== String(c.claimId)) continue;
+    const t = Number(c.mts);
+    if (!settledAt.has(mm[1]) || settledAt.get(mm[1]) > t) settledAt.set(mm[1], t);
+    if (!rows.has(mm[1])) rows.set(mm[1], { claimId: c.claimId, flow: c.flow, type: c.type, amount: c.amount, created: c.created,
+                                             settled: c.settled, queued: c.queued, paid_at: c.paid_at });
+  }
   for (const c of rows.values()) {
     const qd = c.queued == null ? 0 : Number(c.queued);
     if (qd === 1 || qd === 9) continue;
@@ -1401,7 +1528,7 @@ function init() {
 const Q = () => cfg.q || defaultQ;
 const flight = new Map();       // day -> promise (requests and the job share it)
 const live = new Map();          // the live days' list ("<day>,<day>") -> {at, docs, p}: one memo per list
-const counters = { computed: 0, spans: 0 };
+const counters = { computed: 0, spans: 0, nowReads: 0 };
 const isClosed = (day, t) => t >= JF.nyMidnight(JF.nextDay(day)) + GRACE_MS;
 
 async function cached(days) {
@@ -1477,9 +1604,15 @@ async function computeClosed(list, opts = {}) {
     const run = x.run;
     if (failed) { x.reject(failed); land(x); continue; }    // a run before it failed: its waiters hear the same error
     try {
-      const old = await cached(run);
+      // the run's days as cached (S9, the kept in-flight values) and the day after it: when that one is cached at this REV, its
+      // opening balances are this run's closing ones (as the backfill carries them) - no "balance now" read, whose statements grow
+      // with all the history after an old range
+      const after = JF.nextDay(run[run.length - 1]);
+      const old = await cached([...run, after]);
       const useCarry = opts.carry && run[run.length - 1] === asked[asked.length - 1];
-      const r = await computeSpan(run, { q: Q(), carry: useCarry ? opts.carry : null, stats: opts.stats, keepInbox: oldInbox(run, old, now()) });
+      const nx = old.get(after);
+      const carry = useCarry ? opts.carry : nx && nx.rev === R.REV && nx.doc && nx.doc._bal ? nx.doc._bal : null;
+      const r = await computeSpan(run, { q: Q(), carry, stats: opts.stats, keepInbox: oldInbox(run, old, now()) });
       counters.spans += 1;
       for (const d of run) {
         const doc = keepOldF(r.docs.get(d), (old.get(d) || {}).doc, now());
@@ -1641,6 +1774,7 @@ function startJob() {
 // ── routes ──
 function register(app, { isBotToken, addUser, job: runJob = true }) {
   init().catch((e) => console.error("[econflows] init:", e.message));
+  ro.on = process.env.ECONFLOWS_RO !== "0";        // the server reads through its own read-only connection (above)
   const answer = async (res, params) => {
     res.set("Cache-Control", "no-store");
     try {
@@ -1693,7 +1827,8 @@ function register(app, { isBotToken, addUser, job: runJob = true }) {
 
 module.exports = {
   init, register, serve, computeSpan, getDays, backfill, rangeOf, publicDay, memberLabels, coverageEvents, coverageOf, inflightAt,
-  windowRows, firstRowidAtOrAfter, prorata, pairs, FLOOR, PARTS, isClosed, _forgetCoverage: () => { covMemo.ev = null; },
+  windowRows, firstRowidAtOrAfter, prorata, pairs, pairBotLog, oldInbox, keepOldF, F_KEEP_DAYS, FLOOR, PARTS, isClosed,
+  _forgetCoverage: () => { covMemo.ev = null; }, _readConn: (on) => { ro.on = !!on; },
   _setClock: (fn) => { now = fn || (() => Date.now()); }, _setQuery: (fn) => { cfg.q = fn || null; }, _setWarn: (fn) => { warn = fn || ((m) => console.warn(m)); },
   _counters: counters, _flight: flight, _resetLive: () => live.clear(),
   _job: job, _kickJob: kickJob,

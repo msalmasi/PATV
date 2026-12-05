@@ -300,6 +300,16 @@ test("before a cutover: n/a (before cutover), never a number; amber over the war
   a.range.recon.by_cat = [["heists", 0, 0, -130001, 130001], ["commands", 0, 0, -130000, 130000]];
   assert.equal(count(V.reconMore(a), /ef-amber/g), 1, "a category's difference: the range's rule");
   assert.deepEqual([V.amber(10000, 1), V.amber(10001, 1), V.amber(-10001, 0), V.amber(140000, 14), V.amber(140001, 14)], [false, true, true, false, true]);
+  // the same rule on "Unexplained" (R + the website's queues: what Pepe's card ambers, with Pepe's own queues): a day whose R is
+  // explained by a queue across midnight is amber in its Residual cell only; an unexplained one is amber where it is named
+  const u = copy(SAMPLE);
+  u.days[6].recon.residual = 12000;
+  u.days[6].recon.unexplained_site = 0;
+  u.days[7].recon.unexplained_site = -10001;
+  assert.ok(!V.dayDetail(u, u.days[6]).includes("ef-amber") && V.dayDetail(u, u.days[7]).includes('Unexplained <span class="ef-amber">−10,001</span>'));
+  u.range.recon.unexplained_site = 140001;
+  assert.match(V.reconLine(u), /Unexplained R \+ ΔF <b class="ef-amber">\+140,001<\/b>/);
+  assert.ok(!V.reconLine(u).includes('<b class="ef-amber">−250'), "the range's R stays plain");
   const x = copy(SAMPLE);
   x.labels.members["p:5f61f2"] = "<img src=x onerror=alert(1)>";
   x.labels.src.house = "🎰 <b>House</b>";

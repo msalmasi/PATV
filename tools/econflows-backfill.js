@@ -6,7 +6,9 @@
 //
 // The database is opened READ-ONLY (sqlite3 OPEN_READONLY): nothing is written - not the cache (econ_flow_days is the server's,
 // filled by its own job; a second writer would contend with its single connection), not a pragma. The days are computed newest
-// first in 7-day chunks, the balances carried backwards (one "balance now" read per run), exactly as the server's job does.
+// first in 7-day chunks, the balances carried backwards (one "balance now" read per run), exactly as the server's job does - and,
+// as the server does, a day older than 29 days (by the wall clock) that the server has cached keeps that doc's turf-inbox flows and
+// keys (S9) and its in-flight values: the claim / intent / inbox rows behind them are pruned at 30 days.
 // It prints counts and amounts only:
 //   per day     coverage, paid / taken / net to players, staking, treasury, residual, unexplained, unclassified n, unmapped n, supply gap
 //   --audit     the one-time rowid check: in transactions / jackpot_rakes / bonus_winners, how many rows have a timestamp earlier than
@@ -42,6 +44,21 @@ function open(file) {
   return new Promise((resolve, reject) => {
     const db = new sqlite3.Database(file, sqlite3.OPEN_READONLY, (e) => (e ? reject(e) : resolve(db)));
   });
+}
+
+/** The server's cached docs for `days` (econ_flow_days, read only) -> Map day -> {rev, doc}; none before the server cached a day. */
+async function cachedDocs(q, days) {
+  const out = new Map();
+  try {
+    for (const r of await q(`SELECT day, rev, doc FROM econ_flow_days WHERE day IN (${days.map(() => "?").join(",")})`, days)) {
+      let doc = null;
+      try { doc = JSON.parse(r.doc); } catch (e) { doc = null; }
+      if (doc) out.set(r.day, { rev: Number(r.rev), doc });
+    }
+  } catch (e) {
+    if (!/no such table/i.test(String(e.message))) throw e;
+  }
+  return out;
 }
 
 async function audit(q) {
@@ -83,10 +100,12 @@ async function main() {
     const stats = {};
     const docs = new Map();
     let carry = null;
+    const t = Date.now();
     for (let hi = days.length; hi > 0; hi -= 7) {
       const chunk = days.slice(Math.max(0, hi - 7), hi);
-      const r = await EF.computeSpan(chunk, { q, carry, collect, stats });
-      for (const [d, doc] of r.docs) docs.set(d, doc);
+      const old = await cachedDocs(q, chunk);
+      const r = await EF.computeSpan(chunk, { q, carry, collect, stats, keepInbox: EF.oldInbox(chunk, old, t) });
+      for (const [d, doc] of r.docs) docs.set(d, EF.keepOldF(doc, (old.get(d) || {}).doc, t));
       carry = r.carry;
     }
     console.log("day        full  paid            taken           net             staking       treasury     residual     unexplained  uncl  unmap  gap");

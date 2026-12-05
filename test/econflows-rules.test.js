@@ -195,12 +195,25 @@ const PEPE_WHYS = ["!reserve pay", "room payout: owner", "room payout: regulars"
   // season's releases (pepe_turfseason), the pads' cap excess, the gang store's gone-gang credits, the recipe's returns and the
   // staging rehearsals - the bot's why= / "flow": literals at 6929ffa0
   "room wars", "room_wars", "room wars bounty", "room wars police raid", "room wars disband dust", "room wars (gang gone)",
-  "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice", "room vault overflow",
+  "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice",
   "turf tills (released)", "turf convoy cargo (released)", "turf stake (no holder left)", "turf stake (member unreachable)",
   "turf season pot (no next season)", "gang disband (member unreachable)", "gang withdrawal (member unreachable)", "turf (gang gone)",
   "room payout returned", "activity_rewards returned", "room games: raffle returned", "beg returned", "say refund shortfall",
   "launchpad grant", "launchpad match", "room vault follows its pad", "room wars rehearsal (staging)", "activity pool rehearsal (staging)",
-  "recipe rehearsal (staging)", "rehearsal: staging's float for prod's queued stakes", "staging test house profit", "replay house profit"];
+  "recipe rehearsal (staging)", "rehearsal: staging's float for prod's queued stakes", "staging test house profit", "replay house profit",
+  // the final review: a Pepe-run blackjack win's House draw (frida-bot _bj_settle -> _mo_house_debit), the !clipmic charge, the
+  // reversals of a lost-answer move (pepe_poolstore / pepe_gangstore) and a gone gang's credit of one
+  "blackjack_payout", "clipmic", "undo activity_rewards (answer lost, caller gave up)", "undo heist loot (answer lost, caller gave up)",
+  "undo (the answer was lost and the caller gave up)", "undo (the answer was lost and the caller gave up) (gang gone)"];
+
+// Pepe's DEFAULT_PAT_COSTS keys (frida-bot.py at 334cf559): each is a route flow (_charge_pat -> route.flow <key>; the heist / gang ones
+// through _charge_routed) and _refund_pat's wallet type "<key>-refund". "spin" is the website wheel's (the chat only shows its price)
+const PAT_COST_KEYS = ["ask", "roast", "say", "imagine", "video", "chart", "music", "epstein", "web", "look", "topic", "clip", "snap", "camsurcharge",
+  "micsurcharge", "queue", "sponsor", "sheetregen", "avatarregen", "gangcreate", "remind", "relay", "shoutout", "clipmic"];
+// every escrow ref prefix Pepe holds under (pepe_*._escrow_hold refs at 334cf559) and the site's own (escrow/ledger.js kindOf)
+const ESCROW_KINDS = { W: "pvp", X: "pvp", BT: "pvp", CH: "pvp", PVP: "pvp", AC: "pvp", B: "room_games", DN: "donations_comps", RH: "heists",
+  RW: "heists", M: "markets", L: "loans", TNY: "casino_tables", VGF: "tips_p2p", CS: "store_p2p", RV: "site_spend", DJS: "commands", T: "lotto",
+  PV: "staking_stash" };
 
 // the site's own flow literals, read from the code (not a curated list): boosts.KIND_FLOW, premium's routing rows (DEFAULTS.routes)
 // and every `flow: "<x>"` / `const FLOW = "<x>"` / "fortknox:<x>" / "incentives:<x>" / `room:<x>:${...}` literal, plus the flows the
@@ -285,10 +298,13 @@ test("S3: a mic challenge prize is never a room payout (rule P-1); its hold and 
 
 test("Room Wars and the turf season: Pepe's vault / pad legs are Pepe-local (P-3's side), never unmapped; derived whys take their flow's category", () => {
   for (const f of ["room wars", "room_wars", "room wars bounty", "room wars disband dust", "room wars (gang gone)", "room_war_slash", "room gang slice",
-                   "turf tills (released)", "turf (gang gone)", "room vault overflow"]) {
+                   "turf tills (released)", "turf (gang gone)"]) {
     assert.deepEqual([R.flowCat(f).cat, R.flowCat(f).cp, R.flowCat(f).known], ["heists", "pepe", true], f);
     assert.equal(R.safeName(f), f, f + " may leave the server");
   }
+  // a pad credit's cap excess is not a flow: Pepe tags every ":ovf" leg so, whoever credits the pad (econflows.js names it by its
+  // group's own leg, or a lone one by its key family) - its name may still leave the server
+  assert.deepEqual([R.flowCat("room vault overflow").known, R.safeName("room vault overflow")], [false, "room vault overflow"]);
   // "<f> returned": the payout's return is taken back from players; a refund shortfall is paid to them; a stash's refused leg is vault-side
   assert.deepEqual([R.flowCat("activity_rewards returned").cat, R.flowCat("activity_rewards returned").cp], ["chat_bonus", "in"]);
   assert.deepEqual([R.flowCat("room games: raffle returned").cat, R.flowCat("room games: raffle returned").cp], ["room_games", "in"]);
@@ -317,6 +333,36 @@ test("FLOW_CAT inventory: every routing key, site flow and Pepe why maps to a ca
   assert.equal(R.flowCat("vaults").cat, "staking");
   assert.equal(R.flowCat("waterfall stakers").cat, "treasury");
   assert.equal(R.flowCat("fed-mint").cp, "mint");
-  assert.equal(R.flowCat("undo levelup (credit failed)").cp, "reverse");
+  // a reversal keeps the counterparty of the move it undoes (the leg's sign is the direction)
+  assert.deepEqual([R.flowCat("undo levelup (credit failed)").cat, R.flowCat("undo levelup (credit failed)").cp], ["rewards", "out"]);
   assert.equal(R.flowCat("blackjack-replay").cat, "ops");
+});
+
+test("the final review: Pepe's paid commands and their refunds, Pepe's escrow kinds, the Camfrog tables' House legs, the reversals", () => {
+  for (const k of PAT_COST_KEYS) {
+    const c = R.flowCat(k);
+    assert.ok(c.known && ["commands", "heists"].includes(c.cat) && c.cp === "in", `${k}: a paid command (${c.cat}/${c.cp})`);
+    const w = R.walletClass(`${k}-refund`, 500, {});
+    assert.deepEqual(w, { cat: c.cat, side: "vault" }, `${k}-refund: the refund of its charge`);
+    assert.deepEqual(R.walletClass(`command-${k}`, -500, {}), { cat: "commands", side: "vault" }, `command-${k}`);
+  }
+  assert.deepEqual(R.walletClass("clipmic-refund", 500, {}), { cat: "commands", side: "vault" }, "the mic clip's refund");
+  for (const [kind, cat] of Object.entries(ESCROW_KINDS)) {
+    assert.equal(R.escrowCat(kind), cat, kind);
+    assert.equal(R.escrowCat(kind + "77"), cat, kind + "77: a ref's letters");
+    assert.equal(R.flowCat("escrow:" + kind).cat, cat, "escrow:" + kind);
+  }
+  // Pepe-run (Camfrog) tables: the won hand's House draw is paid to players; the routed losses / rake are the players' at the House
+  assert.deepEqual([R.flowCat("blackjack_payout").cat, R.flowCat("blackjack_payout").cp], ["casino_tables", "out"]);
+  assert.deepEqual([...R.PEPE_TABLE_FLOWS].sort(), ["blackjack_losses", "holdem_rake"]);
+  for (const f of R.PEPE_TABLE_FLOWS) assert.deepEqual([R.flowCat(f).cat, R.flowCat(f).known], ["casino_tables", true], f);
+  // reversals: the inner flow's category and counterparty; the gangs' (no inner flow) and its gone-gang credit are Pepe-local
+  const u = R.flowCat("undo activity_rewards (answer lost, caller gave up)");
+  assert.deepEqual([u.cat, u.cp, u.known], ["chat_bonus", "out", true]);
+  assert.deepEqual([R.flowCat("undo heist buy-ins (answer lost, caller gave up)").cat, R.flowCat("undo heist buy-ins (answer lost, caller gave up)").cp], ["heists", "in"]);
+  assert.equal(R.flowCat("undo xyz (answer lost, caller gave up)").known, false, "only a known flow's reversal");
+  for (const f of ["undo (the answer was lost and the caller gave up)", "undo (the answer was lost and the caller gave up) (gang gone)"]) {
+    assert.deepEqual([R.flowCat(f).cat, R.flowCat(f).cp, R.flowCat(f).known], ["heists", "pepe", true], f);
+  }
+  assert.equal(R.safeName("undo xyz (answer lost, caller gave up)"), "other", "an unknown inner why never leaves");
 });

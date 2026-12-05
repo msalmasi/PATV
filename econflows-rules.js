@@ -222,7 +222,10 @@ const RULES = [
   [/^voice-.+$/u, "commands", "charge", "routed"],
   [/^(sponsor|autoclip|music-queue|dj-shoutout)$/u, "commands", "charge", "routed"],
   [/^soundboard .+$/u, "commands", "charge", "routed"],
-  [/^(ask|roast|look|imagine|chart|video|clip|snap|topic|remind|relay|say|music|web|camsurcharge|micsurcharge|autoclip|soundboard|music-queue)-refund(-stagetest)?$/u, "commands", "refund", "routed"],
+  // frida-bot _refund_pat writes "<command>-refund" for any DEFAULT_PAT_COSTS key (the mic clip, !epstein, the jukebox, a sponsor,
+  // a DJ shout-out too); the heist / gang ones are heists, as their charges are
+  [/^(ask|roast|look|imagine|chart|video|clip|snap|topic|remind|relay|say|music|web|camsurcharge|micsurcharge|autoclip|soundboard|music-queue|clipmic|epstein|queue|sponsor|shoutout)-refund(-stagetest)?$/u, "commands", "refund", "routed"],
+  [/^(sheetregen|avatarregen|gangcreate)-refund(-stagetest)?$/u, "heists", "refund", "routed"],
   [/^dj-shoutout-.*refund$/u, "commands", "escrow_refund", "escrow"],
   [/^(fine|modfine|automod-fine|exploit|clawback)$/u, "commands", "charge", "reserve|routed"],
   [/^(fine|modfine|automod-fine)-refund$/u, "commands", "refund", "reserve|routed"],
@@ -319,10 +322,13 @@ function walletClass(type, points, ctx = {}) {
 const isRoomPayoutType = (t) => ROOM_PAYOUT_RE.test(String(t || ""));
 
 // ── escrow kinds ──
+// the site's (escrow/ledger.js kindOf: a ref's letters) and Pepe's holds (pepe_*: RV<n> a pad-vault deposit - the pad page's
+// "Donate to this pad's vault" too, AC<n> a mic challenge's head-to-head stakes, DJS a DJ shout-out, RW<n> a Room Wars raid's
+// buy-ins (RH<n> a convoy hijack's), CS<n> a cosmetic, T<draw> lotto tickets, PV<id> a stash deposit)
 const ESCROW_CAT = {
-  W: "pvp", X: "pvp", BT: "pvp", CH: "pvp", PVP: "pvp", B: "room_games", DN: "donations_comps", RH: "heists", M: "markets",
-  L: "loans", TNY: "casino_tables", VGF: "tips_p2p", CRS: "store_p2p", CRP: "store_p2p", CRT: "store_p2p", CRM: "store_p2p",
-  RFT: "store_p2p", RFP: "store_p2p", RFI: "store_p2p",
+  W: "pvp", X: "pvp", BT: "pvp", CH: "pvp", PVP: "pvp", AC: "pvp", B: "room_games", DN: "donations_comps", RH: "heists", RW: "heists",
+  M: "markets", L: "loans", TNY: "casino_tables", VGF: "tips_p2p", CRS: "store_p2p", CRP: "store_p2p", CRT: "store_p2p", CRM: "store_p2p",
+  RFT: "store_p2p", RFP: "store_p2p", RFI: "store_p2p", CS: "store_p2p", RV: "site_spend", DJS: "commands", T: "lotto", PV: "staking_stash",
 };
 const kindOfRef = (ref) => ((/^[A-Za-z]+/.exec(String(ref || "")) || [""])[0].toUpperCase() || "?").slice(0, 8);
 const escrowCat = (kindOrRef) => ESCROW_CAT[kindOfRef(kindOrRef)] || "other";
@@ -342,7 +348,7 @@ def("room_payouts", "vault", "challenge_hold");
 def("room_games", "out", "raffle", "mic_hourly", "pictionary", "trivia");
 def("commands", "in", "say", "ask", "imagine", "chart", "camsurcharge", "micsurcharge", "roast", "clip", "snap", "look", "video",
     "topic", "remind", "relay", "web", "music", "queue", "music_queue", "shoutout", "dj_shoutout", "sponsor", "autoclip",
-    "soundboard", "soundboard_room", "voice", "voice_unlock", "cosmetics");
+    "soundboard", "soundboard_room", "voice", "voice_unlock", "cosmetics", "clipmic", "epstein");
 def("commands", "out", "voice_refund");
 def("commands", "in", "fine_admin", "fine_mod", "fine_automod", "fine_pad");
 // + the pad claim flows (boosts.routeInTx kinds: "room:<kind>:<room>" / "fortknox:<kind>" claims - boosts.KIND_FLOW), premium's
@@ -355,8 +361,14 @@ def("store_p2p", "in", "shop_fee");
 def("store_p2p", "out", "shop_fee_refund");
 def("store_p2p", "escrow", "creators");
 def("casino_tables", "keyfam", "blackjack_losses", "holdem_rake");
-// the incentive budget's casino tournament prizes (casino/mttbudget.js: spend "incentives:casino_mtt")
-def("casino_tables", "out", "casino_mtt");
+// the incentive budget's casino tournament prizes (casino/mttbudget.js: spend "incentives:casino_mtt"); a Pepe-run (Camfrog) blackjack
+// win's profit drawn from the House (frida-bot _bj_settle -> _mo_house_debit(draw, "blackjack_payout"): a jackpot-adjust source)
+def("casino_tables", "out", "casino_mtt", "blackjack_payout");
+// A Pepe-run table's routed losses / rake (frida-bot _bj_settle / the hold'em rake -> _route_pat): Pepe took them from the players'
+// wallets (the wallet rules book those rounds' blackjack-bet / -payout on the House side, holdem-buyin / -cashout within players), so
+// the House leg of the route - Pepe's jackpot-adjust with that source - is the players' too, like the pad's leg (keyfam -> players).
+// Only these: another keyfam flow's House leg can follow PAT that was already Pepe-local (bingo_house after a kept escrow)
+const PEPE_TABLE_FLOWS = new Set(["blackjack_losses", "holdem_rake"]);
 def("lotto", "keyfam", "lotto_tickets");
 def("room_games", "keyfam", "bingo_house");
 def("pvp", "keyfam", "wager_fee", "bounty_fee");
@@ -378,12 +390,18 @@ def("heists", "p23", "turf", "turf_tick", "room_upkeep", "turf spill", "convoy",
     "turf_income", "turf_season", "room_owner_hold");
 // Room Wars' own vault / pad legs (pepe_roomwars._rw_tx_run: a leg's flow, else "room wars"; a pad credit's journal flow is
 // "room_wars") and the turf season's releases (pepe_turfseason): Pepe's bonds, cargo, tills and stakes moving to or from a vault -
-// Pepe-local, as rule P-3 counts the gang side (gc-rw / gd-rw) and override 5 the wallet side. A pad credit's cap excess ("room
-// vault overflow", Fort Knox) only travels under its own name outside a routed charge, i.e. from these
+// Pepe-local, as rule P-3 counts the gang side (gc-rw / gd-rw) and override 5 the wallet side. A pad credit's cap excess is not a
+// flow: pepe_roomvault._rv_credit tags EVERY ":ovf" leg "room vault overflow" (Fort Knox), whoever credits the pad - Room Wars, a
+// routed charge's pad share (whose leg travels under the route's flow), a pad top-up (paired with its ":out" half), the pools replay's
+// "room_credit", the staging recipe rehearsal - so econflows.js names its group by the credit's own leg, and a lone one (the pad was
+// full) by its key family: Room Wars' ("rv-<tx>:<i>:ovf") is Pepe-local, any other is counted unmapped
 def("heists", "pepe", "room wars", "room_wars", "room wars bounty", "room wars police raid", "room wars disband dust", "room wars (gang gone)",
-    "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice", "room vault overflow",
+    "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice",
     "turf tills (released)", "turf convoy cargo (released)", "turf stake (no holder left)", "turf stake (member unreachable)",
     "turf season pot (no next season)", "gang disband (member unreachable)", "gang withdrawal (member unreachable)");
+// pepe_gangstore's reversal of a treasury move whose answer was lost and whose caller gave up (it carries no flow: Pepe-local, P-3's
+// default for a gang move), and the same why on a gone gang's credit ("<why> (gang gone)")
+def("heists", "pepe", "undo (the answer was lost and the caller gave up)", "undo (the answer was lost and the caller gave up) (gang gone)");
 // a recipe slice the payee never got goes back to its pad (pepe_recipe: Pepe-local -> the pad, after rule P-1 paid it out)
 def("room_payouts", "pepe", "room payout returned");
 // the incentive budget funding a pad's launchpad (policy/budget.js SPEND_FLOWS; Pepe's legacy transfer whys)
@@ -419,7 +437,11 @@ const FLOW_PATTERNS = [
   [/^reserve auto-top-up( .{1,40})?$/u, "policy", "mint"],
   [/^.+-(replay|rehearsal|stagetest)$/u, "ops", "vault"],
 ];
-const UNDO_RE = /^undo (.+) \(credit failed\)$/u;
+// a reversal of a move: Pepe's pools outbox "undo <why> (answer lost, caller gave up)" (pepe_poolstore: a debit whose answer was lost
+// and whose caller gave up landed after all - its legs reversed under "<key>:undo"), and the site's "undo <f> (credit failed)" (a why
+// only, today: policy/budget.js books flow <f> under claim:<id>:undo). It has the counterparty of the move it undoes - the leg's sign
+// carries the direction (a payout's undo is taken back from the players) - so its category and cp are the inner flow's
+const UNDO_RES = [/^undo (.+) \(credit failed\)$/u, /^undo (.+) \(answer lost, caller gave up\)$/u];
 // Pepe's whys built on a known flow -> that flow's category: "<f> returned" (a payout that never reached its payee goes back to
 // the vault it came from: pepe_routes._unfund, pepe_monetary's failed activity rewards, the recipe's unused room-games prizes -
 // the move that paid it counted it as paid to players, so the return is taken back from them), "<f> refund shortfall" (the Fed
@@ -450,9 +472,10 @@ function flowCat(flow) {
     const m = /^escrow:([A-Za-z]{1,8})$/u.exec(f);
     if (m) r = { cat: escrowCat(m[1]), cp: "escrow", known: true };
   }
-  if (!r) {
-    const u = UNDO_RE.exec(f);
-    if (u) { const o = flowCat(u[1]); r = { cat: o.cat, cp: "reverse", known: o.known }; }
+  for (const re of UNDO_RES) {
+    if (r) break;
+    const u = re.exec(f);
+    if (u) { const o = flowCat(u[1]); r = { cat: o.cat, cp: o.cp, known: o.known }; }
   }
   if (!r) {
     for (const [re, cpOf] of DERIVED) {
@@ -516,7 +539,7 @@ const JF_NAMES = new Set(["wheel spins", "wheel reseeds", "wheel prizes", "wheel
   "escrow payouts", "escrow fees", "escrow kept", "escrow imports", "escrow returned", "stash deposits", "stash withdrawals",
   "closed-stash credit", "auto escrow", "turf inbox", "room payout cargo", "cargo delivered", "unpaired half", "chat credit (no sub-type)",
   "pepe adjust", "between players", "through escrow", "stash deposits and withdrawals", "untagged pepe move", "room wars", "gang deposits",
-  "import", "rollback", "cutover", "burn"]);
+  "import", "rollback", "cutover", "burn", "room vault overflow"]);
 const NAME_PATTERNS = [/^room games: [a-z_]{1,24}( returned)?$/u, /^room payout: [a-z_ ]{1,24}$/u, /^[a-z_ ]{1,24} refunds$/u,
   /^escrow:[A-Z]{1,8}$/u, /^vault [a-z -]{1,40}$/u, /^pepe adjust: [a-z]+( [a-z]+){0,3}$/u];
 /** A name that may leave the server: a known flow, a jackpotflows name, a whitelisted pattern, "treasury: " / "funded: " /
@@ -547,5 +570,7 @@ const DIFF_MEANING = {
 };
 
 module.exports = { REV, CATS, HOLDERS, PLAYER_SIDE, CP_LABELS, BANDS, FAMILIES, DIFF_MEANING, RULES, SIDE, ESCROW_CAT, FLOW_CAT,
-                   FLOW_PATTERNS, walletBase, walletClass, isRoomPayoutType, holderOfPool, holderLabel, isGroup, kindOfRef, escrowCat,
-                   flowCat, baseFlow, claimClass, lkretPool, safeName };
+                   FLOW_PATTERNS, PEPE_TABLE_FLOWS, walletBase, walletClass, isRoomPayoutType, holderOfPool, holderLabel, isGroup, kindOfRef,
+                   escrowCat, flowCat, baseFlow, claimClass, lkretPool, safeName,
+                   // tests: forget the memoised answers (after changing a table, as the next REV would)
+                   _forget: () => { baseMemo.clear(); fcMemo.clear(); } };

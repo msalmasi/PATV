@@ -60,6 +60,8 @@
   /** The amber rule, one everywhere: a day is amber when |x| > 10,000; a range / total when |x| > 10,000 x its full days (a day
    *  before a family's cutover - n/a - or still computing is not a full day). */
   function amber(x, fullDays) { return Math.abs(num(x)) > WARN * Math.max(1, num(fullDays)); }
+  /** a signed amount, amber by the rule */
+  function ambered(x, fullDays) { return amber(x, fullDays) ? '<span class="ef-amber">' + sgn(x) + '</span>' : sgn(x); }
   function signClass(x) { var v = Math.round(num(x)); return v > 0 ? 'ef-pos' : v < 0 ? 'ef-neg' : ''; }
   function mmdd(day) { return String(day).slice(5); }
   function addDays(day, n) {
@@ -389,8 +391,10 @@
     if (x.coverage && !x.coverage.full) parts.push('Residual n/a: before the cutover of ' + esc(missingText(x.coverage)) + ' (the wallet side is shown).');
     else {
       var f = rc.inflight_site || {}, fp = f.parts || {};
+      // the one amber rule on each quantity it names: R in the day's Residual cell, R + the website's queues here (Pepe's card ambers
+      // that, with Pepe's own queues, under "Unexplained")
       parts.push('Residual ' + sgn(rc.residual) + '. Website queues in flight ' + sgn(f.delta) + ' (claims ' + sgn(fp.claims) + ', route intents ' + sgn(fp.unrouted) +
-        ', turf inbox ' + sgn(fp.inbox) + '). Unexplained ' + sgn(rc.unexplained_site) + '.');
+        ', turf inbox ' + sgn(fp.inbox) + '). Unexplained ' + ambered(rc.unexplained_site, 1) + '.');
     }
     (rc.by_cat || []).forEach(function (r) {
       parts.push(esc(catLabel(d, r[0])) + ': wallet ' + sgn(r[1]) + ', holders ' + sgn(r[2]) + ', vaults ' + sgn(r[3]) + ', difference ' + sgn(r[4]) +
@@ -653,7 +657,8 @@
       s += 'Residual R = ΔP − S = <b' + (amber(rc.residual, r.full_days) ? ' class="ef-amber"' : '') + '>' + sgn(rc.residual) + '</b>. ';
     }
     var f = rc.inflight_site || {};
-    s += 'Website queues in flight ' + sgn(f.delta) + '. Unexplained R + ΔF ' + (rc.unexplained_site === null || rc.unexplained_site === undefined ? 'n/a' : '<b>' + sgn(rc.unexplained_site) + '</b>') + '.';
+    s += 'Website queues in flight ' + sgn(f.delta) + '. Unexplained R + ΔF ' + (rc.unexplained_site === null || rc.unexplained_site === undefined ? 'n/a' :
+      '<b' + (amber(rc.unexplained_site, r.full_days) ? ' class="ef-amber"' : '') + '>' + sgn(rc.unexplained_site) + '</b>') + '.';
     return s;
   }
   function reconMore(d) {
