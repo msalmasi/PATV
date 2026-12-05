@@ -46,3 +46,6 @@ test/fixtures/budget-contract.json text eol=lf
 # 1.99apm: the incentive week's hand-over fixtures, shared byte-for-byte with camfrog-bot (the return written here, the export by the bot)
 test/fixtures/budget-return-contract.json text eol=lf -diff
 test/fixtures/budget-export-contract.json text eol=lf -diff
+# 1.99app econ flows (reconcile): the econ-flows classifier contract (econflows-rules.js exportContract), shared byte-for-byte with
+# camfrog-bot (data/econflows-contract.json - Pepe builds his outbox classifier from it; sha256 pinned in both repos' tests)
+test/fixtures/econflows-contract.json text eol=lf

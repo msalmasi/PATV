@@ -341,7 +341,10 @@ test("FLOW_CAT inventory: every routing key, site flow and Pepe why maps to a ca
 test("the final review: Pepe's paid commands and their refunds, Pepe's escrow kinds, the Camfrog tables' House legs, the reversals", () => {
   for (const k of PAT_COST_KEYS) {
     const c = R.flowCat(k);
-    assert.ok(c.known && ["commands", "heists"].includes(c.cat) && c.cp === "in", `${k}: a paid command (${c.cat}/${c.cp})`);
+    // reconcile: a DJ shout-out is held in Pepe's escrow and KEPT at its settle (escrow kept: Pepe-local), then routed out of
+    // Pepe-local (pepe_patter._shoutout_settle) - cp pepe; every other priced command is charged from the wallet and routed (in)
+    const want = k === "shoutout" ? "pepe" : "in";
+    assert.ok(c.known && ["commands", "heists"].includes(c.cat) && c.cp === want, `${k}: a paid command (${c.cat}/${c.cp})`);
     const w = R.walletClass(`${k}-refund`, 500, {});
     assert.deepEqual(w, { cat: c.cat, side: "vault" }, `${k}-refund: the refund of its charge`);
     assert.deepEqual(R.walletClass(`command-${k}`, -500, {}), { cat: "commands", side: "vault" }, `command-${k}`);
@@ -354,8 +357,14 @@ test("the final review: Pepe's paid commands and their refunds, Pepe's escrow ki
   }
   // Pepe-run (Camfrog) tables: the won hand's House draw is paid to players; the routed losses / rake are the players' at the House
   assert.deepEqual([R.flowCat("blackjack_payout").cat, R.flowCat("blackjack_payout").cp], ["casino_tables", "out"]);
-  assert.deepEqual([...R.PEPE_TABLE_FLOWS].sort(), ["blackjack_losses", "holdem_rake"]);
-  for (const f of R.PEPE_TABLE_FLOWS) assert.deepEqual([R.flowCat(f).cat, R.flowCat(f).known], ["casino_tables", true], f);
+  // reconcile: the House-adjust rule is general (R.houseAdjustSide: the players' when a single pool leg of the source flow is), so
+  // a routed charge's House leg counts like its pool legs - the Camfrog tables' losses / rake (keyfam) among them
+  for (const f of ["blackjack_losses", "holdem_rake"]) {
+    assert.deepEqual([R.flowCat(f).cat, R.flowCat(f).known, R.houseAdjustSide(f)], ["casino_tables", true, "players"], f);
+  }
+  for (const f of ["fight_rake", "dust", "turf spill", "shoutout", "cosmetics", "turf_buyins", "pepe", "showdown bullseye", "vault casino feed"]) {
+    assert.equal(R.houseAdjustSide(f), "pepe", `${f}: Pepe-local <-> the House`);
+  }
   // reversals: the inner flow's category and counterparty; the gangs' (no inner flow) and its gone-gang credit are Pepe-local
   const u = R.flowCat("undo activity_rewards (answer lost, caller gave up)");
   assert.deepEqual([u.cat, u.cp, u.known], ["chat_bonus", "out", true]);

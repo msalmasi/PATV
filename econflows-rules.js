@@ -339,7 +339,10 @@ const def = (cat, cp, ...names) => { for (const f of names) FLOW_CAT[f] = [cat, 
 def("rewards", "out", "achievements", "levelup", "new_account", "connect_bonus", "room_owner", "redeem_codes");
 def("chat_bonus", "out", "platform_rewards", "beg", "activity_rewards");
 def("heists", "out", "store_heist", "heist loot");
-def("heists", "in", "heist buy-ins", "heist_gear", "sheetregen", "avatarregen", "gang_create", "gangcreate", "turf_buyins");
+def("heists", "in", "heist buy-ins", "heist_gear", "sheetregen", "avatarregen", "gang_create", "gangcreate");
+// reconcile: a turf claim's / invasion's buy-ins were taken into Pepe-local (the wallet rows "turf-claim" / "turf-invade": override 6)
+// and routed when it ended (frida-bot _route_pat("turf_buyins", paid)) - out of Pepe-local, never the players' a second time
+def("heists", "pepe", "turf_buyins");
 def("room_payouts", "p1", "room payouts");
 // mic challenge prizes: E-8's hold (room:<id> -> "chalhold" and back) and its payment (fund:chalpay:<ref>); before E-8 Pepe's own
 // debit of the pad (pepe_roomvault TAG_CHAL); a pad's launchpad welcome (an incentive claim, the wallet's "🚀 Pad welcome")
@@ -347,8 +350,14 @@ def("room_payouts", "out", "challenge", "mic challenge prizes", "launchpad_welco
 def("room_payouts", "vault", "challenge_hold");
 def("room_games", "out", "raffle", "mic_hourly", "pictionary", "trivia");
 def("commands", "in", "say", "ask", "imagine", "chart", "camsurcharge", "micsurcharge", "roast", "clip", "snap", "look", "video",
-    "topic", "remind", "relay", "web", "music", "queue", "music_queue", "shoutout", "dj_shoutout", "sponsor", "autoclip",
-    "soundboard", "soundboard_room", "voice", "voice_unlock", "cosmetics", "clipmic", "epstein");
+    "topic", "remind", "relay", "web", "music", "queue", "music_queue", "dj_shoutout", "sponsor", "autoclip",
+    "soundboard", "soundboard_room", "voice", "voice_unlock", "clipmic", "epstein");
+// reconcile: a DJ shout-out and a cosmetic are held in Pepe's escrow (DJS<n> / CS<n>) and settled with what isn't paid out KEPT
+// (escrow/ledger.js: "a cosmetic, a shout-out: PAT that leaves escrow into something Pepe tracks" - "escrow kept", Pepe-local);
+// Pepe then routes that kept PAT (pepe_patter._shoutout_settle -> _route_pat("shoutout"), pepe_cosmetics -> _route_pat("cosmetics"))
+// out of Pepe-local into the vaults - as the fight rake is. The site never routes either flow itself. As the players' they were
+// taken twice (R = +the amount)
+def("commands", "pepe", "shoutout", "cosmetics");
 def("commands", "out", "voice_refund");
 def("commands", "in", "fine_admin", "fine_mod", "fine_automod", "fine_pad");
 // + the pad claim flows (boosts.routeInTx kinds: "room:<kind>:<room>" / "fortknox:<kind>" claims - boosts.KIND_FLOW), premium's
@@ -366,9 +375,8 @@ def("casino_tables", "keyfam", "blackjack_losses", "holdem_rake");
 def("casino_tables", "out", "casino_mtt", "blackjack_payout");
 // A Pepe-run table's routed losses / rake (frida-bot _bj_settle / the hold'em rake -> _route_pat): Pepe took them from the players'
 // wallets (the wallet rules book those rounds' blackjack-bet / -payout on the House side, holdem-buyin / -cashout within players), so
-// the House leg of the route - Pepe's jackpot-adjust with that source - is the players' too, like the pad's leg (keyfam -> players).
-// Only these: another keyfam flow's House leg can follow PAT that was already Pepe-local (bingo_house after a kept escrow)
-const PEPE_TABLE_FLOWS = new Set(["blackjack_losses", "holdem_rake"]);
+// the House leg of the route - Pepe's jackpot-adjust with that source - is the players' too, like the pad's leg (keyfam -> players:
+// houseAdjustSide below)
 def("lotto", "keyfam", "lotto_tickets");
 def("room_games", "keyfam", "bingo_house");
 def("pvp", "keyfam", "wager_fee", "bounty_fee");
@@ -402,6 +410,12 @@ def("heists", "pepe", "room wars", "room_wars", "room wars bounty", "room wars p
 // pepe_gangstore's reversal of a treasury move whose answer was lost and whose caller gave up (it carries no flow: Pepe-local, P-3's
 // default for a gang move), and the same why on a gone gang's credit ("<why> (gang gone)")
 def("heists", "pepe", "undo (the answer was lost and the caller gave up)", "undo (the answer was lost and the caller gave up) (gang gone)");
+// reconcile: bot 50e5663b renamed that why (pepe_gangstore GANG_UNDO_WHY - plain [a-z_ ], so the gone-gang pattern places its
+// "(gang gone)" credit too). Both names stay mapped: Pepe 061bd20d sends the old one until the bot ships
+def("heists", "pepe", "undo lost answer", "undo lost answer (gang gone)");
+// reconcile: pepe_vaults' one-off 1.98b House refill (a Reserve -> House transfer) names itself since bot 50e5663b; it was the
+// default "vault deposit" / "vault withdrawal" (the "vault <x>" pattern) - a vault <-> vault move either way
+def("policy", "vault", "vault house refill (1.98b)");
 // a recipe slice the payee never got goes back to its pad (pepe_recipe: Pepe-local -> the pad, after rule P-1 paid it out)
 def("room_payouts", "pepe", "room payout returned");
 // the incentive budget funding a pad's launchpad (policy/budget.js SPEND_FLOWS; Pepe's legacy transfer whys)
@@ -447,29 +461,38 @@ const UNDO_RES = [/^undo (.+) \(credit failed\)$/u, /^undo (.+) \(answer lost, c
 // the move that paid it counted it as paid to players, so the return is taken back from them), "<f> refund shortfall" (the Fed
 // covers a routed refund the vaults already spent: paid to the player) and "<f> (returned: stash <id> ...)" (a Treasury /
 // correction leg a stash never took, back to its vault - vault-side, like the leg it undoes)
+// Each rule is data (exportContract hands it to Pepe as is): {map: {inner cp: cp}} turns the inner flow's cp (none listed: the rule
+// doesn't apply), {cp} is fixed - on a known inner flow only
 const DERIVED = [
-  [/^(.{1,60}) returned$/u, (o) => (o.cp === "out" ? "in" : o.cp === "in" ? "out" : null)],
-  [/^(.{1,60}) refund shortfall$/u, () => "out"],
-  [/^(.{1,60}) \(returned: stash [^()]{1,40}\)$/u, () => "vault"],
+  [/^(.{1,60}) returned$/u, { map: { out: "in", in: "out" } }],
+  [/^(.{1,60}) refund shortfall$/u, { cp: "out" }],
+  [/^(.{1,60}) \(returned: stash [^()]{1,40}\)$/u, { cp: "vault" }],
 ];
+const derivedCp = (spec, o) => (!o.known ? null : spec.cp || (spec.map && Object.prototype.hasOwnProperty.call(spec.map, o.cp) ? spec.map[o.cp] : null));
+// the site's escrow / reverse rows' flow: escrow:<KIND> -> ESCROW_CAT[KIND], cp escrow (checked before the patterns)
+const ESCROW_FLOW_RE = /^escrow:([A-Za-z]{1,8})$/u;
+// a claim's flow -> the flow FLOW_CAT knows: [regex, the group that is the flow]
+const BASE_FLOW = [[/^(incentives|fortknox):(.+)$/u, 2], [/^room:([^:]+):.+$/u, 1]];
 /** A claim's flow -> the flow FLOW_CAT knows: "incentives:<f>" / "fortknox:<f>" / "room:<f>:<room>" -> f. */
 function baseFlow(flow) {
   const f = String(flow == null ? "" : flow);
-  let m = /^(incentives|fortknox):(.+)$/u.exec(f);
-  if (m) return m[2];
-  m = /^room:([^:]+):.+$/u.exec(f);
-  if (m) return m[1];
+  for (const [re, g] of BASE_FLOW) {
+    const m = re.exec(f);
+    if (m) return m[g];
+  }
   return f;
 }
 const fcMemo = new Map();
-/** -> {cat, cp, known}. An unknown flow is {cat: "other", cp: "unknown", known: false} (counted in recon.unmapped_flows). */
+/** -> {cat, cp, known}. An unknown flow is {cat: "other", cp: "unknown", known: false} (counted in recon.unmapped_flows).
+ *  The order (exportContract's flowcat_order - Pepe's port follows it): the exact names of FLOW_CAT, escrow:<KIND>, a reversal
+ *  (UNDO_RES: the inner flow's), DERIVED (on a known inner flow), the first of FLOW_PATTERNS, the base flow of a claim's flow. */
 function flowCat(flow) {
   const f = String(flow == null ? "" : flow);
   let r = fcMemo.get(f);
   if (r) return r;
-  if (FLOW_CAT[f]) r = { cat: FLOW_CAT[f][0], cp: FLOW_CAT[f][1], known: true };
+  if (Object.prototype.hasOwnProperty.call(FLOW_CAT, f)) r = { cat: FLOW_CAT[f][0], cp: FLOW_CAT[f][1], known: true };
   if (!r) {
-    const m = /^escrow:([A-Za-z]{1,8})$/u.exec(f);
+    const m = ESCROW_FLOW_RE.exec(f);
     if (m) r = { cat: escrowCat(m[1]), cp: "escrow", known: true };
   }
   for (const re of UNDO_RES) {
@@ -478,11 +501,11 @@ function flowCat(flow) {
     if (u) { const o = flowCat(u[1]); r = { cat: o.cat, cp: o.cp, known: o.known }; }
   }
   if (!r) {
-    for (const [re, cpOf] of DERIVED) {
+    for (const [re, spec] of DERIVED) {
       const m = re.exec(f);
       if (!m) continue;
       const o = flowCat(m[1]);
-      const cp = o.known ? cpOf(o) : null;
+      const cp = derivedCp(spec, o);
       if (cp) { r = { cat: o.cat, cp, known: true }; break; }
     }
   }
@@ -496,6 +519,54 @@ function flowCat(flow) {
   fcMemo.set(f, r);
   return r;
 }
+
+// ── how a flow's cp books a single pool leg (econflows.js byFlow) - and Pepe's own House adjusts ──
+// players: paid to / taken from the players' wallets; pepe: Pepe-local <-> the vault; deferred: rules P-1 / P-2 (the pads' and
+// gangs' legs wait for the whole day - Pepe-local unless paired); escrow / mint / book: those holders; vault: paired with its
+// partner half. An unknown cp (an unknown flow) is counted unmapped.
+const CP_SIDE = Object.freeze({ out: "players", in: "players", keyfam: "players", claim: "players", pepe: "pepe", p1: "deferred",
+                                p23: "deferred", escrow: "escrow", mint: "mint", book: "book", vault: "vault" });
+const cpSide = (cp) => (Object.prototype.hasOwnProperty.call(CP_SIDE, cp) ? CP_SIDE[cp] : "unknown");
+/**
+ * Pepe's own House adjust (a bot:<uuid> jackpot_rakes row, named by its bot_credit_log jackpot-adjust `source`) -> "players" | "pepe".
+ * The players' exactly when the site books a single pool leg of that flow as the players' (cpSide "players": in / out / keyfam /
+ * claim) - a House leg of a routed charge carries its flow since bot 50e5663b (pepe_routes._route_apply why=flow, keyed or not), so
+ * it counts like the same route's pool legs: a paid command, a Camfrog table's blackjack_losses / holdem_rake, B-4's heist buy-ins /
+ * loot, "<x> refunds", a won hand's blackjack_payout draw, "<f> returned". Every other source is Pepe-local <-> the House: a flow of
+ * PAT Pepe already held (fight_rake, dust, turf spill, a kept shout-out / cosmetic), a vault <-> vault move, a name no rule knows, and
+ * "pepe" (an older bot's routed legs had no other source). Inside an applied turf-inbox leg econflows.js keeps it Pepe-local too.
+ */
+function houseAdjustSide(source) {
+  const fc = flowCat(source);
+  return fc.known && cpSide(fc.cp) === "players" ? "players" : "pepe";
+}
+
+// ── the pool-move rules econflows.js applies before a move's flow (section "5. classify", in its order) - Pepe's outbox class
+// mirrors them (exportContract) ──
+// a pad credit's cap excess (pepe_roomvault TAG_OVF): never names its group; alone (the pad was full), Room Wars' key family is
+// Pepe-local and any other is unmapped
+const OVF_FLOW = "room vault overflow";
+const OVF_LONE_RE = /^rv-[^:]+:\d+:ovf$/u;
+// book: cutovers, rollbacks, imports, rehearsals
+const BOOK = Object.freeze({ kinds: ["import", "rollback", "cutover"], flowNames: ["policy_rehearsal"], keys: [/^cutover-.+:delta$/u, /^(import|rollback):/u] });
+// a burn: every leg a debit of the burn reserve, kind "burn" or key burn:<x>
+const BURN = Object.freeze({ kinds: ["burn"], keys: [/^burn:/u], pool: "burn" });
+// a mint: its key (a Fed mint's credit leg) or its flow
+const MINT_KEY_RE = /^fedmint-.+:in$/u;
+const MINT_FLOWS = new Set(["fed-mint", "automint", "admin-mint", "mint: lotto jackpot carry-over", "reserve auto-top-up"]);
+// a website claim's settle legs (claimed by the claim row, in the site's in-flight F_claims until they land)
+const CLAIM_RES = [/^(claim:[^:]+)(:undo)?$/u, /^rv-rvc-.+:(in|ovf)$/u];
+// a keyed route leg: rt-<key>-<i> (a pad's credit rv-rt-<key>-<i>:in|ovf: RT_PAD_RE's group 1 is its group); inside an applied
+// turf-inbox leg (a route key "rt-<inbox key>-<i>-<n>" whose RT_KEY_RE inner part, cut by one of RT_INBOX_CANDS - group 1 -, is an
+// inbox key) it is Pepe-local. Every regex is anchored (^...$) and the cut is group 1 - the same as stripping the trailing
+// "-<n>" / "-<n>-<n>" (a key has one such tail at most), in a form Pepe's port takes as is
+const RT_GROUP_RE = /^(rt-.+-\d+|rv-rt-.+-\d+)$/u;
+const RT_PAD_RE = /^(rv-rt-.+):(in|ovf)$/u;
+const RT_KEY_RE = /^(?:rv-)?rt-(.+)$/u;
+const RT_INBOX_CANDS = [/^(.+)-\d+$/u, /^(.+)-\d+-\d+$/u];
+// an untagged Pepe move (no flow, via pepe): legs netting 0 pair between the vaults; else by its first leg's pool - the Reserve a
+// (pre-B-4) turf spill out of Pepe-local, the casino vault / Fort Knox heist buy-ins / loot (the players'); any other pool unmapped
+const UNTAGGED = Object.freeze({ pairs: true, pools: { reserve: "pepe", heist: "players", fortknox: "players" } });
 
 // ── website claims (reserve_claims) ──
 /**
@@ -556,6 +627,117 @@ function safeName(name) {
   return "other";
 }
 
+// ── the shared classifier contract (reconcile) ──
+// Pepe classifies his queued pool moves the way this module books them (pepe_vaultlog._outbox_class: in flight / Pepe-local /
+// neither). He used to carry a hand copy of these tables; now he BUILDS them from this export, committed byte for byte in both repos
+// (test/fixtures/econflows-contract.json here, data/econflows-contract.json in camfrog-bot) with its sha256 pinned in both repos'
+// tests - a rule change here fails test/econflows-shared.test.js until the fixture is regenerated (node tools/econflows-contract.js
+// --write) and copied to the bot. It carries every rule flowCat applies, in order, as data ([regex source, flags] - Pepe ports each
+// regex exactly or refuses it), the cp -> side table, the House-adjust rule, the classify rules before a move's flow, and the
+// answers: flowCat + houseAdjustSide of every FLOW_CAT name and every sample, and every regex's matches (groups) on them all, so the
+// bot checks its port against this module's own results without node.
+const CONTRACT = "econflows-1";
+// strings Pepe sends that only a pattern / a derived rule / a reversal / a base flow places, the names renamed between bot 061bd20d
+// and 50e5663b (old and new), his House-adjust sources, the outbox's key shapes, and edge cases of each regex (bounds, line
+// terminators - JS's `.` refuses \r \u2028 \u2029 too, its `$` never matches before a final \n -, astral characters, near misses)
+const CONTRACT_SAMPLES = [
+  // pattern / derived / undo / base names Pepe sends
+  "turf (gang gone)", "room wars (gang gone)", "turf spill (gang x)", "convoy cargo", "heist loot (store)", "heist buy-in",
+  "room games: raffle", "room games: mic_hourly", "room payout: owner", "room payout: regulars", "say refunds", "convoy refunds",
+  "clip refunds", "fine_automod refunds", "blackjack_losses refunds", "vault casino feed", "vault casino top-up", "escrow:W", "escrow:RV",
+  "escrow:DJS", "escrow:w", "incentives:turf spill", "fortknox:say", "room:say:pad-a", "incentives:dust", "incentives:achievements",
+  "room:boost:pad-a", "reserve auto-top-up (low)", "recipe-rehearsal", "blackjack-replay", "lkpay:release", "lkhold:say", "heist loot returned",
+  "heist buy-ins returned", "beg returned", "raffle returned", "wheel_shortfall returned", "dust returned", "turf spill returned",
+  "room games: raffle returned", "activity_rewards returned", "say returned", "voice refund shortfall", "say refund shortfall",
+  "heist loot refund shortfall", "vault top-up (returned: stash s1)", "vault casino feed (returned: stash s1)", "undo say (credit failed)",
+  "undo dust (credit failed)", "undo turf spill (credit failed)", "undo achievements (credit failed)", "undo heist loot (answer lost, caller gave up)",
+  "undo heist buy-ins (answer lost, caller gave up)", "undo room wars police raid (answer lost, caller gave up)",
+  "undo activity_rewards (answer lost, caller gave up)", "undo dust (answer lost, caller gave up)", "undo cutover (answer lost, caller gave up)",
+  "undo pepe (answer lost, caller gave up)", "undo xyz (answer lost, caller gave up)", "turf spill (gang gone)", "room payout: gang (gang gone)",
+  // renamed between bot 061bd20d and 50e5663b (both sides of each)
+  "undo lost answer", "undo lost answer (gang gone)", "pepe", "vault deposit", "vault withdrawal", "vault lotto reseed", "vault launch seed",
+  "vault stakers pool close", "vault house refill (1.98b)", "vault casino overflow", "vault loan insurance",
+  // Pepe's other House-adjust sources (jackpot-adjust `source`)
+  "showdown bullseye", "Camfrog blackjack payout", "lotto fees", "bingo fees", "wagers fees", "bounties fees", "escrow fees", "lotto payouts",
+  "donation", "room deposit", "casino overflow", "raffle payout",
+  // pool-move / outbox key shapes
+  "cutover-pools:delta", "cutover-pools:deltax", "import:pools", "rollback:pools", "importx:pools", "burn:b1", "burnx", "fedmint-9:in",
+  "fedmint-9:out", "claim:c42", "claim:c42:undo", "claim:c42:x", "claim:", "rv-rvc-c43:in", "rv-rvc-c43:ovf", "rv-rvc-c43:out", "rt-k1-0",
+  "rt-k1-x", "rv-rt-k1-0", "rv-rt-k1-0:in", "rt-rt-k1-0-0", "rt-rt-k1-0-0-1", "rv-pad-a-901:in", "rv-rw30-release:2:ovf", "rv-pad-b-77:ovf",
+  "ps-act-u1:undo", "pv-l1:undo",
+  // edges
+  "", " ", "heist loot\n", "heist loot \n", "heist loot \nx", "convoy\nx", "convoy \rx", "convoy \u2028x", "convoy \u2029x", "convoy \u0085x",
+  "turf spill " + "x".repeat(40), "turf spill " + "x".repeat(41), "a".repeat(24) + " refunds", "a".repeat(25) + " refunds",
+  "room games: " + "a".repeat(24), "room games: " + "a".repeat(25), "room payout: " + "a b".repeat(8), "escrow:ABCDEFGH", "escrow:ABCDEFGHI",
+  "escrow:W1", "escrow:", "vault " + "a".repeat(40), "vault " + "a".repeat(41), "vault Casino feed", "x".repeat(60) + " returned",
+  "x".repeat(61) + " returned", "lkpay:", "lkpay:" + "a".repeat(41), "-replay", "x-rehearsal", "room:say:", "room::x", "incentives:",
+  "fortknox:fortknox:say", "room:say:pad:a", "say refunds 💰", "💰 refunds", "turf spill 💰", "heist buy-ins " + "💰".repeat(40),
+  "heist buy-ins " + "💰".repeat(41), "convoy \ud83d", "undo (credit failed)", "undo  (credit failed)", "undo say (credit failed) (gang gone)",
+  "say returned returned", "x (returned: stash a(b))", "constructor", "__proto__", "toString", "SAY", "Say refunds", "turf spill\t",
+];
+const rx = (re) => [re.source, re.flags];
+/** [[id, regex]] - every regex the contract carries, under the id the bot's port files it by. */
+function contractRegexes() {
+  const out = [["escrow_flow", ESCROW_FLOW_RE]];
+  UNDO_RES.forEach((re, i) => out.push([`undo[${i}]`, re]));
+  DERIVED.forEach(([re], i) => out.push([`derived[${i}]`, re]));
+  FLOW_PATTERNS.forEach(([re], i) => out.push([`flow_patterns[${i}]`, re]));
+  BASE_FLOW.forEach(([re], i) => out.push([`base_flow[${i}]`, re]));
+  out.push(["classify.ovf.lone", OVF_LONE_RE]);
+  BOOK.keys.forEach((re, i) => out.push([`classify.book.keys[${i}]`, re]));
+  BURN.keys.forEach((re, i) => out.push([`classify.burn.keys[${i}]`, re]));
+  out.push(["classify.mint_key", MINT_KEY_RE]);
+  CLAIM_RES.forEach((re, i) => out.push([`classify.claim_keys[${i}]`, re]));
+  out.push(["classify.route.group", RT_GROUP_RE], ["classify.route.pad", RT_PAD_RE], ["classify.route.key", RT_KEY_RE]);
+  RT_INBOX_CANDS.forEach((re, i) => out.push([`classify.route.inbox_cands[${i}]`, re]));
+  return out;
+}
+/** The contract object (pure: no clock, no database). */
+function exportContract() {
+  const keys = Object.keys(FLOW_CAT).sort();
+  const names = [...new Set([...keys, ...CONTRACT_SAMPLES])].sort();
+  const expect = Object.create(null);           // a sample may be "__proto__"
+  for (const n of names) { const c = flowCat(n); expect[n] = [c.cat, c.cp, c.known, houseAdjustSide(n)]; }
+  const regex_hits = contractRegexes().map(([id, re]) => {
+    const hits = Object.create(null);
+    names.forEach((s, i) => { const m = re.exec(s); if (m) hits[i] = m.slice(1).map((g) => (g === undefined ? null : g)); });
+    return [id, re.source, re.flags, hits];
+  });
+  return {
+    contract: CONTRACT, rev: REV,
+    about: "econflows-rules.js's classifier as data, for Pepe's pepe_vaultlog (in flight / Pepe-local / neither). Generated: node tools/econflows-contract.js --write. Do not edit.",
+    flowcat_order: ["exact", "escrow_flow", "undo", "derived", "flow_patterns", "base_flow"],
+    flow_cat: Object.fromEntries(keys.map((k) => [k, FLOW_CAT[k].slice()])),
+    escrow_flow: rx(ESCROW_FLOW_RE),
+    escrow_cat: Object.assign({}, ESCROW_CAT),
+    undo: UNDO_RES.map(rx),
+    derived: DERIVED.map(([re, spec]) => [...rx(re), spec]),
+    flow_patterns: FLOW_PATTERNS.map(([re, cat, cp]) => [...rx(re), cat, cp]),
+    base_flow: BASE_FLOW.map(([re, g]) => [...rx(re), g]),
+    cp_side: Object.assign({}, CP_SIDE),
+    house: { rule: "known flow whose cp_side is one of players_sides -> players, else pepe", players_sides: ["players"] },
+    mint_flows: [...MINT_FLOWS].sort(),
+    classify: {
+      order: ["ovf_lone", "book", "burn", "mint", "claim", "route", "untagged", "flow"],
+      ovf: { flow: OVF_FLOW, lone: rx(OVF_LONE_RE) },
+      book: { kinds: BOOK.kinds.slice(), flows: BOOK.flowNames.slice(), keys: BOOK.keys.map(rx) },
+      burn: { kinds: BURN.kinds.slice(), keys: BURN.keys.map(rx), pool: BURN.pool },
+      mint_key: rx(MINT_KEY_RE),
+      claim_keys: CLAIM_RES.map(rx),
+      route: { group: rx(RT_GROUP_RE), pad: rx(RT_PAD_RE), key: rx(RT_KEY_RE), inbox_cands: RT_INBOX_CANDS.map(rx) },
+      untagged: { pairs: UNTAGGED.pairs, pools: Object.assign({}, UNTAGGED.pools) },
+    },
+    names, expect, regex_hits,
+  };
+}
+/** Deterministic JSON: object keys sorted (arrays keep their order), one-space indent, a final newline. */
+function canonJson(v) {
+  const sortKeys = (x) => (Array.isArray(x) ? x.map(sortKeys)
+    : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sortKeys(x[k])])) : x);
+  return JSON.stringify(sortKeys(v), null, 1) + "\n";
+}
+const contractJson = () => canonJson(exportContract());
+
 // the coverage families (each one's PAT lived in Pepe before its cutover)
 const FAMILIES = ["pools", "escrow", "stashes", "lotto", "gangs", "capital"];
 
@@ -570,7 +752,10 @@ const DIFF_MEANING = {
 };
 
 module.exports = { REV, CATS, HOLDERS, PLAYER_SIDE, CP_LABELS, BANDS, FAMILIES, DIFF_MEANING, RULES, SIDE, ESCROW_CAT, FLOW_CAT,
-                   FLOW_PATTERNS, PEPE_TABLE_FLOWS, walletBase, walletClass, isRoomPayoutType, holderOfPool, holderLabel, isGroup, kindOfRef,
+                   FLOW_PATTERNS, UNDO_RES, DERIVED, CP_SIDE, cpSide, houseAdjustSide,
+                   OVF_FLOW, OVF_LONE_RE, BOOK, BURN, MINT_KEY_RE, MINT_FLOWS, CLAIM_RES, RT_GROUP_RE, RT_PAD_RE, RT_KEY_RE, RT_INBOX_CANDS, UNTAGGED,
+                   CONTRACT, CONTRACT_SAMPLES, exportContract, contractJson, canonJson,
+                   walletBase, walletClass, isRoomPayoutType, holderOfPool, holderLabel, isGroup, kindOfRef,
                    escrowCat, flowCat, baseFlow, claimClass, lkretPool, safeName,
                    // tests: forget the memoised answers (after changing a table, as the next REV would)
                    _forget: () => { baseMemo.clear(); fcMemo.clear(); } };

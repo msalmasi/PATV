@@ -1,0 +1,4148 @@
+{
+ "about": "econflows-rules.js's classifier as data, for Pepe's pepe_vaultlog (in flight / Pepe-local / neither). Generated: node tools/econflows-contract.js --write. Do not edit.",
+ "base_flow": [
+  [
+   "^(incentives|fortknox):(.+)$",
+   "u",
+   2
+  ],
+  [
+   "^room:([^:]+):.+$",
+   "u",
+   1
+  ]
+ ],
+ "classify": {
+  "book": {
+   "flows": [
+    "policy_rehearsal"
+   ],
+   "keys": [
+    [
+     "^cutover-.+:delta$",
+     "u"
+    ],
+    [
+     "^(import|rollback):",
+     "u"
+    ]
+   ],
+   "kinds": [
+    "import",
+    "rollback",
+    "cutover"
+   ]
+  },
+  "burn": {
+   "keys": [
+    [
+     "^burn:",
+     "u"
+    ]
+   ],
+   "kinds": [
+    "burn"
+   ],
+   "pool": "burn"
+  },
+  "claim_keys": [
+   [
+    "^(claim:[^:]+)(:undo)?$",
+    "u"
+   ],
+   [
+    "^rv-rvc-.+:(in|ovf)$",
+    "u"
+   ]
+  ],
+  "mint_key": [
+   "^fedmint-.+:in$",
+   "u"
+  ],
+  "order": [
+   "ovf_lone",
+   "book",
+   "burn",
+   "mint",
+   "claim",
+   "route",
+   "untagged",
+   "flow"
+  ],
+  "ovf": {
+   "flow": "room vault overflow",
+   "lone": [
+    "^rv-[^:]+:\\d+:ovf$",
+    "u"
+   ]
+  },
+  "route": {
+   "group": [
+    "^(rt-.+-\\d+|rv-rt-.+-\\d+)$",
+    "u"
+   ],
+   "inbox_cands": [
+    [
+     "^(.+)-\\d+$",
+     "u"
+    ],
+    [
+     "^(.+)-\\d+-\\d+$",
+     "u"
+    ]
+   ],
+   "key": [
+    "^(?:rv-)?rt-(.+)$",
+    "u"
+   ],
+   "pad": [
+    "^(rv-rt-.+):(in|ovf)$",
+    "u"
+   ]
+  },
+  "untagged": {
+   "pairs": true,
+   "pools": {
+    "fortknox": "players",
+    "heist": "players",
+    "reserve": "pepe"
+   }
+  }
+ },
+ "contract": "econflows-1",
+ "cp_side": {
+  "book": "book",
+  "claim": "players",
+  "escrow": "escrow",
+  "in": "players",
+  "keyfam": "players",
+  "mint": "mint",
+  "out": "players",
+  "p1": "deferred",
+  "p23": "deferred",
+  "pepe": "pepe",
+  "vault": "vault"
+ },
+ "derived": [
+  [
+   "^(.{1,60}) returned$",
+   "u",
+   {
+    "map": {
+     "in": "out",
+     "out": "in"
+    }
+   }
+  ],
+  [
+   "^(.{1,60}) refund shortfall$",
+   "u",
+   {
+    "cp": "out"
+   }
+  ],
+  [
+   "^(.{1,60}) \\(returned: stash [^()]{1,40}\\)$",
+   "u",
+   {
+    "cp": "vault"
+   }
+  ]
+ ],
+ "escrow_cat": {
+  "AC": "pvp",
+  "B": "room_games",
+  "BT": "pvp",
+  "CH": "pvp",
+  "CRM": "store_p2p",
+  "CRP": "store_p2p",
+  "CRS": "store_p2p",
+  "CRT": "store_p2p",
+  "CS": "store_p2p",
+  "DJS": "commands",
+  "DN": "donations_comps",
+  "L": "loans",
+  "M": "markets",
+  "PV": "staking_stash",
+  "PVP": "pvp",
+  "RFI": "store_p2p",
+  "RFP": "store_p2p",
+  "RFT": "store_p2p",
+  "RH": "heists",
+  "RV": "site_spend",
+  "RW": "heists",
+  "T": "lotto",
+  "TNY": "casino_tables",
+  "VGF": "tips_p2p",
+  "W": "pvp",
+  "X": "pvp"
+ },
+ "escrow_flow": [
+  "^escrow:([A-Za-z]{1,8})$",
+  "u"
+ ],
+ "expect": {
+  "": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  " ": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "!reserve pay": [
+   "donations_comps",
+   "out",
+   true,
+   "players"
+  ],
+  "-replay": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "Camfrog blackjack payout": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "SAY": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "Say refunds": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "__proto__": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "aaaaaaaaaaaaaaaaaaaaaaaa refunds": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "aaaaaaaaaaaaaaaaaaaaaaaaa refunds": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "account_deleted": [
+   "account",
+   "in",
+   true,
+   "players"
+  ],
+  "achievements": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "activity pool rehearsal (staging)": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "activity top-up pool": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "activity_rewards": [
+   "chat_bonus",
+   "out",
+   true,
+   "players"
+  ],
+  "activity_rewards returned": [
+   "chat_bonus",
+   "in",
+   true,
+   "players"
+  ],
+  "admin-mint": [
+   "policy",
+   "mint",
+   true,
+   "pepe"
+  ],
+  "ask": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "auto_escrow_expired": [
+   "chat_bonus",
+   "escrow",
+   true,
+   "pepe"
+  ],
+  "autoclip": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "automint": [
+   "policy",
+   "mint",
+   true,
+   "pepe"
+  ],
+  "avatarregen": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "bank_insurance": [
+   "loans",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "banner": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "beg": [
+   "chat_bonus",
+   "out",
+   true,
+   "players"
+  ],
+  "beg returned": [
+   "chat_bonus",
+   "in",
+   true,
+   "players"
+  ],
+  "bingo fees": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "bingo_house": [
+   "room_games",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "blackjack-replay": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "blackjack_losses": [
+   "casino_tables",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "blackjack_losses refunds": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "blackjack_payout": [
+   "casino_tables",
+   "out",
+   true,
+   "players"
+  ],
+  "boost": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "bot_cleanup": [
+   "account",
+   "in",
+   true,
+   "players"
+  ],
+  "bounties fees": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "bounty_fee": [
+   "pvp",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "burn:b1": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "burnx": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "camsurcharge": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "capital-cutover": [
+   "ops",
+   "book",
+   true,
+   "pepe"
+  ],
+  "casino overflow": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "casino_mtt": [
+   "casino_tables",
+   "out",
+   true,
+   "players"
+  ],
+  "challenge": [
+   "room_payouts",
+   "out",
+   true,
+   "players"
+  ],
+  "challenge_fee": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "challenge_hold": [
+   "room_payouts",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "chart": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "claim:": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "claim:c42": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "claim:c42:undo": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "claim:c42:x": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "clip": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "clip refunds": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "clipmic": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "connect_bonus": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "constructor": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "convoy": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "convoy\nx": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "convoy \rx": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "convoy cargo": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "convoy refunds": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "convoy x": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "convoy  x": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "convoy  x": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "convoy \ud83d": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "cosmetics": [
+   "commands",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "creators": [
+   "store_p2p",
+   "escrow",
+   true,
+   "pepe"
+  ],
+  "cutover": [
+   "ops",
+   "book",
+   true,
+   "pepe"
+  ],
+  "cutover-pools:delta": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "cutover-pools:deltax": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "dj_shoutout": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "donation": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "dust": [
+   "pvp",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "dust returned": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "epstein": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "escrow fees": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "escrow:": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "escrow:ABCDEFGH": [
+   "other",
+   "escrow",
+   true,
+   "pepe"
+  ],
+  "escrow:ABCDEFGHI": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "escrow:DJS": [
+   "commands",
+   "escrow",
+   true,
+   "pepe"
+  ],
+  "escrow:RV": [
+   "site_spend",
+   "escrow",
+   true,
+   "pepe"
+  ],
+  "escrow:W": [
+   "pvp",
+   "escrow",
+   true,
+   "pepe"
+  ],
+  "escrow:W1": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "escrow:w": [
+   "pvp",
+   "escrow",
+   true,
+   "pepe"
+  ],
+  "fed-mint": [
+   "policy",
+   "mint",
+   true,
+   "pepe"
+  ],
+  "fedmint-9:in": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "fedmint-9:out": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "feed": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "feed_post": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "fight_rake": [
+   "pvp",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "fine_admin": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "fine_automod": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "fine_automod refunds": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "fine_mod": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "fine_pad": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "floor top-up": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "fortknox migration": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "fortknox overflow": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "fortknox:fortknox:say": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "fortknox:say": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "gang disband (member unreachable)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "gang withdrawal (member unreachable)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "gang_create": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "gang_deposit": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "gang_disband": [
+   "heists",
+   "out",
+   true,
+   "players"
+  ],
+  "gang_withdraw_cut": [
+   "heists",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "gangcreate": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "gangs-cutover": [
+   "ops",
+   "book",
+   true,
+   "pepe"
+  ],
+  "heist buy-in": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "heist buy-ins": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "heist buy-ins returned": [
+   "heists",
+   "out",
+   true,
+   "players"
+  ],
+  "heist buy-ins 💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "heist buy-ins 💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "heist loot": [
+   "heists",
+   "out",
+   true,
+   "players"
+  ],
+  "heist loot\n": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "heist loot \n": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "heist loot \nx": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "heist loot (store)": [
+   "heists",
+   "out",
+   true,
+   "players"
+  ],
+  "heist loot refund shortfall": [
+   "heists",
+   "out",
+   true,
+   "players"
+  ],
+  "heist loot returned": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "heist_gear": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "heist_market_fee": [
+   "store_p2p",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "holdem_rake": [
+   "casino_tables",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "house_adjust": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "imagine": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "import": [
+   "ops",
+   "book",
+   true,
+   "pepe"
+  ],
+  "import:pools": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "importx:pools": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "incentive guarantee": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "incentives:": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "incentives:achievements": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "incentives:dust": [
+   "pvp",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "incentives:turf spill": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "launchpad grant": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "launchpad match": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "launchpad_grant": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "launchpad_match": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "launchpad_welcome": [
+   "room_payouts",
+   "out",
+   true,
+   "players"
+  ],
+  "levelup": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "library_play": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "likeness_legacy": [
+   "likeness",
+   "claim",
+   true,
+   "players"
+  ],
+  "lkhold:say": [
+   "likeness",
+   "claim",
+   true,
+   "players"
+  ],
+  "lkpay:": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "lkpay:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "lkpay:release": [
+   "likeness",
+   "claim",
+   true,
+   "players"
+  ],
+  "lkpay:return": [
+   "likeness",
+   "claim",
+   true,
+   "players"
+  ],
+  "lkret": [
+   "likeness",
+   "claim",
+   true,
+   "players"
+  ],
+  "loan_interest": [
+   "loans",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "look": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "lotto fees": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "lotto payouts": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "lotto_tickets": [
+   "lotto",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "market_buy": [
+   "markets",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "market_fee": [
+   "markets",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "market_resettle": [
+   "markets",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "market_resolve": [
+   "markets",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "market_seed": [
+   "markets",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "market_sell": [
+   "markets",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "mic challenge prizes": [
+   "room_payouts",
+   "out",
+   true,
+   "players"
+  ],
+  "mic_hourly": [
+   "room_games",
+   "out",
+   true,
+   "players"
+  ],
+  "micsurcharge": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "mint: lotto jackpot carry-over": [
+   "policy",
+   "mint",
+   true,
+   "pepe"
+  ],
+  "music": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "music_queue": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "new_account": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "pad vault transfer": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "pad_cosmetic": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "pad_cosmetics": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "pad_create": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "pepe": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "pictionary": [
+   "room_games",
+   "out",
+   true,
+   "players"
+  ],
+  "platform_rewards": [
+   "chat_bonus",
+   "out",
+   true,
+   "players"
+  ],
+  "policy_rehearsal": [
+   "ops",
+   "book",
+   true,
+   "pepe"
+  ],
+  "premium": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "prime_plus": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "prime_time": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "ps-act-u1:undo": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "pv-l1:undo": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "queue": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "quotes": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "raffle": [
+   "room_games",
+   "out",
+   true,
+   "players"
+  ],
+  "raffle payout": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "raffle returned": [
+   "room_games",
+   "in",
+   true,
+   "players"
+  ],
+  "raffle_fee": [
+   "store_p2p",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "recipe rehearsal (staging)": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "recipe-rehearsal": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "redeem_codes": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "rehearsal: staging's float for prod's queued stakes": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "relay": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "remind": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "replay house profit": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "reserve auto-top-up": [
+   "policy",
+   "mint",
+   true,
+   "pepe"
+  ],
+  "reserve auto-top-up (low)": [
+   "policy",
+   "mint",
+   true,
+   "pepe"
+  ],
+  "reserve fund": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "reserve_loan": [
+   "loans",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "reserve_loan_repay": [
+   "loans",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "roast": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "rollback": [
+   "ops",
+   "book",
+   true,
+   "pepe"
+  ],
+  "rollback:pools": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "room deposit": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "room games: aaaaaaaaaaaaaaaaaaaaaaaa": [
+   "room_games",
+   "out",
+   true,
+   "players"
+  ],
+  "room games: aaaaaaaaaaaaaaaaaaaaaaaaa": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "room games: mic_hourly": [
+   "room_games",
+   "out",
+   true,
+   "players"
+  ],
+  "room games: raffle": [
+   "room_games",
+   "out",
+   true,
+   "players"
+  ],
+  "room games: raffle returned": [
+   "room_games",
+   "in",
+   true,
+   "players"
+  ],
+  "room gang slice": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room payout returned": [
+   "room_payouts",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room payout: a ba ba ba ba ba ba ba b": [
+   "room_payouts",
+   "p1",
+   true,
+   "pepe"
+  ],
+  "room payout: gang (gang gone)": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "room payout: owner": [
+   "room_payouts",
+   "p1",
+   true,
+   "pepe"
+  ],
+  "room payout: regulars": [
+   "room_payouts",
+   "p1",
+   true,
+   "pepe"
+  ],
+  "room payouts": [
+   "room_payouts",
+   "p1",
+   true,
+   "pepe"
+  ],
+  "room vault follows its pad": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "room vault migration": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "room wars": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room wars (gang gone)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room wars bounty": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room wars disband (member unreachable)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room wars disband dust": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room wars police raid": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room wars rehearsal (staging)": [
+   "ops",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room::x": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "room:boost:pad-a": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "room:say:": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "room:say:pad-a": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "room:say:pad:a": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "room_neglect_slash": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room_owner": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "room_owner_hold": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "room_upkeep": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "room_war_slash": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "room_wars": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "rt-k1-0": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rt-k1-x": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rt-rt-k1-0-0": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rt-rt-k1-0-0-1": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-pad-a-901:in": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-pad-b-77:ovf": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-rt-k1-0": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-rt-k1-0:in": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-rvc-c43:in": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-rvc-c43:out": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-rvc-c43:ovf": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "rv-rw30-release:2:ovf": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "say": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "say refund shortfall": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "say refunds": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "say refunds 💰": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "say returned": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "say returned returned": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "season_pass": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "sheetregen": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "shop_fee": [
+   "store_p2p",
+   "in",
+   true,
+   "players"
+  ],
+  "shop_fee_refund": [
+   "store_p2p",
+   "out",
+   true,
+   "players"
+  ],
+  "shoutout": [
+   "commands",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "showdown bullseye": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "slot_fee": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "snap": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "soundboard": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "soundboard_legend": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "soundboard_pack": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "soundboard_room": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "sponsor": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "staff_grant": [
+   "donations_comps",
+   "out",
+   true,
+   "players"
+  ],
+  "stage": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "stage_slot": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "staging test house profit": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "stale_reclaim": [
+   "account",
+   "in",
+   true,
+   "players"
+  ],
+  "stale_restore": [
+   "account",
+   "out",
+   true,
+   "players"
+  ],
+  "sticker": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "stickers": [
+   "site_spend",
+   "in",
+   true,
+   "players"
+  ],
+  "store_heist": [
+   "heists",
+   "out",
+   true,
+   "players"
+  ],
+  "toString": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "topic": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "trivia": [
+   "room_games",
+   "out",
+   true,
+   "players"
+  ],
+  "turf": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf (gang gone)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "turf convoy cargo (released)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "turf season pot (no next season)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "turf spill": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf spill\t": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "turf spill (gang gone)": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf spill (gang x)": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf spill returned": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf spill xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf spill xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "turf spill 💰": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf stake (member unreachable)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "turf stake (no holder left)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "turf tills (released)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "turf_buyins": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "turf_fortify": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf_income": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf_season": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf_tick": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf_upgrades": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "turf_upkeep": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "undo  (credit failed)": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "undo (credit failed)": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "undo (the answer was lost and the caller gave up)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "undo (the answer was lost and the caller gave up) (gang gone)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "undo achievements (credit failed)": [
+   "rewards",
+   "out",
+   true,
+   "players"
+  ],
+  "undo activity_rewards (answer lost, caller gave up)": [
+   "chat_bonus",
+   "out",
+   true,
+   "players"
+  ],
+  "undo cutover (answer lost, caller gave up)": [
+   "ops",
+   "book",
+   true,
+   "pepe"
+  ],
+  "undo dust (answer lost, caller gave up)": [
+   "pvp",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "undo dust (credit failed)": [
+   "pvp",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "undo heist buy-ins (answer lost, caller gave up)": [
+   "heists",
+   "in",
+   true,
+   "players"
+  ],
+  "undo heist loot (answer lost, caller gave up)": [
+   "heists",
+   "out",
+   true,
+   "players"
+  ],
+  "undo lost answer": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "undo lost answer (gang gone)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "undo pepe (answer lost, caller gave up)": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "undo room wars police raid (answer lost, caller gave up)": [
+   "heists",
+   "pepe",
+   true,
+   "pepe"
+  ],
+  "undo say (credit failed)": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "undo say (credit failed) (gang gone)": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "undo turf spill (credit failed)": [
+   "heists",
+   "p23",
+   true,
+   "pepe"
+  ],
+  "undo xyz (answer lost, caller gave up)": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "vault Casino feed": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "vault aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "vault casino feed": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault casino feed (returned: stash s1)": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault casino overflow": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault casino top-up": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault deposit": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault econ seed": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault fed loan": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault fed loan repaid": [
+   "treasury",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault fed loans": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault house refill (1.98b)": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault launch seed": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault loan insurance": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault lotto reseed": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault protocol dividend": [
+   "treasury",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault stakers pool close": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault top-up": [
+   "treasury",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault top-up (returned: stash s1)": [
+   "treasury",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vault withdrawal": [
+   "policy",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "vaults": [
+   "staking",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "video": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "voice": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "voice refund shortfall": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "voice_refund": [
+   "commands",
+   "out",
+   true,
+   "players"
+  ],
+  "voice_unlock": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "wager_fee": [
+   "pvp",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "wagers fees": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "waterfall fed": [
+   "treasury",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "waterfall incentives": [
+   "treasury",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "waterfall stakers": [
+   "treasury",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "web": [
+   "commands",
+   "in",
+   true,
+   "players"
+  ],
+  "wheel": [
+   "wheel",
+   "keyfam",
+   true,
+   "players"
+  ],
+  "wheel_shortfall": [
+   "wheel",
+   "out",
+   true,
+   "players"
+  ],
+  "wheel_shortfall returned": [
+   "wheel",
+   "in",
+   true,
+   "players"
+  ],
+  "x (returned: stash a(b))": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "x-rehearsal": [
+   "ops",
+   "vault",
+   true,
+   "pepe"
+  ],
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx returned": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx returned": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ],
+  "💰 refunds": [
+   "other",
+   "unknown",
+   false,
+   "pepe"
+  ]
+ },
+ "flow_cat": {
+  "!reserve pay": [
+   "donations_comps",
+   "out"
+  ],
+  "account_deleted": [
+   "account",
+   "in"
+  ],
+  "achievements": [
+   "rewards",
+   "out"
+  ],
+  "activity pool rehearsal (staging)": [
+   "ops",
+   "vault"
+  ],
+  "activity top-up pool": [
+   "policy",
+   "vault"
+  ],
+  "activity_rewards": [
+   "chat_bonus",
+   "out"
+  ],
+  "admin-mint": [
+   "policy",
+   "mint"
+  ],
+  "ask": [
+   "commands",
+   "in"
+  ],
+  "auto_escrow_expired": [
+   "chat_bonus",
+   "escrow"
+  ],
+  "autoclip": [
+   "commands",
+   "in"
+  ],
+  "automint": [
+   "policy",
+   "mint"
+  ],
+  "avatarregen": [
+   "heists",
+   "in"
+  ],
+  "bank_insurance": [
+   "loans",
+   "vault"
+  ],
+  "banner": [
+   "site_spend",
+   "in"
+  ],
+  "beg": [
+   "chat_bonus",
+   "out"
+  ],
+  "bingo_house": [
+   "room_games",
+   "keyfam"
+  ],
+  "blackjack_losses": [
+   "casino_tables",
+   "keyfam"
+  ],
+  "blackjack_payout": [
+   "casino_tables",
+   "out"
+  ],
+  "boost": [
+   "site_spend",
+   "in"
+  ],
+  "bot_cleanup": [
+   "account",
+   "in"
+  ],
+  "bounty_fee": [
+   "pvp",
+   "keyfam"
+  ],
+  "camsurcharge": [
+   "commands",
+   "in"
+  ],
+  "capital-cutover": [
+   "ops",
+   "book"
+  ],
+  "casino overflow": [
+   "policy",
+   "vault"
+  ],
+  "casino_mtt": [
+   "casino_tables",
+   "out"
+  ],
+  "challenge": [
+   "room_payouts",
+   "out"
+  ],
+  "challenge_fee": [
+   "site_spend",
+   "in"
+  ],
+  "challenge_hold": [
+   "room_payouts",
+   "vault"
+  ],
+  "chart": [
+   "commands",
+   "in"
+  ],
+  "clip": [
+   "commands",
+   "in"
+  ],
+  "clipmic": [
+   "commands",
+   "in"
+  ],
+  "connect_bonus": [
+   "rewards",
+   "out"
+  ],
+  "convoy": [
+   "heists",
+   "p23"
+  ],
+  "cosmetics": [
+   "commands",
+   "pepe"
+  ],
+  "creators": [
+   "store_p2p",
+   "escrow"
+  ],
+  "cutover": [
+   "ops",
+   "book"
+  ],
+  "dj_shoutout": [
+   "commands",
+   "in"
+  ],
+  "dust": [
+   "pvp",
+   "pepe"
+  ],
+  "epstein": [
+   "commands",
+   "in"
+  ],
+  "fed-mint": [
+   "policy",
+   "mint"
+  ],
+  "feed": [
+   "site_spend",
+   "in"
+  ],
+  "feed_post": [
+   "site_spend",
+   "in"
+  ],
+  "fight_rake": [
+   "pvp",
+   "pepe"
+  ],
+  "fine_admin": [
+   "commands",
+   "in"
+  ],
+  "fine_automod": [
+   "commands",
+   "in"
+  ],
+  "fine_mod": [
+   "commands",
+   "in"
+  ],
+  "fine_pad": [
+   "commands",
+   "in"
+  ],
+  "floor top-up": [
+   "policy",
+   "vault"
+  ],
+  "fortknox migration": [
+   "policy",
+   "vault"
+  ],
+  "fortknox overflow": [
+   "policy",
+   "vault"
+  ],
+  "gang disband (member unreachable)": [
+   "heists",
+   "pepe"
+  ],
+  "gang withdrawal (member unreachable)": [
+   "heists",
+   "pepe"
+  ],
+  "gang_create": [
+   "heists",
+   "in"
+  ],
+  "gang_deposit": [
+   "heists",
+   "in"
+  ],
+  "gang_disband": [
+   "heists",
+   "out"
+  ],
+  "gang_withdraw_cut": [
+   "heists",
+   "keyfam"
+  ],
+  "gangcreate": [
+   "heists",
+   "in"
+  ],
+  "gangs-cutover": [
+   "ops",
+   "book"
+  ],
+  "heist buy-ins": [
+   "heists",
+   "in"
+  ],
+  "heist loot": [
+   "heists",
+   "out"
+  ],
+  "heist_gear": [
+   "heists",
+   "in"
+  ],
+  "heist_market_fee": [
+   "store_p2p",
+   "keyfam"
+  ],
+  "holdem_rake": [
+   "casino_tables",
+   "keyfam"
+  ],
+  "house_adjust": [
+   "policy",
+   "vault"
+  ],
+  "imagine": [
+   "commands",
+   "in"
+  ],
+  "import": [
+   "ops",
+   "book"
+  ],
+  "incentive guarantee": [
+   "policy",
+   "vault"
+  ],
+  "launchpad grant": [
+   "policy",
+   "vault"
+  ],
+  "launchpad match": [
+   "policy",
+   "vault"
+  ],
+  "launchpad_grant": [
+   "policy",
+   "vault"
+  ],
+  "launchpad_match": [
+   "policy",
+   "vault"
+  ],
+  "launchpad_welcome": [
+   "room_payouts",
+   "out"
+  ],
+  "levelup": [
+   "rewards",
+   "out"
+  ],
+  "library_play": [
+   "site_spend",
+   "in"
+  ],
+  "likeness_legacy": [
+   "likeness",
+   "claim"
+  ],
+  "lkpay:release": [
+   "likeness",
+   "claim"
+  ],
+  "lkpay:return": [
+   "likeness",
+   "claim"
+  ],
+  "lkret": [
+   "likeness",
+   "claim"
+  ],
+  "loan_interest": [
+   "loans",
+   "keyfam"
+  ],
+  "look": [
+   "commands",
+   "in"
+  ],
+  "lotto_tickets": [
+   "lotto",
+   "keyfam"
+  ],
+  "market_buy": [
+   "markets",
+   "keyfam"
+  ],
+  "market_fee": [
+   "markets",
+   "keyfam"
+  ],
+  "market_resettle": [
+   "markets",
+   "keyfam"
+  ],
+  "market_resolve": [
+   "markets",
+   "keyfam"
+  ],
+  "market_seed": [
+   "markets",
+   "keyfam"
+  ],
+  "market_sell": [
+   "markets",
+   "keyfam"
+  ],
+  "mic challenge prizes": [
+   "room_payouts",
+   "out"
+  ],
+  "mic_hourly": [
+   "room_games",
+   "out"
+  ],
+  "micsurcharge": [
+   "commands",
+   "in"
+  ],
+  "mint: lotto jackpot carry-over": [
+   "policy",
+   "mint"
+  ],
+  "music": [
+   "commands",
+   "in"
+  ],
+  "music_queue": [
+   "commands",
+   "in"
+  ],
+  "new_account": [
+   "rewards",
+   "out"
+  ],
+  "pad vault transfer": [
+   "policy",
+   "vault"
+  ],
+  "pad_cosmetic": [
+   "site_spend",
+   "in"
+  ],
+  "pad_cosmetics": [
+   "site_spend",
+   "in"
+  ],
+  "pad_create": [
+   "site_spend",
+   "in"
+  ],
+  "pictionary": [
+   "room_games",
+   "out"
+  ],
+  "platform_rewards": [
+   "chat_bonus",
+   "out"
+  ],
+  "policy_rehearsal": [
+   "ops",
+   "book"
+  ],
+  "premium": [
+   "site_spend",
+   "in"
+  ],
+  "prime_plus": [
+   "site_spend",
+   "in"
+  ],
+  "prime_time": [
+   "site_spend",
+   "in"
+  ],
+  "queue": [
+   "commands",
+   "in"
+  ],
+  "quotes": [
+   "site_spend",
+   "in"
+  ],
+  "raffle": [
+   "room_games",
+   "out"
+  ],
+  "raffle_fee": [
+   "store_p2p",
+   "keyfam"
+  ],
+  "recipe rehearsal (staging)": [
+   "ops",
+   "vault"
+  ],
+  "redeem_codes": [
+   "rewards",
+   "out"
+  ],
+  "rehearsal: staging's float for prod's queued stakes": [
+   "ops",
+   "vault"
+  ],
+  "relay": [
+   "commands",
+   "in"
+  ],
+  "remind": [
+   "commands",
+   "in"
+  ],
+  "replay house profit": [
+   "ops",
+   "vault"
+  ],
+  "reserve auto-top-up": [
+   "policy",
+   "mint"
+  ],
+  "reserve fund": [
+   "policy",
+   "vault"
+  ],
+  "reserve_loan": [
+   "loans",
+   "keyfam"
+  ],
+  "reserve_loan_repay": [
+   "loans",
+   "keyfam"
+  ],
+  "roast": [
+   "commands",
+   "in"
+  ],
+  "rollback": [
+   "ops",
+   "book"
+  ],
+  "room gang slice": [
+   "heists",
+   "pepe"
+  ],
+  "room payout returned": [
+   "room_payouts",
+   "pepe"
+  ],
+  "room payouts": [
+   "room_payouts",
+   "p1"
+  ],
+  "room vault follows its pad": [
+   "policy",
+   "vault"
+  ],
+  "room vault migration": [
+   "policy",
+   "vault"
+  ],
+  "room wars": [
+   "heists",
+   "pepe"
+  ],
+  "room wars (gang gone)": [
+   "heists",
+   "pepe"
+  ],
+  "room wars bounty": [
+   "heists",
+   "pepe"
+  ],
+  "room wars disband (member unreachable)": [
+   "heists",
+   "pepe"
+  ],
+  "room wars disband dust": [
+   "heists",
+   "pepe"
+  ],
+  "room wars police raid": [
+   "heists",
+   "pepe"
+  ],
+  "room wars rehearsal (staging)": [
+   "ops",
+   "pepe"
+  ],
+  "room_neglect_slash": [
+   "heists",
+   "pepe"
+  ],
+  "room_owner": [
+   "rewards",
+   "out"
+  ],
+  "room_owner_hold": [
+   "heists",
+   "p23"
+  ],
+  "room_upkeep": [
+   "heists",
+   "p23"
+  ],
+  "room_war_slash": [
+   "heists",
+   "pepe"
+  ],
+  "room_wars": [
+   "heists",
+   "pepe"
+  ],
+  "say": [
+   "commands",
+   "in"
+  ],
+  "season_pass": [
+   "site_spend",
+   "in"
+  ],
+  "sheetregen": [
+   "heists",
+   "in"
+  ],
+  "shop_fee": [
+   "store_p2p",
+   "in"
+  ],
+  "shop_fee_refund": [
+   "store_p2p",
+   "out"
+  ],
+  "shoutout": [
+   "commands",
+   "pepe"
+  ],
+  "slot_fee": [
+   "site_spend",
+   "in"
+  ],
+  "snap": [
+   "commands",
+   "in"
+  ],
+  "soundboard": [
+   "commands",
+   "in"
+  ],
+  "soundboard_legend": [
+   "site_spend",
+   "in"
+  ],
+  "soundboard_pack": [
+   "site_spend",
+   "in"
+  ],
+  "soundboard_room": [
+   "commands",
+   "in"
+  ],
+  "sponsor": [
+   "commands",
+   "in"
+  ],
+  "staff_grant": [
+   "donations_comps",
+   "out"
+  ],
+  "stage": [
+   "site_spend",
+   "in"
+  ],
+  "stage_slot": [
+   "site_spend",
+   "in"
+  ],
+  "staging test house profit": [
+   "ops",
+   "vault"
+  ],
+  "stale_reclaim": [
+   "account",
+   "in"
+  ],
+  "stale_restore": [
+   "account",
+   "out"
+  ],
+  "sticker": [
+   "site_spend",
+   "in"
+  ],
+  "stickers": [
+   "site_spend",
+   "in"
+  ],
+  "store_heist": [
+   "heists",
+   "out"
+  ],
+  "topic": [
+   "commands",
+   "in"
+  ],
+  "trivia": [
+   "room_games",
+   "out"
+  ],
+  "turf": [
+   "heists",
+   "p23"
+  ],
+  "turf convoy cargo (released)": [
+   "heists",
+   "pepe"
+  ],
+  "turf season pot (no next season)": [
+   "heists",
+   "pepe"
+  ],
+  "turf spill": [
+   "heists",
+   "p23"
+  ],
+  "turf stake (member unreachable)": [
+   "heists",
+   "pepe"
+  ],
+  "turf stake (no holder left)": [
+   "heists",
+   "pepe"
+  ],
+  "turf tills (released)": [
+   "heists",
+   "pepe"
+  ],
+  "turf_buyins": [
+   "heists",
+   "pepe"
+  ],
+  "turf_fortify": [
+   "heists",
+   "p23"
+  ],
+  "turf_income": [
+   "heists",
+   "p23"
+  ],
+  "turf_season": [
+   "heists",
+   "p23"
+  ],
+  "turf_tick": [
+   "heists",
+   "p23"
+  ],
+  "turf_upgrades": [
+   "heists",
+   "p23"
+  ],
+  "turf_upkeep": [
+   "heists",
+   "p23"
+  ],
+  "undo (the answer was lost and the caller gave up)": [
+   "heists",
+   "pepe"
+  ],
+  "undo (the answer was lost and the caller gave up) (gang gone)": [
+   "heists",
+   "pepe"
+  ],
+  "undo lost answer": [
+   "heists",
+   "pepe"
+  ],
+  "undo lost answer (gang gone)": [
+   "heists",
+   "pepe"
+  ],
+  "vault econ seed": [
+   "policy",
+   "vault"
+  ],
+  "vault fed loan": [
+   "policy",
+   "vault"
+  ],
+  "vault fed loan repaid": [
+   "treasury",
+   "vault"
+  ],
+  "vault fed loans": [
+   "policy",
+   "vault"
+  ],
+  "vault house refill (1.98b)": [
+   "policy",
+   "vault"
+  ],
+  "vault protocol dividend": [
+   "treasury",
+   "vault"
+  ],
+  "vault top-up": [
+   "treasury",
+   "vault"
+  ],
+  "vaults": [
+   "staking",
+   "vault"
+  ],
+  "video": [
+   "commands",
+   "in"
+  ],
+  "voice": [
+   "commands",
+   "in"
+  ],
+  "voice_refund": [
+   "commands",
+   "out"
+  ],
+  "voice_unlock": [
+   "commands",
+   "in"
+  ],
+  "wager_fee": [
+   "pvp",
+   "keyfam"
+  ],
+  "waterfall fed": [
+   "treasury",
+   "vault"
+  ],
+  "waterfall incentives": [
+   "treasury",
+   "vault"
+  ],
+  "waterfall stakers": [
+   "treasury",
+   "vault"
+  ],
+  "web": [
+   "commands",
+   "in"
+  ],
+  "wheel": [
+   "wheel",
+   "keyfam"
+  ],
+  "wheel_shortfall": [
+   "wheel",
+   "out"
+  ]
+ },
+ "flow_patterns": [
+  [
+   "^room games: [a-z_]{1,24}$",
+   "u",
+   "room_games",
+   "out"
+  ],
+  [
+   "^room payout: [a-z_ ]{1,24}$",
+   "u",
+   "room_payouts",
+   "p1"
+  ],
+  [
+   "^[a-z_ ]{1,24} refunds$",
+   "u",
+   "commands",
+   "out"
+  ],
+  [
+   "^escrow:[A-Z]{1,8}$",
+   "u",
+   "escrow",
+   "escrow"
+  ],
+  [
+   "^vault [a-z -]{1,40}$",
+   "u",
+   "policy",
+   "vault"
+  ],
+  [
+   "^lk(pay|hold):[a-z_]{1,40}$",
+   "u",
+   "likeness",
+   "claim"
+  ],
+  [
+   "^(turf spill|convoy)( .{1,40})?$",
+   "u",
+   "heists",
+   "p23"
+  ],
+  [
+   "^[a-z_ ]{1,30} \\(gang gone\\)$",
+   "u",
+   "heists",
+   "pepe"
+  ],
+  [
+   "^heist loot( .{1,40})?$",
+   "u",
+   "heists",
+   "out"
+  ],
+  [
+   "^heist buy-ins?( .{1,40})?$",
+   "u",
+   "heists",
+   "in"
+  ],
+  [
+   "^reserve auto-top-up( .{1,40})?$",
+   "u",
+   "policy",
+   "mint"
+  ],
+  [
+   "^.+-(replay|rehearsal|stagetest)$",
+   "u",
+   "ops",
+   "vault"
+  ]
+ ],
+ "flowcat_order": [
+  "exact",
+  "escrow_flow",
+  "undo",
+  "derived",
+  "flow_patterns",
+  "base_flow"
+ ],
+ "house": {
+  "players_sides": [
+   "players"
+  ],
+  "rule": "known flow whose cp_side is one of players_sides -> players, else pepe"
+ },
+ "mint_flows": [
+  "admin-mint",
+  "automint",
+  "fed-mint",
+  "mint: lotto jackpot carry-over",
+  "reserve auto-top-up"
+ ],
+ "names": [
+  "",
+  " ",
+  "!reserve pay",
+  "-replay",
+  "Camfrog blackjack payout",
+  "SAY",
+  "Say refunds",
+  "__proto__",
+  "aaaaaaaaaaaaaaaaaaaaaaaa refunds",
+  "aaaaaaaaaaaaaaaaaaaaaaaaa refunds",
+  "account_deleted",
+  "achievements",
+  "activity pool rehearsal (staging)",
+  "activity top-up pool",
+  "activity_rewards",
+  "activity_rewards returned",
+  "admin-mint",
+  "ask",
+  "auto_escrow_expired",
+  "autoclip",
+  "automint",
+  "avatarregen",
+  "bank_insurance",
+  "banner",
+  "beg",
+  "beg returned",
+  "bingo fees",
+  "bingo_house",
+  "blackjack-replay",
+  "blackjack_losses",
+  "blackjack_losses refunds",
+  "blackjack_payout",
+  "boost",
+  "bot_cleanup",
+  "bounties fees",
+  "bounty_fee",
+  "burn:b1",
+  "burnx",
+  "camsurcharge",
+  "capital-cutover",
+  "casino overflow",
+  "casino_mtt",
+  "challenge",
+  "challenge_fee",
+  "challenge_hold",
+  "chart",
+  "claim:",
+  "claim:c42",
+  "claim:c42:undo",
+  "claim:c42:x",
+  "clip",
+  "clip refunds",
+  "clipmic",
+  "connect_bonus",
+  "constructor",
+  "convoy",
+  "convoy\nx",
+  "convoy \rx",
+  "convoy cargo",
+  "convoy refunds",
+  "convoy x",
+  "convoy  x",
+  "convoy  x",
+  "convoy \ud83d",
+  "cosmetics",
+  "creators",
+  "cutover",
+  "cutover-pools:delta",
+  "cutover-pools:deltax",
+  "dj_shoutout",
+  "donation",
+  "dust",
+  "dust returned",
+  "epstein",
+  "escrow fees",
+  "escrow:",
+  "escrow:ABCDEFGH",
+  "escrow:ABCDEFGHI",
+  "escrow:DJS",
+  "escrow:RV",
+  "escrow:W",
+  "escrow:W1",
+  "escrow:w",
+  "fed-mint",
+  "fedmint-9:in",
+  "fedmint-9:out",
+  "feed",
+  "feed_post",
+  "fight_rake",
+  "fine_admin",
+  "fine_automod",
+  "fine_automod refunds",
+  "fine_mod",
+  "fine_pad",
+  "floor top-up",
+  "fortknox migration",
+  "fortknox overflow",
+  "fortknox:fortknox:say",
+  "fortknox:say",
+  "gang disband (member unreachable)",
+  "gang withdrawal (member unreachable)",
+  "gang_create",
+  "gang_deposit",
+  "gang_disband",
+  "gang_withdraw_cut",
+  "gangcreate",
+  "gangs-cutover",
+  "heist buy-in",
+  "heist buy-ins",
+  "heist buy-ins returned",
+  "heist buy-ins 💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰",
+  "heist buy-ins 💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰",
+  "heist loot",
+  "heist loot\n",
+  "heist loot \n",
+  "heist loot \nx",
+  "heist loot (store)",
+  "heist loot refund shortfall",
+  "heist loot returned",
+  "heist_gear",
+  "heist_market_fee",
+  "holdem_rake",
+  "house_adjust",
+  "imagine",
+  "import",
+  "import:pools",
+  "importx:pools",
+  "incentive guarantee",
+  "incentives:",
+  "incentives:achievements",
+  "incentives:dust",
+  "incentives:turf spill",
+  "launchpad grant",
+  "launchpad match",
+  "launchpad_grant",
+  "launchpad_match",
+  "launchpad_welcome",
+  "levelup",
+  "library_play",
+  "likeness_legacy",
+  "lkhold:say",
+  "lkpay:",
+  "lkpay:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "lkpay:release",
+  "lkpay:return",
+  "lkret",
+  "loan_interest",
+  "look",
+  "lotto fees",
+  "lotto payouts",
+  "lotto_tickets",
+  "market_buy",
+  "market_fee",
+  "market_resettle",
+  "market_resolve",
+  "market_seed",
+  "market_sell",
+  "mic challenge prizes",
+  "mic_hourly",
+  "micsurcharge",
+  "mint: lotto jackpot carry-over",
+  "music",
+  "music_queue",
+  "new_account",
+  "pad vault transfer",
+  "pad_cosmetic",
+  "pad_cosmetics",
+  "pad_create",
+  "pepe",
+  "pictionary",
+  "platform_rewards",
+  "policy_rehearsal",
+  "premium",
+  "prime_plus",
+  "prime_time",
+  "ps-act-u1:undo",
+  "pv-l1:undo",
+  "queue",
+  "quotes",
+  "raffle",
+  "raffle payout",
+  "raffle returned",
+  "raffle_fee",
+  "recipe rehearsal (staging)",
+  "recipe-rehearsal",
+  "redeem_codes",
+  "rehearsal: staging's float for prod's queued stakes",
+  "relay",
+  "remind",
+  "replay house profit",
+  "reserve auto-top-up",
+  "reserve auto-top-up (low)",
+  "reserve fund",
+  "reserve_loan",
+  "reserve_loan_repay",
+  "roast",
+  "rollback",
+  "rollback:pools",
+  "room deposit",
+  "room games: aaaaaaaaaaaaaaaaaaaaaaaa",
+  "room games: aaaaaaaaaaaaaaaaaaaaaaaaa",
+  "room games: mic_hourly",
+  "room games: raffle",
+  "room games: raffle returned",
+  "room gang slice",
+  "room payout returned",
+  "room payout: a ba ba ba ba ba ba ba b",
+  "room payout: gang (gang gone)",
+  "room payout: owner",
+  "room payout: regulars",
+  "room payouts",
+  "room vault follows its pad",
+  "room vault migration",
+  "room wars",
+  "room wars (gang gone)",
+  "room wars bounty",
+  "room wars disband (member unreachable)",
+  "room wars disband dust",
+  "room wars police raid",
+  "room wars rehearsal (staging)",
+  "room::x",
+  "room:boost:pad-a",
+  "room:say:",
+  "room:say:pad-a",
+  "room:say:pad:a",
+  "room_neglect_slash",
+  "room_owner",
+  "room_owner_hold",
+  "room_upkeep",
+  "room_war_slash",
+  "room_wars",
+  "rt-k1-0",
+  "rt-k1-x",
+  "rt-rt-k1-0-0",
+  "rt-rt-k1-0-0-1",
+  "rv-pad-a-901:in",
+  "rv-pad-b-77:ovf",
+  "rv-rt-k1-0",
+  "rv-rt-k1-0:in",
+  "rv-rvc-c43:in",
+  "rv-rvc-c43:out",
+  "rv-rvc-c43:ovf",
+  "rv-rw30-release:2:ovf",
+  "say",
+  "say refund shortfall",
+  "say refunds",
+  "say refunds 💰",
+  "say returned",
+  "say returned returned",
+  "season_pass",
+  "sheetregen",
+  "shop_fee",
+  "shop_fee_refund",
+  "shoutout",
+  "showdown bullseye",
+  "slot_fee",
+  "snap",
+  "soundboard",
+  "soundboard_legend",
+  "soundboard_pack",
+  "soundboard_room",
+  "sponsor",
+  "staff_grant",
+  "stage",
+  "stage_slot",
+  "staging test house profit",
+  "stale_reclaim",
+  "stale_restore",
+  "sticker",
+  "stickers",
+  "store_heist",
+  "toString",
+  "topic",
+  "trivia",
+  "turf",
+  "turf (gang gone)",
+  "turf convoy cargo (released)",
+  "turf season pot (no next season)",
+  "turf spill",
+  "turf spill\t",
+  "turf spill (gang gone)",
+  "turf spill (gang x)",
+  "turf spill returned",
+  "turf spill xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "turf spill xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "turf spill 💰",
+  "turf stake (member unreachable)",
+  "turf stake (no holder left)",
+  "turf tills (released)",
+  "turf_buyins",
+  "turf_fortify",
+  "turf_income",
+  "turf_season",
+  "turf_tick",
+  "turf_upgrades",
+  "turf_upkeep",
+  "undo  (credit failed)",
+  "undo (credit failed)",
+  "undo (the answer was lost and the caller gave up)",
+  "undo (the answer was lost and the caller gave up) (gang gone)",
+  "undo achievements (credit failed)",
+  "undo activity_rewards (answer lost, caller gave up)",
+  "undo cutover (answer lost, caller gave up)",
+  "undo dust (answer lost, caller gave up)",
+  "undo dust (credit failed)",
+  "undo heist buy-ins (answer lost, caller gave up)",
+  "undo heist loot (answer lost, caller gave up)",
+  "undo lost answer",
+  "undo lost answer (gang gone)",
+  "undo pepe (answer lost, caller gave up)",
+  "undo room wars police raid (answer lost, caller gave up)",
+  "undo say (credit failed)",
+  "undo say (credit failed) (gang gone)",
+  "undo turf spill (credit failed)",
+  "undo xyz (answer lost, caller gave up)",
+  "vault Casino feed",
+  "vault aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "vault aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "vault casino feed",
+  "vault casino feed (returned: stash s1)",
+  "vault casino overflow",
+  "vault casino top-up",
+  "vault deposit",
+  "vault econ seed",
+  "vault fed loan",
+  "vault fed loan repaid",
+  "vault fed loans",
+  "vault house refill (1.98b)",
+  "vault launch seed",
+  "vault loan insurance",
+  "vault lotto reseed",
+  "vault protocol dividend",
+  "vault stakers pool close",
+  "vault top-up",
+  "vault top-up (returned: stash s1)",
+  "vault withdrawal",
+  "vaults",
+  "video",
+  "voice",
+  "voice refund shortfall",
+  "voice_refund",
+  "voice_unlock",
+  "wager_fee",
+  "wagers fees",
+  "waterfall fed",
+  "waterfall incentives",
+  "waterfall stakers",
+  "web",
+  "wheel",
+  "wheel_shortfall",
+  "wheel_shortfall returned",
+  "x (returned: stash a(b))",
+  "x-rehearsal",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx returned",
+  "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx returned",
+  "💰 refunds"
+ ],
+ "regex_hits": [
+  [
+   "escrow_flow",
+   "^escrow:([A-Za-z]{1,8})$",
+   "u",
+   {
+    "76": [
+     "ABCDEFGH"
+    ],
+    "78": [
+     "DJS"
+    ],
+    "79": [
+     "RV"
+    ],
+    "80": [
+     "W"
+    ],
+    "82": [
+     "w"
+    ]
+   }
+  ],
+  [
+   "undo[0]",
+   "^undo (.+) \\(credit failed\\)$",
+   "u",
+   {
+    "300": [
+     "achievements"
+    ],
+    "304": [
+     "dust"
+    ],
+    "311": [
+     "say"
+    ],
+    "313": [
+     "turf spill"
+    ]
+   }
+  ],
+  [
+   "undo[1]",
+   "^undo (.+) \\(answer lost, caller gave up\\)$",
+   "u",
+   {
+    "301": [
+     "activity_rewards"
+    ],
+    "302": [
+     "cutover"
+    ],
+    "303": [
+     "dust"
+    ],
+    "305": [
+     "heist buy-ins"
+    ],
+    "306": [
+     "heist loot"
+    ],
+    "309": [
+     "pepe"
+    ],
+    "310": [
+     "room wars police raid"
+    ],
+    "314": [
+     "xyz"
+    ]
+   }
+  ],
+  [
+   "derived[0]",
+   "^(.{1,60}) returned$",
+   "u",
+   {
+    "15": [
+     "activity_rewards"
+    ],
+    "25": [
+     "beg"
+    ],
+    "72": [
+     "dust"
+    ],
+    "109": [
+     "heist buy-ins"
+    ],
+    "118": [
+     "heist loot"
+    ],
+    "181": [
+     "raffle"
+    ],
+    "203": [
+     "room games: raffle"
+    ],
+    "205": [
+     "room payout"
+    ],
+    "247": [
+     "say"
+    ],
+    "248": [
+     "say returned"
+    ],
+    "282": [
+     "turf spill"
+    ],
+    "350": [
+     "wheel_shortfall"
+    ],
+    "353": [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+   }
+  ],
+  [
+   "derived[1]",
+   "^(.{1,60}) refund shortfall$",
+   "u",
+   {
+    "117": [
+     "heist loot"
+    ],
+    "244": [
+     "say"
+    ],
+    "339": [
+     "voice"
+    ]
+   }
+  ],
+  [
+   "derived[2]",
+   "^(.{1,60}) \\(returned: stash [^()]{1,40}\\)$",
+   "u",
+   {
+    "319": [
+     "vault casino feed"
+    ],
+    "334": [
+     "vault top-up"
+    ]
+   }
+  ],
+  [
+   "flow_patterns[0]",
+   "^room games: [a-z_]{1,24}$",
+   "u",
+   {
+    "199": [],
+    "201": [],
+    "202": []
+   }
+  ],
+  [
+   "flow_patterns[1]",
+   "^room payout: [a-z_ ]{1,24}$",
+   "u",
+   {
+    "206": [],
+    "208": [],
+    "209": []
+   }
+  ],
+  [
+   "flow_patterns[2]",
+   "^[a-z_ ]{1,24} refunds$",
+   "u",
+   {
+    "8": [],
+    "30": [],
+    "51": [],
+    "59": [],
+    "91": [],
+    "245": []
+   }
+  ],
+  [
+   "flow_patterns[3]",
+   "^escrow:[A-Z]{1,8}$",
+   "u",
+   {
+    "76": [],
+    "78": [],
+    "79": [],
+    "80": []
+   }
+  ],
+  [
+   "flow_patterns[4]",
+   "^vault [a-z -]{1,40}$",
+   "u",
+   {
+    "316": [],
+    "318": [],
+    "320": [],
+    "321": [],
+    "322": [],
+    "323": [],
+    "324": [],
+    "325": [],
+    "326": [],
+    "328": [],
+    "329": [],
+    "330": [],
+    "331": [],
+    "332": [],
+    "333": [],
+    "335": []
+   }
+  ],
+  [
+   "flow_patterns[5]",
+   "^lk(pay|hold):[a-z_]{1,40}$",
+   "u",
+   {
+    "140": [
+     "hold"
+    ],
+    "143": [
+     "pay"
+    ],
+    "144": [
+     "pay"
+    ]
+   }
+  ],
+  [
+   "flow_patterns[6]",
+   "^(turf spill|convoy)( .{1,40})?$",
+   "u",
+   {
+    "55": [
+     "convoy",
+     null
+    ],
+    "58": [
+     "convoy",
+     " cargo"
+    ],
+    "59": [
+     "convoy",
+     " refunds"
+    ],
+    "60": [
+     "convoy",
+     " x"
+    ],
+    "63": [
+     "convoy",
+     " \ud83d"
+    ],
+    "278": [
+     "turf spill",
+     null
+    ],
+    "280": [
+     "turf spill",
+     " (gang gone)"
+    ],
+    "281": [
+     "turf spill",
+     " (gang x)"
+    ],
+    "282": [
+     "turf spill",
+     " returned"
+    ],
+    "283": [
+     "turf spill",
+     " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ],
+    "285": [
+     "turf spill",
+     " 💰"
+    ]
+   }
+  ],
+  [
+   "flow_patterns[7]",
+   "^[a-z_ ]{1,30} \\(gang gone\\)$",
+   "u",
+   {
+    "214": [],
+    "275": [],
+    "280": [],
+    "308": []
+   }
+  ],
+  [
+   "flow_patterns[8]",
+   "^heist loot( .{1,40})?$",
+   "u",
+   {
+    "112": [
+     null
+    ],
+    "116": [
+     " (store)"
+    ],
+    "117": [
+     " refund shortfall"
+    ],
+    "118": [
+     " returned"
+    ]
+   }
+  ],
+  [
+   "flow_patterns[9]",
+   "^heist buy-ins?( .{1,40})?$",
+   "u",
+   {
+    "107": [
+     null
+    ],
+    "108": [
+     null
+    ],
+    "109": [
+     " returned"
+    ],
+    "110": [
+     " 💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰💰"
+    ]
+   }
+  ],
+  [
+   "flow_patterns[10]",
+   "^reserve auto-top-up( .{1,40})?$",
+   "u",
+   {
+    "190": [
+     null
+    ],
+    "191": [
+     " (low)"
+    ]
+   }
+  ],
+  [
+   "flow_patterns[11]",
+   "^.+-(replay|rehearsal|stagetest)$",
+   "u",
+   {
+    "28": [
+     "replay"
+    ],
+    "184": [
+     "rehearsal"
+    ],
+    "352": [
+     "rehearsal"
+    ]
+   }
+  ],
+  [
+   "base_flow[0]",
+   "^(incentives|fortknox):(.+)$",
+   "u",
+   {
+    "97": [
+     "fortknox",
+     "fortknox:say"
+    ],
+    "98": [
+     "fortknox",
+     "say"
+    ],
+    "129": [
+     "incentives",
+     "achievements"
+    ],
+    "130": [
+     "incentives",
+     "dust"
+    ],
+    "131": [
+     "incentives",
+     "turf spill"
+    ]
+   }
+  ],
+  [
+   "base_flow[1]",
+   "^room:([^:]+):.+$",
+   "u",
+   {
+    "221": [
+     "boost"
+    ],
+    "223": [
+     "say"
+    ],
+    "224": [
+     "say"
+    ]
+   }
+  ],
+  [
+   "classify.ovf.lone",
+   "^rv-[^:]+:\\d+:ovf$",
+   "u",
+   {
+    "242": []
+   }
+  ],
+  [
+   "classify.book.keys[0]",
+   "^cutover-.+:delta$",
+   "u",
+   {
+    "67": []
+   }
+  ],
+  [
+   "classify.book.keys[1]",
+   "^(import|rollback):",
+   "u",
+   {
+    "125": [
+     "import"
+    ],
+    "197": [
+     "rollback"
+    ]
+   }
+  ],
+  [
+   "classify.burn.keys[0]",
+   "^burn:",
+   "u",
+   {
+    "36": []
+   }
+  ],
+  [
+   "classify.mint_key",
+   "^fedmint-.+:in$",
+   "u",
+   {
+    "84": []
+   }
+  ],
+  [
+   "classify.claim_keys[0]",
+   "^(claim:[^:]+)(:undo)?$",
+   "u",
+   {
+    "47": [
+     "claim:c42",
+     null
+    ],
+    "48": [
+     "claim:c42",
+     ":undo"
+    ]
+   }
+  ],
+  [
+   "classify.claim_keys[1]",
+   "^rv-rvc-.+:(in|ovf)$",
+   "u",
+   {
+    "239": [
+     "in"
+    ],
+    "241": [
+     "ovf"
+    ]
+   }
+  ],
+  [
+   "classify.route.group",
+   "^(rt-.+-\\d+|rv-rt-.+-\\d+)$",
+   "u",
+   {
+    "231": [
+     "rt-k1-0"
+    ],
+    "233": [
+     "rt-rt-k1-0-0"
+    ],
+    "234": [
+     "rt-rt-k1-0-0-1"
+    ],
+    "237": [
+     "rv-rt-k1-0"
+    ]
+   }
+  ],
+  [
+   "classify.route.pad",
+   "^(rv-rt-.+):(in|ovf)$",
+   "u",
+   {
+    "238": [
+     "rv-rt-k1-0",
+     "in"
+    ]
+   }
+  ],
+  [
+   "classify.route.key",
+   "^(?:rv-)?rt-(.+)$",
+   "u",
+   {
+    "231": [
+     "k1-0"
+    ],
+    "232": [
+     "k1-x"
+    ],
+    "233": [
+     "rt-k1-0-0"
+    ],
+    "234": [
+     "rt-k1-0-0-1"
+    ],
+    "237": [
+     "k1-0"
+    ],
+    "238": [
+     "k1-0:in"
+    ]
+   }
+  ],
+  [
+   "classify.route.inbox_cands[0]",
+   "^(.+)-\\d+$",
+   "u",
+   {
+    "231": [
+     "rt-k1"
+    ],
+    "233": [
+     "rt-rt-k1-0"
+    ],
+    "234": [
+     "rt-rt-k1-0-0"
+    ],
+    "237": [
+     "rv-rt-k1"
+    ]
+   }
+  ],
+  [
+   "classify.route.inbox_cands[1]",
+   "^(.+)-\\d+-\\d+$",
+   "u",
+   {
+    "233": [
+     "rt-rt-k1"
+    ],
+    "234": [
+     "rt-rt-k1-0"
+    ]
+   }
+  ]
+ ],
+ "rev": 1,
+ "undo": [
+  [
+   "^undo (.+) \\(credit failed\\)$",
+   "u"
+  ],
+  [
+   "^undo (.+) \\(answer lost, caller gave up\\)$",
+   "u"
+  ]
+ ]
+}

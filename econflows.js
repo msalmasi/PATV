@@ -406,8 +406,9 @@ function coverageOf(ev, dayStart, dayEnd) {
 // ── the compute ──
 const SPLIT_RE = /^(.+):(in|out|ovf)$/;
 const PAIR_FAMILY_RE = /^(fedgrant|fedloan|flrepay|donret|wf|tr|mo|xfer|fed)-/;
-const OVF_FLOW = "room vault overflow";       // pepe_roomvault TAG_OVF
-const MINT_FLOWS = new Set(["fed-mint", "automint", "admin-mint", "mint: lotto jackpot carry-over", "reserve auto-top-up"]);
+// the classify rules before a move's flow live in econflows-rules.js (exportContract hands them to Pepe): R.OVF_FLOW (pepe_roomvault
+// TAG_OVF), R.BOOK, R.BURN, R.MINT_KEY_RE / R.MINT_FLOWS, R.CLAIM_RES, R.RT_*, R.UNTAGGED, R.CP_SIDE
+const OVF_FLOW = R.OVF_FLOW;
 const roomsRe = /^room payouts$|^room payout: (?!gang$)/;
 const BAND_NAME = { p2p: "between players", escrow: "through escrow", stash: "stash deposits and withdrawals" };
 /** A split half's group: "<base>:out" pairs with "<base>:in" / ":ovf" - and with Pepe's pad-vault credit "rv-<base>:in" / ":ovf"
@@ -528,8 +529,8 @@ async function computeSpan(days, opts = {}) {
     const k = L.key;
     let gid = k;
     if (k.startsWith("cap:")) gid = k;                                                  // capital: the move key (House legs join it)
-    else if (/^(claim:[^:]+)(:undo)?$/.test(k)) gid = "claim:" + /^claim:([^:]+)/.exec(k)[1];
-    else if (/^rv-rvc-.+:(in|ovf)$/.test(k) || /^rv-rt-.+:(in|ovf)$/.test(k) || /^act-.+:out$/.test(k)) gid = k.replace(/:(in|ovf|out)$/, "");
+    else if (R.CLAIM_RES[0].test(k)) gid = "claim:" + /^claim:([^:]+)/.exec(k)[1];
+    else if (R.CLAIM_RES[1].test(k) || R.RT_PAD_RE.test(k) || /^act-.+:out$/.test(k)) gid = k.replace(/:(in|ovf|out)$/, "");
     else if (SPLIT_RE.test(k)) gid = "half:" + halfBase(k);
     addTo(gid, L);
   }
@@ -555,7 +556,7 @@ async function computeSpan(days, opts = {}) {
       addTo(SPLIT_RE.test(base) ? "half:" + halfBase(base) : "pol:" + base, Object.assign(L, { flow: sid.slice(7) }));
     } else if (sid && sid.startsWith("fed:") && jid.startsWith("fed-")) {
       const base = jid.slice(4);
-      if (/^fedmint-.+:in$/.test(base)) houseStandalone.push(Object.assign(L, { mint: true, flow: sid.slice(4) }));
+      if (R.MINT_KEY_RE.test(base)) houseStandalone.push(Object.assign(L, { mint: true, flow: sid.slice(4) }));
       else addTo(SPLIT_RE.test(base) ? "half:" + halfBase(base) : "fed:" + base, Object.assign(L, { flow: sid.slice(4) }));
     } else if (sid && sid.startsWith("bot:gang:") && jid.startsWith("gm-")) addTo("g:" + jid.slice(3), Object.assign(L, { flow: sid.slice(9) }));
     else { houseStandalone.push(L); if (sid && /^bot:/.test(sid) && !/^bot:(route|gang):/.test(sid)) botRows.push(L); }
@@ -674,13 +675,12 @@ async function computeSpan(days, opts = {}) {
   // the turf inbox's legs Pepe applied himself (pepe_poolstore._ps_inbox_apply -> _route_apply keyed by the inbox key): what he moved
   // on to a vault inside one (a turf spill: _vault_feed -> the Reserve as a keyed site move "rt-<inbox key>-<i>-<n>", the House as a
   // jackpot-adjust with that ref) is Pepe-local -> the vault - the whole inbox leg was already the players' PAT going to Pepe-local
-  const RT_RE = /^(?:rv-)?rt-(.+)$/;
   const inboxCands = (k) => {
-    const m = RT_RE.exec(String(k || ""));
+    const m = R.RT_KEY_RE.exec(String(k || ""));
     if (!m) return [];
-    return [m[1].replace(/-\d+$/, ""), m[1].replace(/-\d+-\d+$/, "")].filter((x) => x && x !== m[1]);
+    return R.RT_INBOX_CANDS.map((re) => { const c = re.exec(m[1]); return c ? c[1] : ""; }).filter((x) => x && x !== m[1]);
   };
-  const RT_GROUP_RE = /^(rt-.+-\d+|rv-rt-.+-\d+)$/;
+  const RT_GROUP_RE = R.RT_GROUP_RE;
   const rtKeys = [...groups.keys()].filter((gid) => RT_GROUP_RE.test(gid));
   for (const h of botHit.values()) if (/^rt-/.test(String(h.ref || ""))) rtKeys.push(String(h.ref));
   const inboxSet = new Set();
@@ -749,14 +749,14 @@ async function computeSpan(days, opts = {}) {
   };
   const byFlow = (g, L) => {
     const f = R.flowCat(L.flow);
-    switch (f.cp) {
-      case "out": case "in": case "keyfam": case "claim": return settleGroup(g, ["players", ""], f.cat, L.flow);
+    switch (R.cpSide(f.cp)) {          // the cp -> side table Pepe's outbox class reads too (R.CP_SIDE)
+      case "players": return settleGroup(g, ["players", ""], f.cat, L.flow);
       case "pepe": return settleGroup(g, ["pepe", ""], f.cat, L.flow);
       case "escrow": return settleGroup(g, ["escrow", "escrow"], f.cat, L.flow);
       case "mint": return settleGroup(g, ["mint", ""], f.cat, L.flow);
       case "book": return settleGroup(g, ["book", ""], "ops", L.flow);
       case "vault": return settleGroup(g, null, f.cat, L.flow, { partner: partnerOf(g) });
-      case "p1": case "p23": return deferRule(g, f, L);
+      case "deferred": return deferRule(g, f, L);
       default: break;
     }
     // unmapped: Pepe's untagged moves (before B-4) on the casino vault / Fort Knox are heist buy-ins (+) and loot (-), on the
@@ -764,9 +764,9 @@ async function computeSpan(days, opts = {}) {
     const f0 = L.flow == null ? "" : String(L.flow);
     if (!f0 && L.via === "pepe") {
       const net = g.legs.reduce((s, l) => s + l.amount, 0);
-      if (net === 0 && g.legs.length > 1) return settleGroup(g, null, "heists", "untagged pepe move");
-      if (L.pool === "heist" || L.pool === "fortknox") return settleGroup(g, ["players", ""], "heists", "untagged pepe move");
-      if (L.pool === "reserve") return settleGroup(g, ["pepe", ""], "heists", "untagged pepe move");
+      if (R.UNTAGGED.pairs && net === 0 && g.legs.length > 1) return settleGroup(g, null, "heists", "untagged pepe move");
+      const side = Object.prototype.hasOwnProperty.call(R.UNTAGGED.pools, L.pool) ? R.UNTAGGED.pools[L.pool] : null;
+      if (side) return settleGroup(g, [side, ""], "heists", "untagged pepe move");
     }
     unmapped(L, g);
     return settleGroup(g, null, "other", "other", { partner: partnerOf(g) });
@@ -802,28 +802,27 @@ async function computeSpan(days, opts = {}) {
     const kind = L.kind;
     // ...and alone (the pad was full: no ":in"), its key family does: Room Wars' pad credits ("rv-<tx>:<i>:ovf", pepe_roomwars
     // _rw_tx_run) are Pepe-local (P-3); any other lone one (the pools replay's "room_credit", a rehearsal) is counted unmapped below
-    if (L.src === "pool" && L.flow === OVF_FLOW && /^rv-[^:]+:\d+:ovf$/.test(k) && !partnerOf(g)) {
+    if (L.src === "pool" && L.flow === OVF_FLOW && R.OVF_LONE_RE.test(k) && !partnerOf(g)) {
       settleGroup(g, ["pepe", ""], "heists", OVF_FLOW);
       continue;
     }
     // book: cutovers, rollbacks, imports, rehearsals
-    if (L.src === "pool" && (kind === "import" || kind === "rollback" || kind === "cutover" || L.flow === "policy_rehearsal" ||
-                             /^cutover-.+:delta$/.test(k) || /^(import|rollback):/.test(k))) {
+    if (L.src === "pool" && (R.BOOK.kinds.includes(kind) || R.BOOK.flowNames.includes(L.flow) || R.BOOK.keys.some((re) => re.test(k)))) {
       for (const l of g.legs) P(l, l.amount, "book", "", "ops", kind === "rollback" ? "rollback" : kind === "import" || /^import:/.test(k) ? "import" : "cutover");
       continue;
     }
-    if (L.src === "pool" && (kind === "burn" || /^burn:/.test(k)) && g.legs.every((l) => l.pool === "burn" && l.amount < 0)) {
+    if (L.src === "pool" && (R.BURN.kinds.includes(kind) || R.BURN.keys.some((re) => re.test(k))) && g.legs.every((l) => l.pool === R.BURN.pool && l.amount < 0)) {
       for (const l of g.legs) P(l, l.amount, "burn", "", "policy", "burn");
       continue;
     }
-    if (L.src === "pool" && (/^fedmint-.+:in$/.test(k) || MINT_FLOWS.has(String(L.flow || "")))) {
+    if (L.src === "pool" && (R.MINT_KEY_RE.test(k) || R.MINT_FLOWS.has(String(L.flow || "")))) {
       settleGroup(g, ["mint", ""], "policy", L.flow || "fed-mint");
       continue;
     }
     // claims: counted at their settle legs, classified by the claim row
     let m = /^claim:(.+)$/.exec(g.id) || /^rv-rvc-(.+)$/.exec(g.id);
     if (m) { classifyClaim(g, m[1]); continue; }
-    if (/^(rt-.+-\d+|rv-rt-.+-\d+)$/.test(g.id)) {
+    if (RT_GROUP_RE.test(g.id)) {
       const fc = R.flowCat(L.flow);
       if (!fc.known) unmapped(L, g);
       // inside an applied turf-inbox leg (a spill to a vault): Pepe-local -> the vault; any other keyed route leg: the players'
@@ -983,16 +982,17 @@ async function computeSpan(days, opts = {}) {
     }
     if (/^bot:gang:/.test(sid)) { P(L, a, "pepe", "", "heists", sid.slice(9)); continue; }
     if (/^bot:/.test(sid)) {
-      // Pepe's own House adjust: Pepe-local <-> the House, unless its logged source is a flow paid to / taken from players (B-4:
-      // the convoy's "heist buy-ins" go to the House, a casino job's "heist loot" comes out of it; "<x> refunds") - then the
-      // players' (their wallet rows are on the vault side) - as are a Pepe-run table's routed losses / rake and a won hand's profit
-      // draw (R.PEPE_TABLE_FLOWS, "blackjack_payout": those rounds' wallet rows are on the House side too). Before B-4 the source
-      // was "pepe": Pepe-local, as before. Inside an applied turf-inbox leg (its ref) it stays Pepe-local: the inbox leg already took
-      // the players' PAT to Pepe-local
+      // Pepe's own House adjust: Pepe-local <-> the House, unless its logged source is a flow the site books a single leg of as the
+      // players' (R.houseAdjustSide: cp in / out / keyfam / claim - B-4's "heist buy-ins" into the House / "heist loot" out of it,
+      // "<x> refunds", a won Camfrog hand's "blackjack_payout" draw, and since bot 50e5663b EVERY routed charge's House leg, under its
+      // flow: a Camfrog table's blackjack_losses / holdem_rake, a paid command routed to the House) - then the players' (their
+      // wallet rows are on the vault side). A flow of PAT Pepe already held (fight_rake, dust, turf spill, a kept shout-out) stays
+      // Pepe-local, as does an older bot's "pepe". Inside an applied turf-inbox leg (its ref) it stays Pepe-local: the inbox leg
+      // already took the players' PAT to Pepe-local
       const hit = botHit.get(L);
       const srcFlow = hit ? String(hit.source || "") : "";
       const fc = hit ? R.flowCat(srcFlow) : null;
-      const players = fc && fc.known && (fc.cp === "in" || fc.cp === "out" || R.PEPE_TABLE_FLOWS.has(srcFlow));
+      const players = !!hit && R.houseAdjustSide(srcFlow) === "players";
       if (players && !inboxSub(hit.ref)) { P(L, a, "players", "", fc.cat, srcFlow); continue; }
       P(L, a, "pepe", "", fc && fc.known ? fc.cat : "other", botName.get(L) || "pepe adjust");
       continue;
