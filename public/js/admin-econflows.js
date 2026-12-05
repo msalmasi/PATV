@@ -1,9 +1,10 @@
 // admin-econflows.js — 1.99app econ flows (S-4): the /admin/economy/flows page (views/admin/economy-flows.ejs, econflows.js).
 // One GET /api/admin/econ/flows?from&to&members=1 (New York days, at most 92) draws every card:
-//   range      presets 7 / 14 / 30 / 90 days, From / To (max = today in New York), state in ?from=&to=, the last preset kept
-//              in localStorage (try/catch: a private window or blocked storage just starts at 14 days)
-//   totals     net to players, paid, taken, minted, burned, staking, the Treasury payout, the residual (amber over 10,000 a full
-//              day; "n/a" while any day is before a family's cutover)
+//   range      presets 7 / 14 / 30 / 90 days, From / To (max = today in New York), state in ?from=&to= (a malformed value:
+//              the default range), the last preset kept in localStorage (try/catch: a private window or blocked storage just
+//              starts at 14 days); a range over 92 days is clipped and the message line says so
+//   totals     net to players, paid, taken, minted, burned, staking, the Treasury payout, the residual (amber over 10,000 PAT a
+//              full day - a day over 10,000, a range over 10,000 x its full days; "n/a" while any day is before a family's cutover)
 //   per day    inline SVG, no library: each source's net per day stacked above / below zero (the range's top six sources get
 //              --ef-c1..6, the rest are "Others", --ef-c7) with the day's net line; "Gross" = paid above, taken below. Every day is
 //              a focusable group with a tooltip (tap on a phone); the players table is its data equivalent
@@ -36,7 +37,7 @@
                'bingo', 'profiles', 'mm', 'chalhold', 'burn_out', 'unknown'];
   var CP_ORDER = ['players', 'stashes', 'escrow', 'vault', 'mint', 'burn', 'pepe', 'unknown', 'book'];
   var GROUPS = { rooms: 'Pad', gangs: 'Gang', markets: 'Market' };
-  var WARN = 10000;          // the residual turns amber at 10,000 PAT a full day
+  var WARN = 10000;          // the amber line: 10,000 PAT a full day (amber() below)
   var TOP = 6;               // coloured sources in the chart
   var PAIRS = 20;            // "between vaults" rows before "Others"
   var MINUS = '−';
@@ -56,6 +57,9 @@
     return s + String(Math.round(a));
   }
   function sshort(x) { return (num(x) > 0 ? '+' : '') + short(x); }
+  /** The amber rule, one everywhere: a day is amber when |x| > 10,000; a range / total when |x| > 10,000 x its full days (a day
+   *  before a family's cutover - n/a - or still computing is not a full day). */
+  function amber(x, fullDays) { return Math.abs(num(x)) > WARN * Math.max(1, num(fullDays)); }
   function signClass(x) { var v = Math.round(num(x)); return v > 0 ? 'ef-pos' : v < 0 ? 'ef-neg' : ''; }
   function mmdd(day) { return String(day).slice(5); }
   function addDays(day, n) {
@@ -163,17 +167,19 @@
       return '<th scope="col"' + (i ? ' class="num"' : '') + '>' + esc(h) + '</th>';
     }).join('') + '</tr></thead><tbody>' + body + '</tbody></table>';
   }
-  function residualCell(R, full, cov, warnAt) {
+  function residualCell(R, full, cov, fullDays) {
     if (!full || R === null || R === undefined) return '<td class="num ef-na" title="before the cutover of ' + esc(missingText(cov)) + '">n/a (before cutover)</td>';
-    return '<td class="num' + (Math.abs(num(R)) >= warnAt ? ' ef-amber' : '') + '">' + sgn(R) + '</td>';
+    return '<td class="num' + (amber(R, fullDays) ? ' ef-amber' : '') + '">' + sgn(R) + '</td>';
   }
 
   // ── 1. the message line ──
-  function message(d) {
+  /** `clipped` (optional): the most days a range may have, when the page cut the asked range down to it */
+  function message(d, clipped) {
     if (!d || !d.days) return '';
     if (!d.days.length) return 'New York days · nothing to show: the range starts after today.';
     var last = d.days[d.days.length - 1];
     var s = 'New York days · ' + d.days[0].day + ' to ' + last.day + (last.partial ? ' · today so far' : '');
+    if (clipped) s += ' · clipped to ' + clipped + ' days';
     if (d.pending && d.pending.length) s += ' · computing ' + d.pending.length + ' older day' + (d.pending.length === 1 ? '' : 's') + ', refresh in a minute';
     return s;
   }
@@ -195,8 +201,7 @@
       var notFull = days - full;
       tile('Residual', 'n/a', days ? notFull + ' of ' + days + ' day' + (days === 1 ? '' : 's') + ' before the cutover of ' + esc(missingText(r.coverage)) : 'no days', 'ef-na');
     } else {
-      var amber = Math.abs(num(rc.residual)) > WARN * Math.max(1, full);
-      tile('Residual', sgn(rc.residual), 'unexplained after the website\'s queues ' + sgn(rc.unexplained_site), amber ? 'ef-amber' : '');
+      tile('Residual', sgn(rc.residual), 'unexplained after the website\'s queues ' + sgn(rc.unexplained_site), amber(rc.residual, full) ? 'ef-amber' : '');
     }
     return out.join('');
   }
@@ -404,12 +409,12 @@
       var full = !x.coverage || x.coverage.full;
       return '<tr class="ef-row">' + '<th scope="row">' + xbtn(id, x.day + (x.partial ? ' (so far)' : '')) + '</th>' +
         td(fmt(t.paid)) + td(fmt(t.taken)) + td(sgn(t.net), signClass(t.net)) + td(sgn(t.staking)) + td(sgn(t.treasury)) + td(fmt(t.within_moved)) +
-        residualCell(rc.residual, full, x.coverage, WARN) + '</tr>' + subRow(id, 8, dayDetail(d, x));
+        residualCell(rc.residual, full, x.coverage, 1) + '</tr>' + subRow(id, 8, dayDetail(d, x));
     }).join('');
     var r = d.range || {}, t = tot(r.players), rc = r.recon || {};
     var foot = '<tr><th scope="row">' + esc((r.days || days.length) + ' day' + ((r.days || days.length) === 1 ? '' : 's')) + '</th>' + td(fmt(t.paid)) + td(fmt(t.taken)) +
       td(sgn(t.net), signClass(t.net)) + td(sgn(t.staking)) + td(sgn(t.treasury)) + td(fmt(t.within_moved)) +
-      residualCell(rc.residual, rc.residual !== null && rc.residual !== undefined, r.coverage, WARN * Math.max(1, r.full_days || 0) + 1) + '</tr>';
+      residualCell(rc.residual, rc.residual !== null && rc.residual !== undefined, r.coverage, r.full_days) + '</tr>';
     return { body: body, foot: foot };
   }
 
@@ -645,8 +650,7 @@
     if (rc.residual === null || rc.residual === undefined) {
       s += 'Residual <b>n/a</b> (before the cutover of ' + esc(missingText(r.coverage)) + ' on ' + ((r.days || 0) - (r.full_days || 0)) + ' day(s)). ';
     } else {
-      var amber = Math.abs(num(rc.residual)) > WARN * Math.max(1, r.full_days || 0);
-      s += 'Residual R = ΔP − S = <b' + (amber ? ' class="ef-amber"' : '') + '>' + sgn(rc.residual) + '</b>. ';
+      s += 'Residual R = ΔP − S = <b' + (amber(rc.residual, r.full_days) ? ' class="ef-amber"' : '') + '>' + sgn(rc.residual) + '</b>. ';
     }
     var f = rc.inflight_site || {};
     s += 'Website queues in flight ' + sgn(f.delta) + '. Unexplained R + ΔF ' + (rc.unexplained_site === null || rc.unexplained_site === undefined ? 'n/a' : '<b>' + sgn(rc.unexplained_site) + '</b>') + '.';
@@ -658,9 +662,10 @@
     var h = [], M = L(d).meaning || {};
     var bc = rc.by_cat || [];
     h.push('<h3>By category</h3>');
+    if (bc.length) h.push('<p class="adm-help">Wallet = the wallet side, Holders = stashes and escrow, Vaults = the vault side; Difference = Wallet + Holders − Vaults.</p>');
     h.push(bc.length ? '<div class="adm-tbl"><table data-nofilter aria-label="Differences by category"><thead><tr><th scope="col">Category</th><th scope="col" class="num">Wallet</th><th scope="col" class="num">Holders</th><th scope="col" class="num">Vaults</th><th scope="col" class="num">Difference</th><th scope="col">Usual meaning</th></tr></thead><tbody>' +
       bc.map(function (x) {
-        return '<tr><td>' + esc(catLabel(d, x[0])) + '</td>' + td(sgn(x[1])) + td(sgn(x[2])) + td(sgn(x[3])) + td(sgn(x[4]), Math.abs(num(x[4])) >= WARN ? 'ef-amber' : '') + '<td>' + esc(M[x[0]] || '—') + '</td></tr>';
+        return '<tr><td>' + esc(catLabel(d, x[0])) + '</td>' + td(sgn(x[1])) + td(sgn(x[2])) + td(sgn(x[3])) + td(sgn(x[4]), amber(x[4], r.full_days) ? 'ef-amber' : '') + '<td>' + esc(M[x[0]] || '—') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="adm-help">Every category matches: what the wallets saw is what the vaults and holders saw.</p>');
     var legend = Object.keys(M).map(function (c) { return '<li><b>' + esc(plainOf(catLabel(d, c))) + '</b>: ' + esc(M[c]) + '</li>'; }).join('');
     if (legend) h.push('<details class="adm-adv"><summary>What a difference usually means</summary><div class="adm-adv-body"><ul class="adm-list">' + legend + '</ul></div></details>');
@@ -669,7 +674,8 @@
       '. Unmapped flow names: <b>' + fmt(um.n) + '</b>' + (num(um.n) ? ' (' + fmt(um.amount) + ' PAT)' : '') + '.</p>');
     var sp = rc.supply || {}, gap = num(sp.gap);
     h.push('<p class="ef-dl">Supply: the site\'s holders changed <b>' + sgn(sp.site_delta) + '</b>; expected <b>' + sgn(sp.expected) +
-      '</b> (mints ' + fmt(rc.mints) + ' − burns ' + fmt(rc.burns) + ' + Pepe-local out ' + fmt(rc.pepe_out) + ' − in ' + fmt(rc.pepe_in) + ', plus the unknown and the residual); gap ' +
+      '</b> (mints ' + fmt(rc.mints) + ' − burns ' + fmt(rc.burns) + ', from Pepe-local ' + fmt(rc.pepe_out) + ' · to Pepe-local ' + fmt(rc.pepe_in) +
+      ', plus the unknown, the residual and cutover corrections); gap ' +
       '<span class="adm-pill ' + (gap ? 'bad' : 'ok') + '">' + sgn(gap) + '</span>.</p>');
     var cov = r.coverage || { full: true, missing: [] };
     h.push('<p class="ef-dl">' + (cov.full ? 'Coverage: every day is after every family\'s cutover (pools, escrow, stashes, lotto, gangs, capital are on the site), so each day has a residual.'
@@ -679,12 +685,22 @@
   }
 
   // ── the page ──
+  /** location.search -> {name: value}; a value that isn't valid percent-encoding (?from=%E0%A4%A) is '' (the default range) */
+  function query(search) {
+    var q = {};
+    String(search || '').replace(/^\?/, '').split('&').forEach(function (p) {
+      var i = p.indexOf('='), k = i < 0 ? p : p.slice(0, i), v = i < 0 ? '' : p.slice(i + 1);
+      if (!k) return;
+      try { q[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { try { q[decodeURIComponent(k)] = ''; } catch (e2) { /* a bad name: skipped */ } }
+    });
+    return q;
+  }
   function boot(win) {
     var doc = win.document, $ = function (id) { return doc.getElementById(id); };
     var card = $('flows-range');
     if (!card || !$('efTiles')) return;
     var today = card.getAttribute('data-today'), MAXD = +card.getAttribute('data-max') || 92;
-    var st = { from: null, to: null, preset: null, chart: 'net', dia: 'net', data: null, retries: 0, timer: null, seq: 0 };
+    var st = { from: null, to: null, preset: null, chart: 'net', dia: 'net', data: null, retries: 0, timer: null, seq: 0, clipped: false };
     var DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
     function store(k, v) { try { if (v === undefined) return win.localStorage.getItem(k); win.localStorage.setItem(k, v); } catch (e) { return null; } return null; }
     function setPreset(n) {
@@ -700,11 +716,10 @@
     function msg(t, cls) { var m = $('efMsg'); m.className = 'adm-msg' + (cls ? ' ' + cls : ''); m.textContent = t; }
 
     // the first range: ?from=&to=, else the last preset, else 14 days
-    var q = {};
-    String(win.location.search || '').replace(/^\?/, '').split('&').forEach(function (p) { var kv = p.split('='); if (kv[0]) q[kv[0]] = decodeURIComponent(kv[1] || ''); });
+    var q = query(win.location.search);
     if (DAY_RE.test(q.from || '') && DAY_RE.test(q.to || '') && q.from <= q.to) {
       var to0 = q.to > today ? today : q.to, from0 = q.from;
-      if (spanDays(from0, to0) > MAXD) from0 = addDays(to0, -(MAXD - 1));
+      if (spanDays(from0, to0) > MAXD) { from0 = addDays(to0, -(MAXD - 1)); st.clipped = true; }
       setRange(from0, to0);
       var pn = to0 === today ? [7, 14, 30, 90].filter(function (n) { return addDays(today, -(n - 1)) === from0; })[0] : null;
       setPreset(pn || null);
@@ -735,9 +750,10 @@
         ? 'Every source\'s paid (' + a + ') and taken (' + b + ') over the range, through players in the middle. Widths follow the amounts; small sources are merged into Others.'
         : 'Sources that paid players more than they took (' + a + ') → players → sources that took more than they paid (' + b + '), over the range. Widths follow the amounts; small sources are merged into Others.';
     }
+    function line(d) { return message(d, st.clipped ? MAXD : 0); }
     function render(d) {
       st.data = d;
-      msg(message(d));
+      msg(line(d));
       $('efTiles').innerHTML = tiles(d);
       $('efTilesNote').textContent = d.days.length ? TILES_NOTE : '';
       drawChart();
@@ -765,7 +781,7 @@
           // a retry (older days still computing) redraws only when it brought other days - and then keeps the rows the owner opened
           // and where each table was scrolled; with the same days only the message changes
           var act = retryAction(retry ? st.data : null, b);
-          if (act === 'message') msg(message(b));
+          if (act === 'message') msg(line(b));
           else if (act === 'keep') { var v = viewState(doc); render(b); restoreView(doc, v, toggle); }
           else render(b);
           if (b.pending && b.pending.length && st.retries < 5) { st.retries++; st.timer = win.setTimeout(function () { load(true); }, 60000); }
@@ -779,7 +795,7 @@
         var n = +b.getAttribute('data-days');
         setPreset(n); store('ef.preset', String(n));
         setRange(addDays(today, -(n - 1)), today);
-        st.retries = 0; load();
+        st.retries = 0; st.clipped = false; load();
       });
     });
     $('efForm').addEventListener('submit', function (e) {
@@ -792,7 +808,7 @@
       if (spanDays(f, t) > MAXD) { f = addDays(t, -(MAXD - 1)); clipped = true; }
       setPreset(t === today ? [7, 14, 30, 90].filter(function (n) { return addDays(today, -(n - 1)) === f; })[0] || null : null);
       setRange(f, t);
-      st.retries = 0; load();
+      st.retries = 0; st.clipped = clipped; load();
       if (clipped) msg('At most ' + MAXD + ' days: showing ' + f + ' to ' + t + '…');
     });
     // chart / diagram toggles
@@ -867,5 +883,6 @@
 
   return { boot: boot, fmt: fmt, sgn: sgn, short: short, addDays: addDays, spanDays: spanDays, bySource: bySource, message: message, tiles: tiles, chart: chart,
            playersTable: playersTable, sourcesTable: sourcesTable, diagram: diagram, pairsList: pairsList, vaultsTable: vaultsTable, reconLine: reconLine,
-           reconMore: reconMore, dayDetail: dayDetail, TILES_NOTE: TILES_NOTE, retryAction: retryAction, viewState: viewState, restoreView: restoreView };
+           reconMore: reconMore, dayDetail: dayDetail, TILES_NOTE: TILES_NOTE, retryAction: retryAction, viewState: viewState, restoreView: restoreView,
+           query: query, amber: amber };
 });

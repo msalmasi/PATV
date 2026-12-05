@@ -190,7 +190,17 @@ const PEPE_WHYS = ["!reserve pay", "room payout: owner", "room payout: regulars"
   "mint: lotto jackpot carry-over", "fortknox migration", "vault econ seed", "vault fed loan", "vault fed loans", "pad vault transfer", "vault deposit",
   "room vault migration", "reserve fund", "heist buy-ins", "heist loot", "turf spill", "convoy", "reserve auto-top-up", "activity top-up pool",
   "room payouts", "room games: raffle", "room games: mic_hourly", "room games: pictionary", "room_upkeep", "turf", "turf_tick", "say refunds",
-  "room vault refunds", "imagine refunds", "camsurcharge refunds", "voice refunds"];
+  "room vault refunds", "imagine refunds", "camsurcharge refunds", "voice refunds",
+  // Room Wars' vault / pad legs (pepe_roomwars._rw_tx_run: a leg's flow, else "room wars"; _rv_credit's flow "room_wars"), the turf
+  // season's releases (pepe_turfseason), the pads' cap excess, the gang store's gone-gang credits, the recipe's returns and the
+  // staging rehearsals - the bot's why= / "flow": literals at 6929ffa0
+  "room wars", "room_wars", "room wars bounty", "room wars police raid", "room wars disband dust", "room wars (gang gone)",
+  "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice", "room vault overflow",
+  "turf tills (released)", "turf convoy cargo (released)", "turf stake (no holder left)", "turf stake (member unreachable)",
+  "turf season pot (no next season)", "gang disband (member unreachable)", "gang withdrawal (member unreachable)", "turf (gang gone)",
+  "room payout returned", "activity_rewards returned", "room games: raffle returned", "beg returned", "say refund shortfall",
+  "launchpad grant", "launchpad match", "room vault follows its pad", "room wars rehearsal (staging)", "activity pool rehearsal (staging)",
+  "recipe rehearsal (staging)", "rehearsal: staging's float for prod's queued stakes", "staging test house profit", "replay house profit"];
 
 // the site's own flow literals, read from the code (not a curated list): boosts.KIND_FLOW, premium's routing rows (DEFAULTS.routes)
 // and every `flow: "<x>"` / `const FLOW = "<x>"` / "fortknox:<x>" / "incentives:<x>" / `room:<x>:${...}` literal, plus the flows the
@@ -224,6 +234,10 @@ function codeFlows() {
   const kf = /const KIND_FLOW = Object\.freeze\(\{([^}]*)\}\)/.exec(fs.readFileSync(path.join(repo, "boosts.js"), "utf8"));
   assert.ok(kf, "boosts.js KIND_FLOW");
   for (const m of kf[1].matchAll(/:\s*"([a-z_]+)"/g)) add(m[1], "boosts.js KIND_FLOW");
+  // the incentive budget's /spend flows (policy/budget.js SPEND_FLOWS: Pepe's _fund_pay flows, the launchpad's grant and match)
+  const sf = /const SPEND_FLOWS = Object\.freeze\(\{([\s\S]*?)\n\}\);/.exec(fs.readFileSync(path.join(repo, "policy", "budget.js"), "utf8"));
+  assert.ok(sf, "policy/budget.js SPEND_FLOWS");
+  for (const m of sf[1].matchAll(/^\s*([a-z_]+):\s*\{/gm)) add(m[1], "policy/budget.js SPEND_FLOWS");
   const pr = /\broutes: \{([\s\S]*?)\}\s*,?\s*\n\}\);/.exec(fs.readFileSync(path.join(repo, "premium.js"), "utf8"));
   assert.ok(pr, "premium.js DEFAULTS.routes");
   for (const m of pr[1].matchAll(/\b([a-z_]+): \[\[/g)) add(m[1], "premium.js routes");
@@ -235,7 +249,8 @@ test("FLOW_CAT inventory, from the code: every flow the site's own modules move 
   assert.ok(found.size >= 50, `read ${found.size} flow literals`);
   const miss = ["incentives:casino_mtt", "stage_slot", "pad_cosmetics", "quotes", "stickers", "soundboard_pack", "soundboard_legend", "prime_time",
                 "prime_plus", "season_pass", "challenge", "challenge_hold", "creators", "fortknox:pad_create", "feed_post", "shop_fee", "shop_fee_refund",
-                "bot_cleanup", "stale_reclaim", "mint:donation", "incentives:launchpad_welcome", "gang_deposit", "gang_disband"].filter((f) => !found.has(f));
+                "bot_cleanup", "stale_reclaim", "mint:donation", "incentives:launchpad_welcome", "gang_deposit", "gang_disband", "launchpad_grant",
+                "launchpad_match", "turf_season"].filter((f) => !found.has(f));
   assert.deepEqual(miss, [], "the scan sees these");
   const bad = [];
   for (const [f, where] of found) {
@@ -266,6 +281,26 @@ test("S3: a mic challenge prize is never a room payout (rule P-1); its hold and 
   assert.deepEqual([R.flowCat("challenge").cat, R.flowCat("challenge").cp], ["room_payouts", "out"]);
   assert.deepEqual([R.flowCat("challenge_hold").cat, R.flowCat("challenge_hold").cp], ["room_payouts", "vault"]);
   assert.deepEqual([R.flowCat("mic challenge prizes").cat, R.flowCat("mic challenge prizes").cp], ["room_payouts", "out"], "Pepe's own debit before E-8");
+});
+
+test("Room Wars and the turf season: Pepe's vault / pad legs are Pepe-local (P-3's side), never unmapped; derived whys take their flow's category", () => {
+  for (const f of ["room wars", "room_wars", "room wars bounty", "room wars disband dust", "room wars (gang gone)", "room_war_slash", "room gang slice",
+                   "turf tills (released)", "turf (gang gone)", "room vault overflow"]) {
+    assert.deepEqual([R.flowCat(f).cat, R.flowCat(f).cp, R.flowCat(f).known], ["heists", "pepe", true], f);
+    assert.equal(R.safeName(f), f, f + " may leave the server");
+  }
+  // "<f> returned": the payout's return is taken back from players; a refund shortfall is paid to them; a stash's refused leg is vault-side
+  assert.deepEqual([R.flowCat("activity_rewards returned").cat, R.flowCat("activity_rewards returned").cp], ["chat_bonus", "in"]);
+  assert.deepEqual([R.flowCat("room games: raffle returned").cat, R.flowCat("room games: raffle returned").cp], ["room_games", "in"]);
+  assert.equal(R.safeName("room games: raffle returned"), "room games: raffle returned");
+  assert.deepEqual([R.flowCat("say refund shortfall").cat, R.flowCat("say refund shortfall").cp], ["commands", "out"]);
+  const st = R.flowCat("waterfall stakers (returned: stash 12 closed)");
+  assert.deepEqual([st.cat, st.cp, st.known], ["treasury", "vault", true]);
+  assert.equal(R.safeName("waterfall stakers (returned: stash 12 closed)"), "other", "a stash id never leaves");
+  assert.deepEqual([R.flowCat("room payout returned").cat, R.flowCat("room payout returned").cp], ["room_payouts", "pepe"]);
+  assert.equal(R.flowCat("xyz returned").known, false, "only a known flow's return");
+  assert.equal(R.flowCat("convoy returned").cp, "p23", "a pattern flow keeps its pattern");
+  assert.deepEqual([R.flowCat("launchpad_grant").cat, R.flowCat("launchpad_match").cp], ["policy", "vault"]);
 });
 
 test("FLOW_CAT inventory: every routing key, site flow and Pepe why maps to a category", () => {

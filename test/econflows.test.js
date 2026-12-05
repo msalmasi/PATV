@@ -7,7 +7,9 @@
 //   J  privacy                                K  claims                                         L  bookkeeping
 //   M  coverage                               N  the wallet overrides                           O  unmapped flows, P-1 with gc-rw keys
 // and the vault-table review's cases: S1 a disbanded gang (pools row deleted) on a recompute, S2 a spilled turf-inbox leg, S3 mic
-// challenge prizes, P3-3 Pepe's B-4 House adjusts, S5 no scan of reserve_claims
+// challenge prizes, P3-3 Pepe's B-4 House adjusts, S5 no scan of reserve_claims; the follow-ups: Room Wars' own vault / pad legs
+// (Pepe-local, none unmapped), the live memo per list of days (S8), single-flight across a request's runs and no raw member key in
+// a range (S10), an older day's turf-inbox flows and keys kept on a recompute (S9)
 // It also keeps test/fixtures/econflows-sample.json (the 14-day answer with every part and members) in step: the page and Pepe's
 // tests read it. ECONFLOWS_WRITE_SAMPLE=1 rewrites it.
 //   NODE_PATH=G:/PATV/node_modules node --test test/econflows.test.js
@@ -303,6 +305,52 @@ test("H: the cache - a closed day once, a REV bump, the live memo, the grace, pe
   assert.deepEqual(a.docs[0].recon, b.docs[0].recon);
 });
 
+test("H: the live memo is per list of days - overlapping requests in the grace never answer each other's, today is never dropped", async () => {
+  // 00:20 New York on 12-05: 12-04 is still live (the grace) and 12-05 is today
+  clock = Date.parse("2026-12-05T05:20:00Z");
+  EF._resetLive();
+  const Y = "2026-12-04", T = "2026-12-05";
+  try {
+    // A asks to = yesterday, B yesterday..today, together; B's compute is held until C has started. C (yesterday..today) starts the
+    // moment A resolves - before the fix it got A's docs (one memo slot: B had taken the key, A's finally cleared B's promise)
+    const { getQuery: gq } = require(path.join(repo, "dbUtils"));
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const pA = EF.getDays([Y]);
+    EF._setQuery((sql, params) => gate.then(() => gq(sql, params)));
+    const pB = EF.getDays([Y, T]);
+    EF._setQuery(null);
+    const pC = pA.then(() => { const c = EF.getDays([Y, T]); release(); return c; });
+    const [a, b, c] = await Promise.all([pA, pB, pC]);
+    assert.deepEqual(a.docs.map((d) => d.day), [Y]);
+    assert.deepEqual(b.docs.map((d) => d.day), [Y, T]);
+    assert.deepEqual(c.docs.map((d) => d.day), [Y, T], "C has today");
+    assert.equal(c.docs[1], b.docs[1], "C shared B's compute");
+  } finally {
+    EF._setQuery(null);
+    EF._resetLive();
+    clock = NOW;
+  }
+});
+
+test("H: single-flight covers every run of a request - a day of its second run, asked meanwhile, is computed once", async () => {
+  // two runs (11-25, then 11-22): the second request asks for 11-22 while the first computes 11-25
+  await runQuery("DELETE FROM econ_flow_days WHERE day IN ('2026-11-22', '2026-11-25')");
+  const c0 = EF._counters.computed;
+  const [a, b] = await Promise.all([EF.getDays(["2026-11-22", "2026-11-25"]), EF.getDays(["2026-11-22"])]);
+  assert.equal(EF._counters.computed, c0 + 2, "11-22 once");
+  assert.deepEqual(b.docs[0].recon, a.docs[0].recon);
+  assert.deepEqual(b.docs[0].recon, day(R14, "2026-11-22").recon);
+});
+
+test("S10: a range's members never fall back to a raw pad / gang key", () => {
+  const doc = (k) => ({ day: "2026-11-01", coverage: { full: true, missing: [] },
+                        vaults: { rooms: { open: 5, close: 7, rows: [], members: { [k]: { open: 5, close: 7, in: 2, out: 0, n: 1 }, "room:known": { open: 0, close: 0, in: 1, out: 1, n: 2 } } } } });
+  const r = EF.rangeOf([doc("room:raw-pad-key")], ["vaults"], new Map([["room:known", "p:abc123"]]));
+  assert.deepEqual(Object.keys(r.vaults.rooms.members), ["p:abc123"]);
+  assert.ok(!JSON.stringify(r).includes("raw-pad-key"));
+});
+
 test("H: a day older than 29 days keeps its cached in-flight values on a recompute", async () => {
   const r0 = await EF.serve({ from: "2026-10-27", to: "2026-10-27" });
   assert.equal(r0.days[0].recon.inflight_site.close, -40000);
@@ -317,6 +365,37 @@ test("H: a day older than 29 days keeps its cached in-flight values on a recompu
   } finally {
     await runQuery(`INSERT INTO reserve_claims (claimId, flow, userId, type, amount, created, settled, queued, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                    [row.claimId, row.flow, row.userId, row.type, row.amount, row.created, row.settled, row.queued, row.paid_at]);
+  }
+});
+
+test("S9: a day older than 29 days keeps its turf-inbox flows (players -> Pepe-local) and its spills' inbox keys on a recompute", async () => {
+  await runQuery("DELETE FROM econ_flow_days WHERE day = '2026-11-14'");
+  const r0 = (await EF.serve({ from: "2026-11-14", to: "2026-11-14" })).days[0];
+  assert.deepEqual(r0.players.src, [["pepe", "commands", 0, 10000, 1]]);
+  // 36 days later the inbox row is pruned (30 days after it was applied); a REV bump recomputes the day
+  const row = (await getQuery("SELECT * FROM turf_inbox WHERE key = 'rt-rt-rs14-0'"))[0];
+  await runQuery("DELETE FROM turf_inbox WHERE key = 'rt-rt-rs14-0'");
+  await runQuery("UPDATE econ_flow_days SET rev = 0 WHERE day = '2026-11-14'");
+  clock = Date.parse("2026-12-20T17:00:00Z");
+  try {
+    const c0 = EF._counters.computed;
+    const r1 = (await EF.serve({ from: "2026-11-14", to: "2026-11-14" })).days[0];
+    assert.equal(EF._counters.computed, c0 + 1, "recomputed");
+    for (const k of ["players", "vaults", "matrix", "recon"]) assert.deepEqual(r1[k], r0[k], `the same ${k}`);
+    // and again (the kept values are stored with the recompute)
+    await runQuery("UPDATE econ_flow_days SET rev = 0 WHERE day = '2026-11-14'");
+    const r2 = (await EF.serve({ from: "2026-11-14", to: "2026-11-14" })).days[0];
+    for (const k of ["players", "vaults", "matrix", "recon"]) assert.deepEqual(r2[k], r0[k], `the same ${k}, twice`);
+    // a day inside the 29 days reads the rows: without the row the inbox flow is gone
+    clock = NOW;
+    await runQuery("UPDATE econ_flow_days SET rev = 0 WHERE day = '2026-11-14'");
+    const r3 = (await EF.serve({ from: "2026-11-14", to: "2026-11-14" })).days[0];
+    assert.notDeepEqual(r3.players.src, r0.players.src);
+  } finally {
+    clock = NOW;
+    await runQuery(`INSERT INTO turf_inbox (key, route_key, i, flow, dest, amount, created, applied_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                   [row.key, row.route_key, row.i, row.flow, row.dest, row.amount, row.created, row.applied_at]);
+    await runQuery("DELETE FROM econ_flow_days WHERE day = '2026-11-14'");
   }
 });
 
@@ -547,6 +626,19 @@ test("P3-3: Pepe's House adjusts named by B-4 - the convoy's heist buy-ins and a
   assert.deepEqual(d.players.src, [["house", "heists", 8000, 15000, 2]]);
   assert.deepEqual([d.recon.residual, d.recon.by_cat, d.recon.pepe_in, d.recon.pepe_out], [0, [], 0, 0]);
   // the source the bullseye's row carries isn't a players flow: still Pepe-local (10-31, test K)
+});
+
+test("Room Wars: Pepe's vault and pad legs (bounty, police raid, slash, gang slice, disband dust, gone gang, the default why) are Pepe-local, none unmapped", async () => {
+  const d = (await EF.serve({ from: "2026-11-17", to: "2026-11-17" })).days[0];
+  assert.deepEqual(d.recon.unmapped_flows, { n: 0, amount: 0 });
+  assert.deepEqual(d.vaults.heist.rows, [["pepe", "", "heists", "room wars bounty", 0, 6000, 1], ["pepe", "", "heists", "room wars police raid", 6000, 0, 1]]);
+  assert.deepEqual(d.vaults.reserve.rows, [["pepe", "", "heists", "room wars", 0, 2001, 1], ["pepe", "", "heists", "room wars (gang gone)", 2000, 0, 1],
+                                           ["pepe", "", "heists", "room wars disband dust", 1, 0, 1]]);
+  assert.deepEqual(d.vaults.rooms.rows, [["pepe", "", "heists", "room gang slice", 0, 2000, 1], ["pepe", "", "heists", "room_war_slash", 2000, 0, 1]]);
+  assert.deepEqual(d.vaults.gangs.rows, [["pepe", "", "heists", "room wars", 6000, 0, 1], ["pepe", "", "heists", "turf", 0, 6000, 1]]);
+  assert.ok(d.matrix.every(([f, t]) => f === "pepe" || t === "pepe"), "every move goes through Pepe-local");
+  assert.deepEqual([d.players.src, d.recon.residual, d.recon.supply.gap], [[["pepe", "heists", 6000, 6000, 3]], 0, 0],
+                   "the wallet side (room-war-bounty, turf-claim) is Pepe-local's too");
 });
 
 test("S5: no read of reserve_claims scans the table (the likeness return's siblings come through reserve_claims_queue)", async () => {

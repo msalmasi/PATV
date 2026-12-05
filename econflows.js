@@ -155,7 +155,7 @@ function edge(D, from, to, amt) {
   D.matrix.set(k, (D.matrix.get(k) || 0) + amt);
 }
 /** Players view: a flow between a source and the player side. `a` = PAT INTO the source (+ taken, - paid). */
-function srcPiece(D, src, a, cat, name, origin) {
+function srcPiece(D, src, a, cat, name, origin, n = 1) {
   if (!a) return;
   if (cat === "staking") {
     if (a < 0) D.staking.in += -a; else D.staking.out += a;
@@ -170,7 +170,7 @@ function srcPiece(D, src, a, cat, name, origin) {
     let s = D.src.get(k);
     if (!s) D.src.set(k, (s = [0, 0, 0]));
     if (a < 0) s[0] += -a; else s[1] += a;
-    s[2] += 1;
+    s[2] += n;
   }
   if (origin !== "wallet") cat3(D, cat)[2] += -a;
 }
@@ -219,11 +219,11 @@ function piece(D, holder, member, amount, cp, cpKey, cat, name, origin) {
   if (ps && holder !== "wallets" && cp !== "book") cat3(D, cat)[1] += amount;
 }
 /** A flow between the wallets and Pepe-local that no site holder records (an applied turf-inbox leg, rule P-1's late cargo). */
-function pepeWalletFlow(D, intoPepe, cat, name, origin) {
+function pepeWalletFlow(D, intoPepe, cat, name, origin, n = 1) {
   if (!intoPepe) return;
   if (intoPepe > 0) { D.pepeIn += intoPepe; edge(D, "wallets", "pepe", intoPepe); }
   else { D.pepeOut += -intoPepe; edge(D, "pepe", "wallets", -intoPepe); }
-  srcPiece(D, "pepe", intoPepe, cat, name, origin);
+  srcPiece(D, "pepe", intoPepe, cat, name, origin, n);
 }
 
 // ── pro-rata pairing ──
@@ -313,6 +313,7 @@ function coverageOf(ev, dayStart, dayEnd) {
 // ── the compute ──
 const SPLIT_RE = /^(.+):(in|out|ovf)$/;
 const PAIR_FAMILY_RE = /^(fedgrant|fedloan|flrepay|donret|wf|tr|mo|xfer|fed)-/;
+const OVF_FLOW = "room vault overflow";       // pepe_roomvault TAG_OVF
 const MINT_FLOWS = new Set(["fed-mint", "automint", "admin-mint", "mint: lotto jackpot carry-over", "reserve auto-top-up"]);
 const roomsRe = /^room payouts$|^room payout: (?!gang$)/;
 const BAND_NAME = { p2p: "between players", escrow: "through escrow", stash: "stash deposits and withdrawals" };
@@ -323,7 +324,8 @@ const halfBase = (k) => SPLIT_RE.exec(k)[1].replace(/^rv-/, "");
 /**
  * Compute the days of one contiguous span. -> {docs: Map day -> internal doc, carry: the balances at the span's start (for the
  * next, older span)}. opts: {q, carry (balances at the span's end - skips the "balance now" reads), collect ({types, unmapped}: the
- * CLI's debug lists: wallet types no rule matched, unmapped flows), stats ({nowReads, order})}.
+ * CLI's debug lists: wallet types no rule matched, unmapped flows), stats ({nowReads, order}), keepInbox (Map day -> a cached doc's
+ * _inbox {toPepe: [[cat, amount, n]], keys}: that day's turf-inbox flows and inbox keys, used instead of the pruned rows - S9)}.
  */
 async function computeSpan(days, opts = {}) {
   const q = opts.q || defaultQ;
@@ -595,7 +597,22 @@ async function computeSpan(days, opts = {}) {
   for (const h of botHit.values()) if (/^rt-/.test(String(h.ref || ""))) rtKeys.push(String(h.ref));
   const inboxSet = new Set();
   if (rtKeys.length) for (const r of await byKeys(q, "turf_inbox", "key", rtKeys.flatMap(inboxCands), "key")) inboxSet.add(String(r.key));
-  const inboxSub = (k) => inboxCands(k).some((c) => inboxSet.has(c));
+  // S9: an older day's inbox keys come from its cached doc (the inbox rows are pruned 30 days after they were applied)
+  const keepInbox = new Map();
+  for (const [day, v] of opts.keepInbox || []) {
+    const d = days.indexOf(day);
+    if (d < 0 || !v || !Array.isArray(v.toPepe) || !Array.isArray(v.keys)) continue;
+    keepInbox.set(d, v);
+    for (const key of v.keys) inboxSet.add(String(key));
+  }
+  // per day: the inbox keys that decided a leg and the inbox legs' flows (cached with the doc, for the recompute of an older day)
+  const inboxUsed = days.map(() => ({ keys: new Set(), toPepe: new Map() }));
+  const inboxSub = (k, d) => {
+    const c = inboxCands(k).find((x) => inboxSet.has(x));
+    if (c === undefined) return false;
+    if (d >= 0 && d < n) inboxUsed[d].keys.add(c);
+    return true;
+  };
 
   // ── 5. classify ──
   const P = (L, amount, cp, cpKey, cat, name, origin) => piece(A[L.d], L.holder, L.member, amount, cp, cpKey, cat, name, origin);
@@ -682,7 +699,9 @@ async function computeSpan(days, opts = {}) {
   };
 
   for (const g of groups.values()) {
-    const L = g.legs.find((l) => l.src === "pool") || g.legs[0];
+    // a pad credit's cap excess (Pepe's "rv-<key>:ovf" to Fort Knox, flow "room vault overflow" outside a routed charge) never
+    // names its group: the credit's own leg does
+    const L = g.legs.find((l) => l.src === "pool" && l.flow !== OVF_FLOW) || g.legs.find((l) => l.src === "pool") || g.legs[0];
     const k = L.src === "pool" ? L.key : g.id;
     const kind = L.kind;
     // book: cutovers, rollbacks, imports, rehearsals
@@ -706,7 +725,7 @@ async function computeSpan(days, opts = {}) {
       const fc = R.flowCat(L.flow);
       if (!fc.known) unmapped(L, g);
       // inside an applied turf-inbox leg (a spill to a vault): Pepe-local -> the vault; any other keyed route leg: the players'
-      if (inboxSub(g.id)) settleGroup(g, ["pepe", ""], fc.known ? fc.cat : "heists", L.flow);
+      if (inboxSub(g.id, L.d)) settleGroup(g, ["pepe", ""], fc.known ? fc.cat : "heists", L.flow);
       else settleGroup(g, ["players", ""], fc.cat, L.flow);
       continue;
     }
@@ -868,7 +887,7 @@ async function computeSpan(days, opts = {}) {
       // applied turf-inbox leg (its ref) it stays Pepe-local: the inbox leg already took the players' PAT to Pepe-local
       const hit = botHit.get(L);
       const fc = hit ? R.flowCat(String(hit.source || "")) : null;
-      if (fc && fc.known && (fc.cp === "in" || fc.cp === "out") && !inboxSub(hit.ref)) { P(L, a, "players", "", fc.cat, String(hit.source)); continue; }
+      if (fc && fc.known && (fc.cp === "in" || fc.cp === "out") && !inboxSub(hit.ref, L.d)) { P(L, a, "players", "", fc.cat, String(hit.source)); continue; }
       P(L, a, "pepe", "", fc && fc.known ? fc.cat : "other", botName.get(L) || "pepe adjust");
       continue;
     }
@@ -978,13 +997,21 @@ async function computeSpan(days, opts = {}) {
     if (r.state === "expired") piece(A[de], "auto_escrow", null, -amt, "vault", "incentives", "chat_bonus", "auto escrow");
     else piece(A[de], "auto_escrow", null, -amt, "players", "", "chat_bonus", "auto escrow");
   }
-  // turf inbox: an applied leg is the players' PAT going to Pepe-local (when he applied it)
+  // turf inbox: an applied leg is the players' PAT going to Pepe-local (when he applied it); an older day takes its cached flows
+  const inboxFlow = (d, cat, amount, k = 1) => {
+    pepeWalletFlow(A[d], amount, cat, "turf inbox", "inbox", k);
+    const fk = cat + "\t" + Math.sign(amount);
+    const f = inboxUsed[d].toPepe.get(fk) || [cat, 0, 0];
+    f[1] += amount; f[2] += k;
+    inboxUsed[d].toPepe.set(fk, f);
+  };
   for (const r of inbox) {
     if (r.applied_at == null) continue;
     const d = dayOf(Number(r.applied_at));
-    if (d < 0) continue;
-    pepeWalletFlow(A[d], int(r.amount), R.flowCat(r.flow).cat, "turf inbox", "inbox");
+    if (d < 0 || keepInbox.has(d) || !int(r.amount)) continue;
+    inboxFlow(d, R.flowCat(r.flow).cat, int(r.amount));
   }
+  for (const [d, v] of keepInbox) for (const [cat, amount, k] of v.toPepe) if (int(amount)) inboxFlow(d, String(cat), int(amount), Math.max(1, int(k)));
   // rules P-1 / P-2 per day
   for (let d = 0; d < n; d++) {
     const D = A[d], X = deferred[d];
@@ -1099,7 +1126,9 @@ async function computeSpan(days, opts = {}) {
     const autoBal = (t) => autoRows.reduce((s, r) => s + (Number(r.earned_at) < t && (r.done_at == null || Number(r.done_at) >= t) ? int(r.amount) : 0), 0);
     const autoOpen = autoBal(bounds[d]), autoClose = autoBal(bounds[d + 1]);
     const cov = coverageOf(ev, bounds[d], bounds[d + 1]);
-    docs.set(days[d], assemble(days[d], D, b, { escOpen, escClose, autoOpen, autoClose }, F[d], F[d + 1], cov));
+    const doc = assemble(days[d], D, b, { escOpen, escClose, autoOpen, autoClose }, F[d], F[d + 1], cov);
+    doc._inbox = { toPepe: [...inboxUsed[d].toPepe.values()], keys: [...inboxUsed[d].keys].sort() };
+    docs.set(days[d], doc);
   }
   return { docs, carry: carryOut };
 }
@@ -1317,7 +1346,8 @@ function rangeOf(docs, parts, memberIds = null) {
         if (x.members && memberIds && !(R.HOLDERS[h] && R.HOLDERS[h].noMembers)) {
           y.members = y.members || {};
           for (const [mk0, m] of Object.entries(x.members)) {
-            const mk = memberIds.get(mk0) || mk0;
+            const mk = memberIds.get(mk0);
+            if (!mk) continue;                 // never the raw pad / gang key: a member without an id is left out
             const z = y.members[mk] || (y.members[mk] = { open: m.open, close: m.close, in: 0, out: 0, n: 0 });
             z.close = m.close; z.in += m.in; z.out += m.out; z.n += m.n;
           }
@@ -1370,7 +1400,7 @@ function init() {
 }
 const Q = () => cfg.q || defaultQ;
 const flight = new Map();       // day -> promise (requests and the job share it)
-const live = { at: 0, key: "", docs: null, p: null };
+const live = new Map();          // the live days' list ("<day>,<day>") -> {at, docs, p}: one memo per list
 const counters = { computed: 0, spans: 0 };
 const isClosed = (day, t) => t >= JF.nyMidnight(JF.nextDay(day)) + GRACE_MS;
 
@@ -1388,6 +1418,16 @@ async function cached(days) {
 async function store(doc) {
   const { runQuery } = require("./dbUtils");
   await runQuery("INSERT OR REPLACE INTO econ_flow_days (day, rev, computed_at, doc) VALUES (?, ?, ?, ?)", [doc.day, R.REV, now(), JSON.stringify(doc)]);
+}
+/** S9: a day older than 29 days computes its turf-inbox flows (players -> Pepe-local) and the inbox keys that made its spills
+ *  Pepe-local from its cached doc - the inbox rows behind them are pruned 30 days after they were applied. -> Map day -> _inbox */
+function oldInbox(run, old, t) {
+  const m = new Map();
+  for (const d of run) {
+    const o = (old.get(d) || {}).doc;
+    if (o && o._inbox && daysBetween(d, JF.nyDay(t)) > F_KEEP_DAYS) m.set(d, o._inbox);
+  }
+  return m;
 }
 /** A day older than 29 days keeps its cached in-flight values (the claims / intents / inbox rows behind them are pruned at 30). */
 function keepOldF(doc, old, t) {
@@ -1417,7 +1457,8 @@ async function computeClosed(list, opts = {}) {
     if (last && JF.nextDay(last[last.length - 1]) === d) last.push(d); else runs.push([d]);
   }
   runs.reverse();
-  for (const run of runs) {
+  // every run's days are in flight before the first one computes: a request for a later run's day waits for it, never computes it
+  const plan = runs.map((run) => {
     let resolve, reject;
     const p = new Promise((a, b) => { resolve = a; reject = b; });
     p.catch(() => {});
@@ -1428,10 +1469,17 @@ async function computeClosed(list, opts = {}) {
       per.set(d, dp);
       flight.set(d, dp);
     }
+    return { run, resolve, reject, per };
+  });
+  const land = (x) => { for (const d of x.run) if (flight.get(d) === x.per.get(d)) flight.delete(d); };
+  let failed = null;
+  for (const x of plan) {
+    const run = x.run;
+    if (failed) { x.reject(failed); land(x); continue; }    // a run before it failed: its waiters hear the same error
     try {
       const old = await cached(run);
       const useCarry = opts.carry && run[run.length - 1] === asked[asked.length - 1];
-      const r = await computeSpan(run, { q: Q(), carry: useCarry ? opts.carry : null, stats: opts.stats });
+      const r = await computeSpan(run, { q: Q(), carry: useCarry ? opts.carry : null, stats: opts.stats, keepInbox: oldInbox(run, old, now()) });
       counters.spans += 1;
       for (const d of run) {
         const doc = keepOldF(r.docs.get(d), (old.get(d) || {}).doc, now());
@@ -1441,31 +1489,38 @@ async function computeClosed(list, opts = {}) {
         out.set(d, doc);
       }
       if (run[0] === asked[0]) opts.carryOut = r.carry;
-      resolve(r.docs);
+      x.resolve(r.docs);
     } catch (e) {
-      reject(e);
-      throw e;
+      x.reject(e);
+      failed = e;
     } finally {
-      for (const d of run) if (flight.get(d) === per.get(d)) flight.delete(d);
+      land(x);
     }
   }
+  if (failed) { Promise.all(waits).catch(() => {}); throw failed; }
   await Promise.all(waits);
   return out;
 }
-/** Today (and yesterday in the grace): computed live, memoised 60 s. */
+/** Today (and yesterday in the grace): computed live, memoised 60 s - per list of days, so overlapping requests for different
+ *  lists (to = yesterday / yesterday..today in the grace) never answer each other's (and a finished compute never clears another
+ *  list's compute in flight). */
 async function liveDays(list) {
   const key = list.join(",");
   const t = now();
-  if (live.docs && live.key === key && t - live.at < LIVE_MEMO_MS) return live.docs;
-  if (live.p && live.key === key) return live.p;
-  live.key = key;
-  live.p = (async () => {
+  for (const [k, x] of live) if (!x.p && t - x.at >= LIVE_MEMO_MS) live.delete(k);
+  let e = live.get(key);
+  if (e && e.docs && t - e.at < LIVE_MEMO_MS) return e.docs;
+  if (e && e.p) return e.p;
+  if (!e) live.set(key, (e = { at: 0, docs: null, p: null }));
+  const p = (async () => {
     const r = await computeSpan(list, { q: Q() });
     counters.spans += 1;
-    live.docs = r.docs; live.at = now();
+    e.docs = r.docs; e.at = now();
     return r.docs;
-  })().finally(() => { live.p = null; });
-  return live.p;
+  })();
+  e.p = p;
+  p.then(() => { if (e.p === p) e.p = null; }, () => { if (e.p === p) e.p = null; });
+  return p;
 }
 /** Days from..to (all NY days) -> {docs: [doc], pending: [day]}. */
 async function getDays(days) {
@@ -1640,6 +1695,6 @@ module.exports = {
   init, register, serve, computeSpan, getDays, backfill, rangeOf, publicDay, memberLabels, coverageEvents, coverageOf, inflightAt,
   windowRows, firstRowidAtOrAfter, prorata, pairs, FLOOR, PARTS, isClosed, _forgetCoverage: () => { covMemo.ev = null; },
   _setClock: (fn) => { now = fn || (() => Date.now()); }, _setQuery: (fn) => { cfg.q = fn || null; }, _setWarn: (fn) => { warn = fn || ((m) => console.warn(m)); },
-  _counters: counters, _flight: flight, _resetLive: () => { live.at = 0; live.key = ""; live.docs = null; live.p = null; },
+  _counters: counters, _flight: flight, _resetLive: () => live.clear(),
   _job: job, _kickJob: kickJob,
 };

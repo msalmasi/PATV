@@ -31,9 +31,9 @@
 .adm-nav .ic { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; font: 17px/1 var(--ds-font-emoji); }
 .adm-sub { margin: 2px 0 6px; margin-inline-start: 30px; border-inline-start: 1px solid var(--ds-line-strong); }
 .adm-sub a { display: flex; align-items: center; min-height: 32px; padding: 2px var(--ds-sp-2h); font-size: var(--ds-fs-meta); color: var(--ds-text-muted) !important; text-decoration: none !important; }
-.adm-sub a:hover, .adm-sub a:focus-visible, .adm-sub a.on { color: #fff !important; }
-.adm-sub a.on { box-shadow: inset 2px 0 0 var(--ds-green); }
-[dir="rtl"] .adm-sub a.on { box-shadow: inset -2px 0 0 var(--ds-green); }
+.adm-sub a:hover, .adm-sub a:focus-visible, .adm-sub a.on, .adm-sub a[aria-current="page"] { color: #fff !important; }
+.adm-sub a.on, .adm-sub a[aria-current="page"] { box-shadow: inset 2px 0 0 var(--ds-green); }
+[dir="rtl"] .adm-sub a.on, [dir="rtl"] .adm-sub a[aria-current="page"] { box-shadow: inset -2px 0 0 var(--ds-green); }
 .adm-side-foot { display: grid; gap: 2px; padding: var(--ds-sp-3) var(--ds-sp-2h) 0; margin-top: var(--ds-sp-3); border-top: 1px solid var(--ds-line); font-size: var(--ds-fs-meta); }
 .adm-side-foot a { display: flex; align-items: center; min-height: 32px; }
 .adm-subbar { display: none; }
@@ -242,7 +242,7 @@ a.adm-tile:hover, a.adm-tile:focus-visible { border-color: #3a3a44; background: 
   .adm-subbar::-webkit-scrollbar { display: none; }
   .adm-subbar a { display: inline-flex; align-items: center; flex: none; min-height: 36px; padding: 0 var(--ds-sp-3); white-space: nowrap; font-size: var(--ds-fs-meta); border: 1px solid #2a2a2a; border-radius: var(--ds-r-pill);
                   background: #151515; color: #ccc !important; text-decoration: none !important; }
-  .adm-subbar a:hover { border-color: var(--ds-green); color: #fff !important; }
+  .adm-subbar a:hover, .adm-subbar a[aria-current="page"] { border-color: var(--ds-green); color: #fff !important; }
   .adm-main { padding: var(--ds-sp-4) var(--ds-gutter) var(--ds-sp-10); gap: var(--ds-sp-3); }
   .adm-cols { grid-template-columns: minmax(0, 1fr); }
   .adm-filter.adm-filter { max-width: none; }
@@ -260,10 +260,12 @@ a.adm-tile:hover, a.adm-tile:focus-visible { border-color: #3a3a44; background: 
 }
 
 /* ── /admin/economy/flows: daily PAT flows (1.99app econ flows, public/js/admin-econflows.js) ──
-   --ef-c1..6: the chart's six source slots (categorical, fixed order), --ef-c7: "Others" (neutral). Checked on --ds-surface: every
-   slot >= 3:1, adjacent slots apart in normal vision (OKLab dE >= 19) and under protan / deutan / tritan simulation (dE >= 8.4).
+   --ef-c1..6: the chart's six source slots (categorical, fixed order: blue, orange, aqua, yellow, magenta, lavender), --ef-c7:
+   "Others" (neutral grey). The range's top six change with the range, so EVERY pair (all 21, not only neighbours) is checked, on
+   --ds-surface: each slot >= 3.8:1, normal vision OKLab dE >= 20, protan / deutan (Machado 2009, severity 1) dE >= 10.9, tritan
+   >= 8.7. Lightness runs to OKLCH 0.76 (above the usual dark band) - the price of seven colours apart under every simulation.
    Gross mode and the diagram use --ds-ok / --ds-danger, told apart by position too (above / below zero, left / right). */
-.adm { --ef-c1: #3987e5; --ef-c2: #d95926; --ef-c3: #199e70; --ef-c4: #c98500; --ef-c5: #d55181; --ef-c6: #0ca30c; --ef-c7: #8a8a8a; }
+.adm { --ef-c1: #0181fa; --ef-c2: #e04a0e; --ef-c3: #14bb9c; --ef-c4: #daa723; --ef-c5: #d243bc; --ef-c6: #b6a3ef; --ef-c7: #727272; }
 .ef-range { display: flex; flex-wrap: wrap; gap: var(--ds-sp-3) var(--ds-sp-4); align-items: end; }
 .ef-toolbar { display: flex; flex-wrap: wrap; gap: var(--ds-sp-2); margin: 0 0 var(--ds-sp-2); }
 .ef-seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--ds-line-strong); border-radius: var(--ds-r-pill); overflow: hidden; background: var(--ds-sunken); }
@@ -311,7 +313,7 @@ a.adm-tile:hover, a.adm-tile:focus-visible { border-color: #3a3a44; background: 
 .ef-bpaid { background: var(--ds-ok); } .ef-btaken { background: var(--ds-danger); }
 .ef-sw.ef-line { width: 14px; height: 2px; border-radius: 1px; background: var(--ds-text); }
 .ef-tip { position: absolute; z-index: 3; top: 8px; left: 0; display: grid; gap: 1px; max-width: min(320px, 100%); padding: var(--ds-sp-2) var(--ds-sp-3); border: 1px solid var(--ds-line-menu);
-          border-radius: var(--ds-r-md); background: var(--ds-surface-3); color: var(--ds-text); font-size: 12.5px; line-height: 1.45; box-shadow: 0 6px 20px rgba(0, 0, 0, .45); pointer-events: none; }
+          border-radius: var(--ds-r-md); background: var(--ds-surface-3); color: var(--ds-text); font-size: 12.5px; line-height: 1.45; box-shadow: var(--ds-e-2); pointer-events: none; }
 .ef-tip[hidden] { display: none; }
 .ef-tip span { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .ef-tip b { color: var(--ds-text-strong); }

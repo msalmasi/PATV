@@ -303,6 +303,24 @@ async function build({ runQuery: run }) {
   await RK("bx-16b", "bot:5f0c2d9e-0000-4000-8000-000000000017", -8000, at("2026-11-16", 12, 30));
   await run("INSERT INTO bot_credit_log (ref, ts, endpoint, userId, type, amount, source, outcome) VALUES ('ja-hl16', ?, 'jackpot-adjust', NULL, 'house', -8000, 'heist loot', 'ok')",
             [at("2026-11-16", 12, 30) + 200]);
+  // 11-17: Room Wars in Pepe's own shapes (pepe_roomwars._rw_tx_run), every pool back where it started by the end of the day: a
+  // police raid (the gang's treasury -> the casino vault), the Most Wanted bounty out of it to the crew, a gang's bond back, a pad's
+  // takeover slash in and the gang slice out, a disband's dust and a gone gang's share to the Reserve, a vault leg under the default why
+  const GOP = (k, op = "move") => run("INSERT INTO gang_ops (key, gid, op, via, ts) VALUES (?, 'g1', ?, 'pepe', ?)", [k, op, at("2026-11-17", 9)]);
+  await MV("g:gd-rw-rw-police-g1-2026-11-17:0", { kind: "gang", flow: "turf", why: "room wars" }, [["gang:g1", -6000]], at("2026-11-17", 9));
+  await GOP("gd-rw-rw-police-g1-2026-11-17:0");
+  await MV("rw-police-g1-2026-11-17:l1", { flow: "room wars police raid" }, [["heist", 6000]], at("2026-11-17", 9, 0, 1));
+  await MV("rw8-bounty:l0", { flow: "room wars bounty" }, [["heist", -6000]], at("2026-11-17", 10));
+  await T("u1", "room-war-bounty", 3000, at("2026-11-17", 10, 0, 1));
+  await T("u2", "room-war-bounty", 3000, at("2026-11-17", 10, 0, 1));
+  await T("u3", "turf-claim", -6000, at("2026-11-17", 10, 5));
+  await MV("g:gc-rw-rw9-release:1", { kind: "gang", flow: "room wars", why: "room wars" }, [["gang:g1", 6000]], at("2026-11-17", 11));
+  await GOP("gc-rw-rw9-release:1");
+  await MV("rv-rw10-takeover:1:in", { flow: "room_war_slash" }, [["room:pad-b", 2000]], at("2026-11-17", 12));
+  await MV("rw11-slice:l0:out", { flow: "room gang slice" }, [["room:pad-b", -2000]], at("2026-11-17", 12, 5));
+  await MV("rw12-split:l2", { flow: "room wars disband dust" }, [["reserve", 1]], at("2026-11-17", 13));
+  await MV("rw13-claim:l1", { flow: "room wars (gang gone)" }, [["reserve", 2000]], at("2026-11-17", 13, 1));
+  await MV("rw14-claim:l0", { flow: "room wars" }, [["reserve", -2001]], at("2026-11-17", 13, 2));
 
   // ── the window: 2026-11-21 .. 12-04 ──
   const daysN = DAYS.length;

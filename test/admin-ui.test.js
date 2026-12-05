@@ -292,3 +292,29 @@ test("1.99app econ flows: /admin/economy points Admins at /admin/economy/flows (
   assert.doesNotMatch(h, /\/admin\/economy\/flows/, "Staff (no econ.telemetry_policy): no link to a page that says Admins only");
   assert.match(h, /<li><b>Vault flows<\/b> - his table of each vault's share of all Reserve outflows\.<\/li>/);
 });
+
+test("P10: the nav marks a sub-link to the page drawn (navPage) as the current page, its section as the current section", async () => {
+  const ejs = require("ejs");
+  const nav = (locals) => ejs.renderFile(path.join(repo, "views", "partials", "admin-nav.ejs"), Object.assign({ can: () => true }, locals));
+  const count = (s, re) => (String(s).match(re) || []).length;
+  // /admin/economy/flows and /admin/casino/owed: their sub-link (sidebar and sub-bar), nothing else
+  for (const [section, here, label] of [["economy", "/admin/economy/flows", "Flows (daily)"], ["games", "/admin/casino/owed", "Owed casino PAT"]]) {
+    const h = await nav({ section, navPage: here });
+    assert.equal(h.split(`href="${here}" aria-current="page">${label}<`).length - 1, 2, here);
+    assert.equal(count(h, /aria-current="page"/g), 2, here + ": only that sub-link");
+    assert.equal(count(h, /aria-current="true"/g), 1, here + ": its section");
+  }
+  // a page drawn under a section with no sub-link of its own (the tournament manager): its section only, as before
+  let h = await nav({ section: "games", navPage: "/admin/casino/mtt" });
+  assert.equal(count(h, /aria-current=/g), 1);
+  assert.match(h, /href="\/admin\/games" aria-current="true">/);
+  // a section's own page: the section link is the page; no sub-link is
+  h = await nav({ section: "economy" });
+  assert.equal(count(h, /aria-current="page"/g), 1);
+  assert.match(h, /<a href="\/admin\/economy" aria-current="page">/);
+  assert.match(h, /href="\/admin\/economy\/flows">Flows \(daily\)</);
+  // the look: the same as the sub-link of the card you're reading (admin-shell.js's .on), on the sub-bar the hover's
+  const css = fs.readFileSync(path.join(repo, "public", "css", "admin.css"), "utf8");
+  assert.match(css, /\.adm-sub a\.on, \.adm-sub a\[aria-current="page"\] \{ box-shadow: inset 2px 0 0 var\(--ds-green\); \}/);
+  assert.match(css, /\.adm-subbar a:hover, \.adm-subbar a\[aria-current="page"\] \{ border-color: var\(--ds-green\)/);
+});

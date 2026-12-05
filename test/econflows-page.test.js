@@ -76,8 +76,9 @@ test("route: the admin area's gate, then econ.telemetry_policy - Staff see 'Admi
   assert.equal(r.cc, "no-store");
   assert.equal(r.robots, "noindex");
   assert.match(r.html, /class="adm-side"/, "inside the admin shell");
-  assert.match(r.html, /<a href="\/admin\/economy" aria-current="page">/, "under Economy");
-  assert.match(r.html, /href="\/admin\/economy\/flows">Flows \(daily\)</, "the nav sub-link");
+  assert.match(r.html, /<a href="\/admin\/economy" aria-current="true">/, "under Economy (the current section)");
+  assert.equal(count(r.html, /href="\/admin\/economy\/flows" aria-current="page">Flows \(daily\)</g), 2, "the nav sub-link is the current page (sidebar and sub-bar)");
+  assert.equal(count(r.html, /aria-current="page"/g), 2, "nothing else is");
   assert.match(r.html, /href="\/admin\/economy#reserve">Reserve &amp; flows</, "Economy's anchors point back at /admin/economy from here");
   for (const id of ["flows-range", "flows-totals", "flows-chart", "flows-players", "flows-sources", "flows-diagram", "flows-vaults", "flows-recon",
                     "efTiles", "efChart", "efLegend", "efPlayers", "efPlayersFoot", "efSources", "efDiagram", "efPairs", "efVaults", "efRecon", "efReconMore", "efMsg"]) {
@@ -126,7 +127,7 @@ test("the retry while older days compute: the same days change only the message;
   // the wiring: load(true) on the timer, the decision taken against what the page shows
   const src = fs.readFileSync(path.join(repo, "public/js/admin-econflows.js"), "utf8");
   assert.match(src, /var act = retryAction\(retry \? st\.data : null, b\);/);
-  assert.match(src, /if \(act === 'message'\) msg\(message\(b\)\);/);
+  assert.match(src, /if \(act === 'message'\) msg\(line\(b\)\);/);
   assert.match(src, /else if \(act === 'keep'\) \{ var v = viewState\(doc\); render\(b\); restoreView\(doc, v, toggle\); \}/);
   assert.match(src, /st\.timer = win\.setTimeout\(function \(\) \{ load\(true\); \}, 60000\)/);
   // the view state: open rows by id, the tables' and the open detail boxes' scroll
@@ -283,17 +284,49 @@ test("before a cutover: n/a (before cutover), never a number; amber over the war
   assert.match(V.reconLine(d), /Residual <b>n\/a<\/b> \(before the cutover of pools, escrow on 1 day\(s\)\)/);
   assert.match(V.reconMore(d), /1 of 14 days are before the cutover of pools, escrow/);
   assert.match(V.dayDetail(d, d.days[0]), /Residual n\/a: before the cutover of pools, escrow/);
+  // P7, one rule everywhere: a day is amber over 10,000 (not at it), a range over 10,000 x its full days (n/a days don't count)
   const a = copy(SAMPLE);
   a.range.recon.residual = 140001;
-  a.days[6].recon.residual = 10000;
+  a.days[6].recon.residual = 10001;
+  a.days[7].recon.residual = -10000;
   assert.match(V.tiles(a), /<div class="ef-amber"><b>Residual<\/b><span>\+140,001/);
-  assert.equal(count(V.playersTable(a).body, /ef-amber/g), 1, "a day at 10,000 is amber");
+  assert.equal(count(V.playersTable(a).body, /ef-amber/g), 1, "a day over 10,000 is amber, a day at 10,000 isn't");
+  assert.match(V.playersTable(a).foot, /class="num ef-amber">\+140,001</);
+  assert.match(V.reconLine(a), /<b class="ef-amber">\+140,001<\/b>/);
+  a.range.recon.residual = 140000;
+  assert.ok(!V.tiles(a).includes("ef-amber") && !V.playersTable(a).foot.includes("ef-amber") && !V.reconLine(a).includes("ef-amber"), "14 x 10,000 isn't");
+  a.range.full_days = 13;
+  assert.ok(V.tiles(a).includes("ef-amber") && V.playersTable(a).foot.includes("ef-amber") && V.reconLine(a).includes("ef-amber"), "over 13 full days it is");
+  a.range.recon.by_cat = [["heists", 0, 0, -130001, 130001], ["commands", 0, 0, -130000, 130000]];
+  assert.equal(count(V.reconMore(a), /ef-amber/g), 1, "a category's difference: the range's rule");
+  assert.deepEqual([V.amber(10000, 1), V.amber(10001, 1), V.amber(-10001, 0), V.amber(140000, 14), V.amber(140001, 14)], [false, true, true, false, true]);
   const x = copy(SAMPLE);
   x.labels.members["p:5f61f2"] = "<img src=x onerror=alert(1)>";
   x.labels.src.house = "🎰 <b>House</b>";
   const all = V.sourcesTable(x) + V.vaultsTable(x) + V.chart(x, "net", 900).svg + V.diagram(x, "net", 900).svg + V.pairsList(x);
   assert.ok(!all.includes("<img") && !all.includes("<b>House"), "labels are escaped");
   assert.ok(all.includes("&lt;img src=x onerror=alert(1)&gt;"));
+});
+
+test("the boot's query, the clipped range's notice, the supply line and the by-category help", () => {
+  // P5: a malformed ?from= leaves the default range (it used to throw in boot and leave the page on Loading)
+  assert.deepEqual(V.query("?from=%E0%A4%A&to=2026-12-04"), { from: "", to: "2026-12-04" });
+  assert.deepEqual(V.query("?from=2026-11-01&to=2026-12-04#recon"), { from: "2026-11-01", to: "2026-12-04#recon" });
+  assert.deepEqual(V.query(""), {});
+  assert.deepEqual(V.query("?a&b=1&%ZZ=2"), { a: "", b: "1" });
+  // P6: render() keeps the clipped notice on the message line
+  assert.equal(V.message(SAMPLE, 92), "New York days · 2026-11-21 to 2026-12-04 · today so far · clipped to 92 days");
+  assert.equal(V.message(SAMPLE, 0), V.message(SAMPLE));
+  const src = fs.readFileSync(path.join(repo, "public/js/admin-econflows.js"), "utf8");
+  assert.match(src, /function line\(d\) \{ return message\(d, st\.clipped \? MAXD : 0\); \}/);
+  assert.ok(!/decodeURIComponent\(kv\[1\]/.test(src), "no unguarded decode in boot");
+  // P3: the supply line and the by_cat table's help
+  const more = V.reconMore(SAMPLE);
+  assert.match(more, /from Pepe-local [\d,]+ · to Pepe-local [\d,]+, plus the unknown, the residual and cutover corrections\); gap/);
+  const d = copy(SAMPLE);
+  d.range.recon.by_cat = [["heists", 0, 0, -250, 250]];
+  assert.match(V.reconMore(d), /<h3>By category<\/h3><p class="adm-help">Wallet = the wallet side, Holders = stashes and escrow, Vaults = the vault side; Difference = Wallet \+ Holders − Vaults\.<\/p><div class="adm-tbl">/);
+  assert.ok(!/money/i.test(src), "PAT, never money");
 });
 
 test("an empty range and every view: no NaN / undefined anywhere", () => {

@@ -70,6 +70,10 @@
   const _cur = NAV.find((n) => n[0] === _sec);
   const _here = typeof navPage !== 'undefined' && navPage ? String(navPage) : null;
   const _sub = (n, s) => (s[0].charAt(0) === '#' && _here && _here !== n[1] ? n[1] + s[0] : s[0]);
+  // the page drawn: a sub-link to it (/admin/economy/flows, /admin/casino/owed) is the current page (admin.css styles it like the
+  // sub-link of the card you're reading); its section's own link is then the current section, not the page
+  const _subCur = (n, s) => (_here && _sub(n, s) === _here ? ' aria-current="page"' : '');
+  const _curAttr = (n) => (_here && _here !== n[1] ? ' aria-current="true"' : ' aria-current="page"');
   const _role = _can(SENS) ? 'Admin' : _can(AREA) ? 'Staff' : 'Assistant';
 %>
 <nav class="adm-side" aria-label="Admin sections">
@@ -77,10 +81,10 @@
   <ul class="adm-nav">
     <% NAV.forEach((n) => { const on = n[0] === _sec; %>
       <li class="<%= on ? 'on' : '' %>">
-        <a href="<%= n[1] %>"<%- on ? ' aria-current="page"' : '' %>><span class="ic" aria-hidden="true"><%= n[2] %></span><span class="lb"><%= n[3] %></span></a>
+        <a href="<%= n[1] %>"<%- on ? _curAttr(n) : '' %>><span class="ic" aria-hidden="true"><%= n[2] %></span><span class="lb"><%= n[3] %></span></a>
         <% if (on && n[4].length) { %>
           <ul class="adm-sub">
-            <% n[4].forEach((s) => { if (!_subOk(s)) return; %><li><a href="<%= _sub(n, s) %>"><%= s[1] %></a></li><% }) %>
+            <% n[4].forEach((s) => { if (!_subOk(s)) return; %><li><a href="<%= _sub(n, s) %>"<%- _subCur(n, s) %>><%= s[1] %></a></li><% }) %>
           </ul>
         <% } %>
       </li>
@@ -90,6 +94,6 @@
 </nav>
 <% if (_cur && _cur[4].length) { %>
 <nav class="adm-subbar" aria-label="<%= _cur[3] %> sections">
-  <% _cur[4].forEach((s) => { if (!_subOk(s)) return; %><a href="<%= _sub(_cur, s) %>"><%= s[1] %></a><% }) %>
+  <% _cur[4].forEach((s) => { if (!_subOk(s)) return; %><a href="<%= _sub(_cur, s) %>"<%- _subCur(_cur, s) %>><%= s[1] %></a><% }) %>
 </nav>
 <% } %>

@@ -376,6 +376,22 @@ def("heists", "in", "gang_deposit");
 def("heists", "out", "gang_disband");
 def("heists", "p23", "turf", "turf_tick", "room_upkeep", "turf spill", "convoy", "turf_upgrades", "turf_upkeep", "turf_fortify",
     "turf_income", "turf_season", "room_owner_hold");
+// Room Wars' own vault / pad legs (pepe_roomwars._rw_tx_run: a leg's flow, else "room wars"; a pad credit's journal flow is
+// "room_wars") and the turf season's releases (pepe_turfseason): Pepe's bonds, cargo, tills and stakes moving to or from a vault -
+// Pepe-local, as rule P-3 counts the gang side (gc-rw / gd-rw) and override 5 the wallet side. A pad credit's cap excess ("room
+// vault overflow", Fort Knox) only travels under its own name outside a routed charge, i.e. from these
+def("heists", "pepe", "room wars", "room_wars", "room wars bounty", "room wars police raid", "room wars disband dust", "room wars (gang gone)",
+    "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice", "room vault overflow",
+    "turf tills (released)", "turf convoy cargo (released)", "turf stake (no holder left)", "turf stake (member unreachable)",
+    "turf season pot (no next season)", "gang disband (member unreachable)", "gang withdrawal (member unreachable)");
+// a recipe slice the payee never got goes back to its pad (pepe_recipe: Pepe-local -> the pad, after rule P-1 paid it out)
+def("room_payouts", "pepe", "room payout returned");
+// the incentive budget funding a pad's launchpad (policy/budget.js SPEND_FLOWS; Pepe's legacy transfer whys)
+def("policy", "vault", "launchpad_grant", "launchpad_match", "launchpad grant", "launchpad match", "room vault follows its pad");
+// staging rehearsals and replays (never on prod): Room Wars' rehearsal goes Reserve -> Pepe -> a gang
+def("ops", "pepe", "room wars rehearsal (staging)");
+def("ops", "vault", "activity pool rehearsal (staging)", "recipe rehearsal (staging)", "rehearsal: staging's float for prod's queued stakes",
+    "staging test house profit", "replay house profit");
 def("chat_bonus", "escrow", "auto_escrow_expired");
 def("policy", "vault", "incentive guarantee", "fortknox overflow", "casino overflow", "floor top-up", "activity top-up pool",
     "reserve fund", "fortknox migration", "vault econ seed", "vault fed loan", "vault fed loans", "room vault migration",
@@ -397,12 +413,23 @@ const FLOW_PATTERNS = [
   [/^vault [a-z -]{1,40}$/u, "policy", "vault"],              // "vault casino top-up" too (pepe_vaults CASINO_TOPUP_TAG)
   [/^lk(pay|hold):[a-z_]{1,40}$/u, "likeness", "claim"],
   [/^(turf spill|convoy)( .{1,40})?$/u, "heists", "p23"],
+  [/^[a-z_ ]{1,30} \(gang gone\)$/u, "heists", "pepe"],     // pepe_gangstore: a credit for a gang that's gone -> the game vault
   [/^heist loot( .{1,40})?$/u, "heists", "out"],
   [/^heist buy-ins?( .{1,40})?$/u, "heists", "in"],
   [/^reserve auto-top-up( .{1,40})?$/u, "policy", "mint"],
   [/^.+-(replay|rehearsal|stagetest)$/u, "ops", "vault"],
 ];
 const UNDO_RE = /^undo (.+) \(credit failed\)$/u;
+// Pepe's whys built on a known flow -> that flow's category: "<f> returned" (a payout that never reached its payee goes back to
+// the vault it came from: pepe_routes._unfund, pepe_monetary's failed activity rewards, the recipe's unused room-games prizes -
+// the move that paid it counted it as paid to players, so the return is taken back from them), "<f> refund shortfall" (the Fed
+// covers a routed refund the vaults already spent: paid to the player) and "<f> (returned: stash <id> ...)" (a Treasury /
+// correction leg a stash never took, back to its vault - vault-side, like the leg it undoes)
+const DERIVED = [
+  [/^(.{1,60}) returned$/u, (o) => (o.cp === "out" ? "in" : o.cp === "in" ? "out" : null)],
+  [/^(.{1,60}) refund shortfall$/u, () => "out"],
+  [/^(.{1,60}) \(returned: stash [^()]{1,40}\)$/u, () => "vault"],
+];
 /** A claim's flow -> the flow FLOW_CAT knows: "incentives:<f>" / "fortknox:<f>" / "room:<f>:<room>" -> f. */
 function baseFlow(flow) {
   const f = String(flow == null ? "" : flow);
@@ -426,6 +453,15 @@ function flowCat(flow) {
   if (!r) {
     const u = UNDO_RE.exec(f);
     if (u) { const o = flowCat(u[1]); r = { cat: o.cat, cp: "reverse", known: o.known }; }
+  }
+  if (!r) {
+    for (const [re, cpOf] of DERIVED) {
+      const m = re.exec(f);
+      if (!m) continue;
+      const o = flowCat(m[1]);
+      const cp = o.known ? cpOf(o) : null;
+      if (cp) { r = { cat: o.cat, cp, known: true }; break; }
+    }
   }
   if (!r) for (const [re, cat, cp] of FLOW_PATTERNS) if (re.test(f)) { r = { cat, cp, known: true }; break; }
   if (!r) {
@@ -481,7 +517,7 @@ const JF_NAMES = new Set(["wheel spins", "wheel reseeds", "wheel prizes", "wheel
   "closed-stash credit", "auto escrow", "turf inbox", "room payout cargo", "cargo delivered", "unpaired half", "chat credit (no sub-type)",
   "pepe adjust", "between players", "through escrow", "stash deposits and withdrawals", "untagged pepe move", "room wars", "gang deposits",
   "import", "rollback", "cutover", "burn"]);
-const NAME_PATTERNS = [/^room games: [a-z_]{1,24}$/u, /^room payout: [a-z_ ]{1,24}$/u, /^[a-z_ ]{1,24} refunds$/u,
+const NAME_PATTERNS = [/^room games: [a-z_]{1,24}( returned)?$/u, /^room payout: [a-z_ ]{1,24}$/u, /^[a-z_ ]{1,24} refunds$/u,
   /^escrow:[A-Z]{1,8}$/u, /^vault [a-z -]{1,40}$/u, /^pepe adjust: [a-z]+( [a-z]+){0,3}$/u];
 /** A name that may leave the server: a known flow, a jackpotflows name, a whitelisted pattern, "treasury: " / "funded: " /
  *  "capital: " + one of those - else "other". */
