@@ -109,6 +109,66 @@ test("totals, the message and the reconciliation line come from the range (§6 C
   assert.match(more, /every day is after every family's cutover/);
 });
 
+test("the tiles' note: staking and the Treasury payout are holders too, shown apart", () => {
+  assert.equal(V.TILES_NOTE, "Paid, Taken and Net count what moved between players (wallets, stashes, escrow) and every source; staking and the " +
+                             "Treasury payout are shown apart, and moves between players are left out.");
+  const src = fs.readFileSync(path.join(repo, "public/js/admin-econflows.js"), "utf8");
+  assert.ok(!/every other holder/.test(src));
+  assert.match(src, /\$\('efTilesNote'\)\.textContent = d\.days\.length \? TILES_NOTE : ''/);
+});
+
+test("the retry while older days compute: the same days change only the message; new days redraw and keep what the owner opened", () => {
+  // the decision
+  const fewer = Object.assign(copy(SAMPLE), { days: SAMPLE.days.slice(1), pending: ["2026-11-21"] });
+  assert.equal(V.retryAction(null, SAMPLE), "render", "the first answer / a range the owner picked");
+  assert.equal(V.retryAction(fewer, copy(fewer)), "message", "a retry with the same days: nothing redrawn");
+  assert.equal(V.retryAction(fewer, SAMPLE), "keep", "a retry that brought a day: redraw, keep the view");
+  // the wiring: load(true) on the timer, the decision taken against what the page shows
+  const src = fs.readFileSync(path.join(repo, "public/js/admin-econflows.js"), "utf8");
+  assert.match(src, /var act = retryAction\(retry \? st\.data : null, b\);/);
+  assert.match(src, /if \(act === 'message'\) msg\(message\(b\)\);/);
+  assert.match(src, /else if \(act === 'keep'\) \{ var v = viewState\(doc\); render\(b\); restoreView\(doc, v, toggle\); \}/);
+  assert.match(src, /st\.timer = win\.setTimeout\(function \(\) \{ load\(true\); \}, 60000\)/);
+  // the view state: open rows by id, the tables' and the open detail boxes' scroll
+  const fakeDoc = (open, tables, details) => {
+    const ids = ["efPd-2026-12-04", "efPd-2026-11-25", "efSrc-house", "efV-house"];
+    const rows = {};
+    const btns = ids.map((id) => {
+      const det = { scrollLeft: (details[id] || 0), closest: () => rows[id] };
+      rows[id] = { id, hidden: !open.includes(id), querySelector: () => det, det };
+      return { attrs: { "aria-controls": id, "aria-expanded": String(open.includes(id)) }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; } };
+    });
+    const tbls = tables.map(([l, t]) => ({ scrollLeft: l, scrollTop: t }));
+    return {
+      btns, rows, tbls,
+      querySelectorAll(sel) {
+        if (sel === '.ef-x[aria-expanded="true"]') return btns.filter((b) => b.attrs["aria-expanded"] === "true");
+        if (sel === ".ef-tbl") return tbls;
+        if (sel === ".ef-subrow:not([hidden]) .ef-detail") return Object.values(rows).filter((r) => !r.hidden).map((r) => r.det);
+        throw new Error("unexpected selector " + sel);
+      },
+      querySelector(sel) { const m = /^\.ef-x\[aria-controls="([^"]+)"\]$/.exec(sel); return m ? btns.find((b) => b.attrs["aria-controls"] === m[1]) || null : null; },
+      getElementById(id) { return rows[id] || null; },
+    };
+  };
+  const before = fakeDoc(["efPd-2026-11-25", "efV-house", "efPd-2026-11-20"], [[0, 0], [140, 0], [35, 60]], { "efPd-2026-11-25": 80 });
+  const v = V.viewState(before);
+  assert.deepEqual(v, { open: ["efPd-2026-11-25", "efV-house"], tables: [[0, 0], [140, 0], [35, 60]], details: [["efPd-2026-11-25", 80]] });
+  // after the redraw everything is closed and at 0; the rows still there reopen (as a click would), the scroll comes back
+  const after = fakeDoc([], [[0, 0], [0, 0], [0, 0]], {});
+  const toggled = [];
+  V.restoreView(after, Object.assign({}, v, { open: [...v.open, "efPd-2026-10-01"] }), (b) => {
+    const id = b.getAttribute("aria-controls");
+    toggled.push(id);
+    b.attrs["aria-expanded"] = "true";
+    after.rows[id].hidden = false;
+  });
+  assert.deepEqual(toggled, ["efPd-2026-11-25", "efV-house"], "a row that isn't there any more is skipped");
+  assert.deepEqual(after.tbls.map((t) => [t.scrollLeft, t.scrollTop]), [[0, 0], [140, 0], [35, 60]]);
+  assert.equal(after.rows["efPd-2026-11-25"].det.scrollLeft, 80);
+  V.restoreView(after, null, () => assert.fail("nothing to restore"));
+});
+
 test("players table: newest first, one detail row per day, range totals in the footer", () => {
   const p = V.playersTable(SAMPLE);
   assert.equal(count(p.body, /class="ef-row"/g), 14);

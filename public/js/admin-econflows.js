@@ -109,6 +109,47 @@
   function tot(players) { return (players && players.tot) || { paid: 0, taken: 0, net: 0, staking: 0, treasury: 0, within_moved: 0, minted_to_wallets: 0 }; }
   function missingText(cov) { var m = (cov && cov.missing) || []; return m.length ? m.join(', ') : 'a family'; }
 
+  // ── the retry while older days compute ──
+  // the note under the tiles: staking and the Treasury payout are holders too, shown apart (their own tiles)
+  var TILES_NOTE = 'Paid, Taken and Net count what moved between players (wallets, stashes, escrow) and every source; staking and the ' +
+    'Treasury payout are shown apart, and moves between players are left out.';
+  function daysOf(d) { return d && d.days ? d.days.map(function (x) { return x.day; }).join(',') : null; }
+  /** What a fetch does to the page: 'render' (the first answer / a range the owner picked), 'message' (a retry with the same days:
+   *  only the message line - whatever the owner opened, scrolled or toggled stays as it is), 'keep' (a retry that brought other
+   *  days: redraw, then reopen the open rows and restore the scroll). `prev` = what the page shows, null unless this is a retry. */
+  function retryAction(prev, next) {
+    if (!prev) return 'render';
+    return daysOf(prev) === daysOf(next) ? 'message' : 'keep';
+  }
+  /** The view state a redraw would lose: the open detail rows (their ids) and where each table / detail box is scrolled. */
+  function viewState(doc) {
+    var each = function (sel, f) { return Array.prototype.map.call(doc.querySelectorAll(sel), f); };
+    return {
+      open: each('.ef-x[aria-expanded="true"]', function (b) { return b.getAttribute('aria-controls'); }).filter(Boolean),
+      tables: each('.ef-tbl', function (t) { return [t.scrollLeft || 0, t.scrollTop || 0]; }),
+      details: each('.ef-subrow:not([hidden]) .ef-detail', function (x) {
+        var row = x.closest ? x.closest('.ef-subrow') : null;
+        return [row ? row.id : '', x.scrollLeft || 0];
+      }).filter(function (p) { return p[0] && p[1]; })
+    };
+  }
+  /** After a redraw: reopen the rows that are still there (through `toggle`, as a click would) and put the scroll back. */
+  function restoreView(doc, v, toggle) {
+    if (!v) return;
+    (v.open || []).forEach(function (id) {
+      var b = doc.querySelector('.ef-x[aria-controls="' + String(id).replace(/["\\]/g, '') + '"]');
+      if (b && b.getAttribute('aria-expanded') !== 'true') toggle(b);
+    });
+    Array.prototype.forEach.call(doc.querySelectorAll('.ef-tbl'), function (t, i) {
+      var s = (v.tables || [])[i];
+      if (s) { t.scrollLeft = s[0]; t.scrollTop = s[1]; }
+    });
+    (v.details || []).forEach(function (p) {
+      var row = doc.getElementById(p[0]), x = row && row.querySelector('.ef-detail');
+      if (x) x.scrollLeft = p[1];
+    });
+  }
+
   // ── shared bits ──
   function xbtn(id, text, extra) {
     return '<button type="button" class="ef-x" aria-expanded="false" aria-controls="' + id + '"' + (extra || '') + '><span class="ef-chev" aria-hidden="true"></span>' + esc(text) + '</button>';
@@ -698,7 +739,7 @@
       st.data = d;
       msg(message(d));
       $('efTiles').innerHTML = tiles(d);
-      $('efTilesNote').textContent = d.days.length ? 'Paid, Taken and Net count what moved between players (wallets, stashes, escrow) and every other holder; moves between players are left out.' : '';
+      $('efTilesNote').textContent = d.days.length ? TILES_NOTE : '';
       drawChart();
       var p = playersTable(d);
       $('efPlayers').innerHTML = p.body; $('efPlayersFoot').innerHTML = p.foot;
@@ -709,10 +750,11 @@
       $('efRecon').innerHTML = reconLine(d);
       $('efReconMore').innerHTML = reconMore(d);
     }
-    function load() {
+    function load(retry) {
+      retry = retry === true;
       var my = ++st.seq;
       if (st.timer) { win.clearTimeout(st.timer); st.timer = null; }
-      msg('Loading ' + st.from + ' to ' + st.to + '…');
+      if (!retry) msg('Loading ' + st.from + ' to ' + st.to + '…');
       win.fetch('/api/admin/econ/flows?from=' + encodeURIComponent(st.from) + '&to=' + encodeURIComponent(st.to) + '&members=1', { cache: 'no-store', credentials: 'same-origin' })
         .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'HTTP ' + r.status }; }).then(function (b) { b._status = r.status; return b; }); })
         .then(function (b) {
@@ -720,8 +762,13 @@
           if (b._status === 401) return msg('Sign in again to see the flows.', 'err');
           if (b._status === 403) return msg('Admins only.', 'err');
           if (!b.ok) return msg('Couldn\'t load the flows: ' + (b.error || 'error') + '.', 'err');
-          render(b);
-          if (b.pending && b.pending.length && st.retries < 5) { st.retries++; st.timer = win.setTimeout(load, 60000); }
+          // a retry (older days still computing) redraws only when it brought other days - and then keeps the rows the owner opened
+          // and where each table was scrolled; with the same days only the message changes
+          var act = retryAction(retry ? st.data : null, b);
+          if (act === 'message') msg(message(b));
+          else if (act === 'keep') { var v = viewState(doc); render(b); restoreView(doc, v, toggle); }
+          else render(b);
+          if (b.pending && b.pending.length && st.retries < 5) { st.retries++; st.timer = win.setTimeout(function () { load(true); }, 60000); }
         })
         .catch(function () { if (my === st.seq) msg('Couldn\'t reach the site. Try again in a moment.', 'err'); });
     }
@@ -820,5 +867,5 @@
 
   return { boot: boot, fmt: fmt, sgn: sgn, short: short, addDays: addDays, spanDays: spanDays, bySource: bySource, message: message, tiles: tiles, chart: chart,
            playersTable: playersTable, sourcesTable: sourcesTable, diagram: diagram, pairsList: pairsList, vaultsTable: vaultsTable, reconLine: reconLine,
-           reconMore: reconMore, dayDetail: dayDetail };
+           reconMore: reconMore, dayDetail: dayDetail, TILES_NOTE: TILES_NOTE, retryAction: retryAction, viewState: viewState, restoreView: restoreView };
 });

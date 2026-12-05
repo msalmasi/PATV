@@ -5,7 +5,9 @@
 //   F  structure (close = next open, close - open = the rows, the House = jackpotflows.summary)            G  New York days / DST
 //   H  the cache (once per day, REV, live memo, grace, pending, single-flight, rowid windows, the backfill)  I  auth
 //   J  privacy                                K  claims                                         L  bookkeeping
-//   M  coverage                               N  the wallet overrides                           O  unmapped flows
+//   M  coverage                               N  the wallet overrides                           O  unmapped flows, P-1 with gc-rw keys
+// and the vault-table review's cases: S1 a disbanded gang (pools row deleted) on a recompute, S2 a spilled turf-inbox leg, S3 mic
+// challenge prizes, P3-3 Pepe's B-4 House adjusts, S5 no scan of reserve_claims
 // It also keeps test/fixtures/econflows-sample.json (the 14-day answer with every part and members) in step: the page and Pepe's
 // tests read it. ECONFLOWS_WRITE_SAMPLE=1 rewrites it.
 //   NODE_PATH=G:/PATV/node_modules node --test test/econflows.test.js
@@ -127,7 +129,11 @@ test("B: the sources' splits, from the vault side", () => {
   assert.equal(net(rowSum(H, (r) => r.cat === "lotto")), -77000, "lotto: the House");
   assert.equal(net(rowSum(V.lotto.rows, () => true)), 1116000, "lotto: the pot");
   assert.deepEqual([n("rooms", "room payouts", (r) => r.cp === "players").out, n("rooms", "room payout cargo", (r) => r.cp === "pepe").out], [7382620, 718953], "rule P-1");
-  assert.equal(rowSum(V.gangs.rows, (r) => r.cp === "pepe" && r.name === "turf").in, 718953, "then Pepe-local -> the gang");
+  // Pepe's real key shapes: the gang's credits are gc-rw-* (before B-4 flow "turf": Room Wars, Pepe-local - rule P-3), its upkeep
+  // debits gd-rw-* with flow "turf" - rule P-2 pairs them with the pad's room_upkeep before P-3 sees them
+  assert.equal(rowSum(V.gangs.rows, (r) => r.cp === "pepe" && r.name === "room wars").in, 718953, "then Pepe-local -> the gang");
+  assert.deepEqual(rowSum(V.gangs.rows, (r) => r.cp === "vault" && r.cpKey === "rooms" && r.name === "turf"), { in: 0, out: 202803 }, "P-2: gd-rw upkeep -> the pad");
+  assert.equal(rowSum(V.gangs.rows, (r) => r.cp === "pepe" && r.cat === "heists").out, 0, "no upkeep left to Pepe-local");
   assert.deepEqual(["room games: raffle", "room games: mic_hourly", "room games: pictionary"].map((x) => n("rooms", x).out), [6298587, 2790000, 98000]);
   assert.deepEqual([rowSum(V.markets.rows, (r) => r.cp === "players").out, rowSum(V.markets.rows, (r) => r.cp === "vault" && r.cpKey === "mm").out], [1104743, 108332]);
   assert.deepEqual(rowSum(V.bank.rows, (r) => r.cp === "players"), { in: 65920, out: 64000 }, "loans");
@@ -482,8 +488,79 @@ test("O: an unmapped flow; rule P-1 pairs a pad's payout excess with a same-day 
   assert.deepEqual(d.recon.unmapped_flows, { n: 1, amount: 1000 });
   assert.deepEqual(d.vaults.reserve.rows, [["unknown", "", "other", "other", 1000, 0, 1]]);
   assert.deepEqual(d.vaults.rooms.rows, [["players", "", "room_payouts", "room payouts", 0, 30000, 1], ["vault", "gangs", "room_payouts", "room payouts", 0, 20000, 1]]);
+  // the recipe's gang slice in Pepe's key shape (g:gc-rw-rc-<day>-<pad>-d:<i>, B-4 flow "room payout: gang") reaches rule P-1, not P-3
+  assert.deepEqual(d.vaults.gangs.rows, [["vault", "rooms", "room_payouts", "room payout: gang", 20000, 0, 1]]);
   assert.ok(d.matrix.some(([f, t, a]) => f === "rooms" && t === "gangs" && a === 20000));
+  assert.ok(!d.matrix.some(([f, t]) => f === "pepe" || t === "pepe"), "nothing through Pepe-local");
   assert.equal(d.recon.residual, 0);
+});
+
+test("S1: a disbanded gang's treasury (its pools row deleted, as gangs.js does) keeps every leg when its days are computed again", async () => {
+  const a = await EF.serve({ from: "2026-11-08", to: "2026-11-12", members: 1 });
+  assert.deepEqual(a.days.map((d) => d.recon.residual), [0, 0, 0, 0, 0]);
+  await runQuery("DELETE FROM pools WHERE key = 'gang:g2' AND balance = 0");
+  const gone = await getQuery("SELECT COUNT(*) AS n FROM pools WHERE key = 'gang:g2'");
+  assert.equal(gone[0].n, 0, "the row is gone");
+  // a REV bump: the days are recomputed through the same path
+  await runQuery("UPDATE econ_flow_days SET rev = 0 WHERE day >= '2026-11-08' AND day <= '2026-11-12'");
+  const c0 = EF._counters.computed;
+  const b = await EF.serve({ from: "2026-11-08", to: "2026-11-12", members: 1 });
+  assert.equal(EF._counters.computed, c0 + 5);
+  for (let i = 0; i < 5; i++) {
+    for (const k of ["coverage", "players", "vaults", "matrix", "recon"]) assert.deepEqual(b.days[i][k], a.days[i][k], `${b.days[i].day}: the same ${k}`);
+  }
+  assert.deepEqual(b.days.map((d) => d.recon.residual), [0, 0, 0, 0, 0], "no residual on the deposit's or the disband's day");
+  const g = (d) => day(b, d).vaults.gangs;
+  assert.deepEqual([g("2026-11-08").open, g("2026-11-08").close, g("2026-11-12").open, g("2026-11-12").close], [3020000, 3420000, 3420000, 3020000]);
+  assert.deepEqual(g("2026-11-08").rows, [["players", "", "heists", "gang deposits", 400000, 0, 1]]);
+  assert.deepEqual(g("2026-11-12").rows, [["players", "", "heists", "gang_disband", 0, 400000, 1]]);
+  assert.deepEqual(day(b, "2026-11-12").players.src, [["gangs", "heists", 400000, 0, 1]]);
+  // a day between the two on its own (no leg of the gang in it): the treasury still holds the 400,000 (its legs after the day)
+  await runQuery("DELETE FROM econ_flow_days WHERE day = '2026-11-10'");
+  const m = (await EF.serve({ from: "2026-11-10", to: "2026-11-10" })).days[0];
+  assert.deepEqual([m.vaults.gangs.open, m.vaults.gangs.close, m.recon.residual], [3420000, 3420000, 0]);
+});
+
+test("S2: a turf-inbox leg Pepe applied and spilled to the Reserve / the House is Pepe-local -> the vaults, never taken twice", async () => {
+  const d = (await EF.serve({ from: "2026-11-14", to: "2026-11-14" })).days[0];
+  assert.deepEqual(d.players.src, [["pepe", "commands", 0, 10000, 1]], "the inbox leg: the players' 10,000 to Pepe-local, once");
+  assert.deepEqual(d.vaults.reserve.rows, [["pepe", "", "commands", "roast", 4500, 0, 1]], "rt-<inbox key>-0-1: Pepe-local -> the Reserve");
+  assert.deepEqual(d.vaults.house.rows, [["pepe", "", "commands", "pepe adjust: roast", 5500, 0, 1]], "its House half (the ref) stays Pepe-local");
+  assert.deepEqual([d.recon.residual, d.recon.unexplained_site, d.recon.supply.gap, d.recon.by_cat], [0, 0, 0, []]);
+  assert.deepEqual([d.recon.pepe_in, d.recon.pepe_out], [10000, 10000]);
+});
+
+test("S3: mic challenge prizes - the hold, its payment (flow challenge) and a returned hold next to a room payout", async () => {
+  const d = (await EF.serve({ from: "2026-11-15", to: "2026-11-15" })).days[0];
+  assert.deepEqual(d.recon.unmapped_flows, { n: 0, amount: 0 }, "'challenge' is a known flow");
+  assert.deepEqual(d.players.src, [["rooms", "room_payouts", 30000, 0, 1], ["chalhold", "room_payouts", 20000, 0, 1]], "the prize paid once, by its hold");
+  assert.deepEqual(d.vaults.rooms.rows, [["players", "", "room_payouts", "room payouts", 0, 30000, 1], ["vault", "chalhold", "room_payouts", "challenge_hold", 5000, 25000, 3]],
+                   "rule P-1's players' share is the 💸 room payouts only - no cargo, no late delivery");
+  assert.deepEqual(d.vaults.chalhold.rows, [["vault", "rooms", "room_payouts", "challenge_hold", 25000, 5000, 3], ["players", "", "room_payouts", "challenge", 0, 20000, 1]]);
+  assert.deepEqual([d.vaults.chalhold.open, d.vaults.chalhold.close], [1000, 1000]);
+  assert.deepEqual([d.recon.residual, d.recon.supply.gap, d.recon.by_cat, d.recon.pepe_out], [0, 0, [], 0]);
+});
+
+test("P3-3: Pepe's House adjusts named by B-4 - the convoy's heist buy-ins and a job's loot are the players'", async () => {
+  const d = (await EF.serve({ from: "2026-11-16", to: "2026-11-16" })).days[0];
+  assert.deepEqual(d.vaults.house.rows, [["players", "", "heists", "heist buy-ins", 15000, 0, 1], ["players", "", "heists", "heist loot", 0, 8000, 1]]);
+  assert.deepEqual(d.players.src, [["house", "heists", 8000, 15000, 2]]);
+  assert.deepEqual([d.recon.residual, d.recon.by_cat, d.recon.pepe_in, d.recon.pepe_out], [0, [], 0, 0]);
+  // the source the bullseye's row carries isn't a players flow: still Pepe-local (10-31, test K)
+});
+
+test("S5: no read of reserve_claims scans the table (the likeness return's siblings come through reserve_claims_queue)", async () => {
+  const seen = [];
+  const rec = (sql, params) => { seen.push([sql, params]); return getQuery(sql, params); };
+  const span = await EF.computeSpan(["2026-11-22", "2026-11-23", "2026-11-24"], { q: rec });
+  const d23 = span.docs.get("2026-11-23");
+  assert.ok(d23.vaults.likeness.rows.some((r) => r[0] === "vault" && r[1] === "fortknox" && r[3] === "lkpay:return" && r[5] === 12440), "the return's legs still name Fort Knox");
+  const rc = seen.filter(([sql]) => /\breserve_claims\b/.test(sql));
+  assert.ok(rc.length >= 3);
+  for (const [sql, params] of rc) {
+    const plan = (await getQuery("EXPLAIN QUERY PLAN " + sql, params)).map((r) => String(r.detail));
+    assert.ok(!plan.some((p) => /^SCAN reserve_claims\b/.test(p)), `no full scan: ${sql.replace(/\s+/g, " ").slice(0, 90)} -> ${plan.join(" / ")}`);
+  }
 });
 
 test("S-5: tools/econflows-backfill.js reads a copy of the database without changing a byte", async () => {

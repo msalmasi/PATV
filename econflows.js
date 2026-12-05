@@ -344,15 +344,13 @@ async function computeSpan(days, opts = {}) {
   const house = await windowRows(q, "jackpot_rakes", "j",
                                  "j.jackpotId AS jid, j.spinId AS spinId, j.amount AS amount, j.timestamp AS ts, w.spinId AS wsid, w.result AS wres",
                                  start - JF.LOOKBACK_MS, end, "LEFT JOIN wheel_spins w ON w.spinId = j.spinId");
-  const poolKeys = (await all(q, "SELECT key FROM pools")).map((r) => r.key);
-  const legs = [];
-  for (let i = 0; i < poolKeys.length; i += BATCH) {
-    const part = poolKeys.slice(i, i + BATCH);
-    legs.push(...await all(q, `SELECT l.move_key AS key, l.i AS i, l.pool AS pool, l.amount AS amount, l.ts AS ts,
-                                      m.kind AS kind, m.flow AS flow, m.why AS why, m.via AS via
-                                 FROM pool_move_legs l LEFT JOIN pool_moves m ON m.key = l.move_key
-                                WHERE l.pool IN (${part.map(() => "?").join(",")}) AND l.ts >= ? AND l.ts < ?`, [...part, start, end]));
-  }
+  // the pool legs by TIME (the pool_moves_ts index, then each move's legs by their primary key), never by the pools table's keys: a
+  // disbanded gang's treasury row is deleted (gangs.js disband: DELETE FROM pools ... AND balance = 0), and every leg it ever had
+  // must still count when an old day is computed again (the backfill, a REV bump)
+  const legs = await all(q, `SELECT l.move_key AS key, l.i AS i, l.pool AS pool, l.amount AS amount, l.ts AS ts,
+                                    m.kind AS kind, m.flow AS flow, m.why AS why, m.via AS via
+                               FROM pool_moves m JOIN pool_move_legs l ON l.move_key = m.key
+                              WHERE m.ts >= ? AND m.ts < ?`, [start, end]);
   legs.sort((a, b) => a.ts - b.ts || String(a.key).localeCompare(String(b.key)) || a.i - b.i);
   const stashMoves = await all(q, "SELECT key, kind, amount, txid, via, ts, result FROM stash_moves WHERE ts >= ? AND ts < ?", [start - LINK_PAD_MS, end + LINK_PAD_MS]);
   const holds = await all(q, "SELECT id, key, ref, kind, amount, state, created, done_at, done_key, txid, via FROM escrow_holds");
@@ -506,13 +504,29 @@ async function computeSpan(days, opts = {}) {
     if (m) claimIds.add(m[1]);
   }
   const claims = new Map();
-  for (const c of await byKeys(q, "reserve_claims", "claimId", [...claimIds], "claimId, flow, type, amount")) claims.set(String(c.claimId), c);
-  // likeness returns: the sibling deposits name where a return went
-  const lkTypes = [...claims.values()].filter((c) => c.flow === "lkpay:return").map((c) => String(c.type || ""));
+  for (const c of await byKeys(q, "reserve_claims", "claimId", [...claimIds], "claimId, flow, type, amount, created")) claims.set(String(c.claimId), c);
+  // likeness returns: the sibling deposits name where a return went (only the label of the return's legs - the siblings' own settle
+  // legs book the PAT). likeness.returnToSource writes them in the return's transaction, so they share its `created` (to the
+  // second): one bounded read per run of returns through reserve_claims_queue (queued, created), the types matched here - never a
+  // scan of reserve_claims by type (it has no index on type)
+  const lkReturns = [...claims.values()].filter((c) => c.flow === "lkpay:return");
   const lkSiblings = new Map();
-  for (const t of lkTypes) {
-    const rows = await all(q, "SELECT flow, amount FROM reserve_claims WHERE type LIKE ? ESCAPE '\\'", [t.replace(/[\\%_]/g, (x) => "\\" + x) + " -> %"]);
-    lkSiblings.set(t, rows);
+  if (lkReturns.length) {
+    const at = [...new Set(lkReturns.map((c) => JF.tsMs(c.created)).filter((t) => Number.isFinite(t)))].sort((a, b) => a - b);
+    const wins = [];
+    for (const t of at) {
+      const w = wins[wins.length - 1];
+      if (w && t - 2000 <= w[1]) w[1] = t + 3000; else wins.push([t - 2000, t + 3000]);
+    }
+    const sib = [];
+    for (const [a, b] of wins) {
+      sib.push(...await all(q, `SELECT flow, type, amount FROM reserve_claims WHERE queued IN (0, 1, 2, 9) AND created >= ? AND created < ?
+                                   AND (flow IN ('lkret', 'fortknox:lkret') OR flow LIKE 'room:lkret:%')`, [JF.sqlTs(a), JF.sqlTs(b)]));
+    }
+    for (const c of lkReturns) {
+      const t = String(c.type || ""), pre = t + " -> ";
+      if (!lkSiblings.has(t)) lkSiblings.set(t, sib.filter((s) => String(s.type || "").startsWith(pre)));
+    }
   }
   const gangOps = new Map();
   const gkeys = [...groups.keys()].filter((g) => g.startsWith("g:")).map((g) => g.slice(2));
@@ -547,17 +561,41 @@ async function computeSpan(days, opts = {}) {
       note(halfBase(String(r.moveId).slice(4)), "lotto");
     }
   }
-  // names for Pepe's own House adjustments (bot:<uuid>): the bot_credit_log jackpot-adjust row with the same amount within 2 s
-  const botName = new Map();
+  // Pepe's own House adjustments (bot:<uuid>): each takes the bot_credit_log jackpot-adjust row with the same amount within 2 s (the
+  // nearest one not taken yet - one log row per House row). Its source names the row; a source that is a flow paid to / taken from
+  // players (B-4's "heist buy-ins" / "heist loot", "<x> refunds", ...) makes it a players row (below)
+  const botName = new Map(), botHit = new Map();
   if (botRows.length) {
     const lo = Math.min(...botRows.map((r) => r.ms)) - 2000, hi = Math.max(...botRows.map((r) => r.ms)) + 2000;
-    const log = await all(q, "SELECT ts, amount, source FROM bot_credit_log WHERE endpoint = 'jackpot-adjust' AND ts >= ? AND ts <= ?", [lo, hi]);
-    for (const r of botRows) {
-      const hit = log.find((x) => int(x.amount) === r.amount && Math.abs(Number(x.ts) - r.ms) <= 2000);
-      const src = hit && /^[a-z]+([ _-][a-z]+){0,3}$/.test(String(hit.source || "")) ? String(hit.source).replace(/[_-]/g, " ") : null;
+    const log = await all(q, "SELECT ts, amount, source, ref FROM bot_credit_log WHERE endpoint = 'jackpot-adjust' AND ts >= ? AND ts <= ?", [lo, hi]);
+    const used = new Set();
+    for (const r of [...botRows].sort((a, b) => a.ms - b.ms)) {
+      let hit = null;
+      for (const x of log) {
+        if (used.has(x) || int(x.amount) !== r.amount || Math.abs(Number(x.ts) - r.ms) > 2000) continue;
+        if (!hit || Math.abs(Number(x.ts) - r.ms) < Math.abs(Number(hit.ts) - r.ms)) hit = x;
+      }
+      if (!hit) continue;
+      used.add(hit);
+      botHit.set(r, hit);
+      const src = /^[a-z]+([ _-][a-z]+){0,3}$/.test(String(hit.source || "")) ? String(hit.source).replace(/[_-]/g, " ") : null;
       if (src) botName.set(r, "pepe adjust: " + src);
     }
   }
+  // the turf inbox's legs Pepe applied himself (pepe_poolstore._ps_inbox_apply -> _route_apply keyed by the inbox key): what he moved
+  // on to a vault inside one (a turf spill: _vault_feed -> the Reserve as a keyed site move "rt-<inbox key>-<i>-<n>", the House as a
+  // jackpot-adjust with that ref) is Pepe-local -> the vault - the whole inbox leg was already the players' PAT going to Pepe-local
+  const RT_RE = /^(?:rv-)?rt-(.+)$/;
+  const inboxCands = (k) => {
+    const m = RT_RE.exec(String(k || ""));
+    if (!m) return [];
+    return [m[1].replace(/-\d+$/, ""), m[1].replace(/-\d+-\d+$/, "")].filter((x) => x && x !== m[1]);
+  };
+  const rtKeys = [...groups.keys()].filter((gid) => /^(rt-.+-\d+|rv-rt-.+-\d+)$/.test(gid));
+  for (const h of botHit.values()) if (/^rt-/.test(String(h.ref || ""))) rtKeys.push(String(h.ref));
+  const inboxSet = new Set();
+  if (rtKeys.length) for (const r of await byKeys(q, "turf_inbox", "key", rtKeys.flatMap(inboxCands), "key")) inboxSet.add(String(r.key));
+  const inboxSub = (k) => inboxCands(k).some((c) => inboxSet.has(c));
 
   // ── 5. classify ──
   const P = (L, amount, cp, cpKey, cat, name, origin) => piece(A[L.d], L.holder, L.member, amount, cp, cpKey, cat, name, origin);
@@ -664,12 +702,20 @@ async function computeSpan(days, opts = {}) {
     // claims: counted at their settle legs, classified by the claim row
     let m = /^claim:(.+)$/.exec(g.id) || /^rv-rvc-(.+)$/.exec(g.id);
     if (m) { classifyClaim(g, m[1]); continue; }
-    if (/^(rt-.+-\d+|rv-rt-.+-\d+)$/.test(g.id)) { settleGroup(g, ["players", ""], R.flowCat(L.flow).cat, L.flow); continue; }
+    if (/^(rt-.+-\d+|rv-rt-.+-\d+)$/.test(g.id)) {
+      const fc = R.flowCat(L.flow);
+      if (!fc.known) unmapped(L, g);
+      // inside an applied turf-inbox leg (a spill to a vault): Pepe-local -> the vault; any other keyed route leg: the players'
+      if (inboxSub(g.id)) settleGroup(g, ["pepe", ""], fc.known ? fc.cat : "heists", L.flow);
+      else settleGroup(g, ["players", ""], fc.cat, L.flow);
+      continue;
+    }
     if (/^charge:/.test(k)) { settleGroup(g, ["players", ""], R.flowCat(L.flow).cat, L.flow); if (!R.flowCat(L.flow).known) unmapped(L, g); continue; }
     if (/^fund:/.test(k)) { settleGroup(g, ["players", ""], R.flowCat(L.flow).cat, L.flow); if (!R.flowCat(L.flow).known) unmapped(L, g); continue; }
     if (/^spend:/.test(k)) {
       const dk = spends.get(k.slice(6));
       settleGroup(g, dk === "pad" || dk === "launchpad" ? ["vault", "rooms"] : ["players", ""], R.flowCat(L.flow).cat, L.flow);
+      if (!R.flowCat(L.flow).known) unmapped(L, g);
       continue;
     }
     if (/^escrow-fee:/.test(k)) { settleGroup(g, ["escrow", "escrow"], R.flowCat(L.flow).cat, "escrow fees"); continue; }
@@ -713,10 +759,12 @@ async function computeSpan(days, opts = {}) {
     const row = claims.get(id);
     if (!row) {
       const fc = R.flowCat(L.flow);
+      if (!fc.known) unmapped(L, g);
       for (const l of g.legs) P(l, l.amount, "unknown", "", fc.cat, L.flow);
       return;
     }
     const cc = R.claimClass(row);
+    if (cc.known === false) unmapped(Object.assign({}, L, { flow: row.flow }), g);
     const name = R.baseFlow(row.flow);
     for (const l of g.legs) {
       const a = l.amount;
@@ -740,6 +788,12 @@ async function computeSpan(days, opts = {}) {
     if (op === "deposit" || op === "create") return settleGroup(g, ["players", ""], "heists", op === "create" ? "gang_create" : "gang deposits");
     if (op === "withdraw" || op === "disband") return settleGroup(g, ["players", ""], "heists", fl || "gang_withdraw_cut");
     if (op === "spend") return settleGroup(g, null, "heists", fl);
+    // Pepe's Room Wars moves are keyed gc-rw-<leg> (credits) / gd-rw-<leg> (debits) (pepe_gangstore._gs_move_once), and two of them
+    // are the pads' business, so rules P-1 / P-2 see them before P-3: the recipe's gang slice (B-4 flow "room payout: gang") pairs
+    // with the pads' room payouts, a one-sided debit with flow "turf" (the Room Wars upkeep) with the pad's room_upkeep. The rest of
+    // Room Wars (bonds, convoys, rehearsals) is Pepe-local (P-3)
+    const oneSided = g.legs.every((l) => Math.sign(l.amount) === Math.sign(g.legs[0].amount));
+    if (fl === "room payout: gang" || (/^gd-rw-/.test(k) && fl === "turf" && oneSided)) return deferRule(g, { cat: "heists", cp: "p23" }, L);
     if (/^g[dc]-rw-/.test(k)) {
       if (g.legs.reduce((s, l) => s + l.amount, 0) === 0) return settleGroup(g, null, "heists", "room wars");
       return settleGroup(g, ["pepe", ""], "heists", "room wars");
@@ -784,7 +838,12 @@ async function computeSpan(days, opts = {}) {
     if (/^(cbj|chm):/.test(sid)) { P(L, a, "players", "", "casino_tables", "casino tables"); continue; }
     if (/^crl:/.test(sid)) { P(L, a, "players", "", "roulette", "roulette"); continue; }
     if (/^lotto:/.test(sid)) { P(L, a, "players", "", "lotto", nm); continue; }
-    if (/^fund:/.test(sid)) { const f = sid.slice(5).split(":")[0]; P(L, a, "players", "", R.flowCat(f).cat, "funded: " + f); continue; }
+    if (/^fund:/.test(sid)) {
+      const f = sid.slice(5).split(":")[0];
+      if (!R.flowCat(f).known) unmapped(Object.assign({}, L, { flow: f }), { legs: [L] });
+      P(L, a, "players", "", R.flowCat(f).cat, "funded: " + f);
+      continue;
+    }
     if (/^shop-order:/.test(sid)) { P(L, a, "players", "", "store_p2p", "store boosts"); continue; }
     if (/^admin:/.test(sid)) { P(L, a, "vault", "reserve", "policy", "admin (website)"); continue; }
     if (/^escrow:/.test(sid)) { P(L, a, "escrow", "escrow", R.escrowCat(sid.slice(7)), "escrow fees"); continue; }
@@ -795,11 +854,24 @@ async function computeSpan(days, opts = {}) {
       const f = sid.slice(10);
       if (/^gr-/.test(jid)) P(L, a, "vault", "gangs", "heists", f);
       else if (/^hm:(un)?fee:/.test(jid)) P(L, a, "players", "", "store_p2p", f);
-      else P(L, a, "players", "", R.flowCat(f).cat, f);
+      else {
+        if (!R.flowCat(f).known) unmapped(Object.assign({}, L, { flow: f }), { legs: [L] });
+        P(L, a, "players", "", R.flowCat(f).cat, f);
+      }
       continue;
     }
     if (/^bot:gang:/.test(sid)) { P(L, a, "pepe", "", "heists", sid.slice(9)); continue; }
-    if (/^bot:/.test(sid)) { P(L, a, "pepe", "", "other", botName.get(L) || "pepe adjust"); continue; }
+    if (/^bot:/.test(sid)) {
+      // Pepe's own House adjust: Pepe-local <-> the House, unless its logged source is a flow paid to / taken from players (B-4:
+      // the convoy's "heist buy-ins" go to the House, a casino job's "heist loot" comes out of it; "<x> refunds") - then the
+      // players' (their wallet rows are on the vault side). Before B-4 the source was "pepe": Pepe-local, as before. Inside an
+      // applied turf-inbox leg (its ref) it stays Pepe-local: the inbox leg already took the players' PAT to Pepe-local
+      const hit = botHit.get(L);
+      const fc = hit ? R.flowCat(String(hit.source || "")) : null;
+      if (fc && fc.known && (fc.cp === "in" || fc.cp === "out") && !inboxSub(hit.ref)) { P(L, a, "players", "", fc.cat, String(hit.source)); continue; }
+      P(L, a, "pepe", "", fc && fc.known ? fc.cat : "other", botName.get(L) || "pepe adjust");
+      continue;
+    }
     if (/^policy:/.test(sid)) { P(L, a, "unknown", "", "treasury", "unpaired half"); continue; }
     if (/^capital:/.test(sid)) { P(L, a, "players", "", "markets", c.name); continue; }
     if (/^fed:/.test(sid)) { P(L, a, "unknown", "", "policy", "unpaired half"); continue; }
@@ -972,11 +1044,24 @@ async function computeSpan(days, opts = {}) {
                                         AND (result IS NULL OR result NOT LIKE '%"to_wallet":true%')) AS later`, [end]))[0] || {};
     const lb = (await all(q, "SELECT COALESCE(SUM(amount),0) AS t FROM lotto_pot WHERE created < ?", [end]))[0] || {};
     const pools = {};
+    const poolKeys = (await all(q, "SELECT key FROM pools")).map((r) => r.key);
     for (let i = 0; i < poolKeys.length; i += 300) {
       const part = poolKeys.slice(i, i + 300);
       const b = await JF.poolBalances([days[n - 1]], JF.nyMidnight(days[n - 1]), end, part, q);
       for (const [k, v] of b) pools[k] = v[days[n - 1]].close;
     }
+    // a pool with legs but no pools row any more (a disbanded gang's treasury, deleted at 0; a market pot dropped at an import):
+    // 0 now, less its legs from `end` on - those in the span and those after it (a gang disbanded after the span held PAT in it)
+    const known = new Set(poolKeys);
+    const gone = new Set(legs.filter((l) => !known.has(l.pool)).map((l) => l.pool));
+    const after = new Map();
+    for (const r of await all(q, `SELECT l.pool AS pool, COALESCE(SUM(l.amount), 0) AS t FROM pool_moves m JOIN pool_move_legs l ON l.move_key = m.key
+                                   WHERE m.ts >= ? GROUP BY l.pool`, [end])) {
+      if (known.has(r.pool)) continue;
+      gone.add(r.pool);
+      after.set(r.pool, int(r.t));
+    }
+    for (const k of gone) pools[k] = -(after.get(k) || 0);
     endBal = { wallets: int(wb.bal) - int(wb.later), house: int(hb.bal) - int(hb.later),
                stashes: int(sb.bal) - int(sb.later) - (stashImpAt !== null && stashImpAt >= end ? int(stashImp.total) : 0),
                lotto_pot: int(lb.t), pools };

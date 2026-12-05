@@ -192,6 +192,82 @@ const PEPE_WHYS = ["!reserve pay", "room payout: owner", "room payout: regulars"
   "room payouts", "room games: raffle", "room games: mic_hourly", "room games: pictionary", "room_upkeep", "turf", "turf_tick", "say refunds",
   "room vault refunds", "imagine refunds", "camsurcharge refunds", "voice refunds"];
 
+// the site's own flow literals, read from the code (not a curated list): boosts.KIND_FLOW, premium's routing rows (DEFAULTS.routes)
+// and every `flow: "<x>"` / `const FLOW = "<x>"` / "fortknox:<x>" / "incentives:<x>" / `room:<x>:${...}` literal, plus the flows the
+// reserve_claims writers put in their INSERTs - so a new payout / spend / claim flow fails here until econflows-rules.js knows it
+const fs = require("fs");
+const repo = path.join(__dirname, "..");
+// flows that never reach a pool move or a claim: econ.ingestCharges telemetry only (shop.js)
+const NOT_A_MOVE = new Set(["spinboost"]);
+function codeFlows() {
+  const files = [];
+  (function walk(d) {
+    for (const f of fs.readdirSync(d)) {
+      if (["node_modules", ".git", "test", "public", "views", "docs"].includes(f) || f.startsWith(".")) continue;
+      const p = path.join(d, f);
+      const s = fs.lstatSync(p);
+      if (s.isSymbolicLink()) continue;
+      if (s.isDirectory()) walk(p); else if (f.endsWith(".js")) files.push(p);
+    }
+  })(repo);
+  const found = new Map();
+  const add = (f, where) => { if (f && !found.has(f)) found.set(f, where); };
+  const RES = [/\bflow:\s*"([^"$`\\]{1,64})"/g, /\bflow:\s*'([^'$`\\]{1,64})'/g, /\bconst FLOW = "([^"]{1,64})"/g, /"((?:fortknox|incentives):[a-z_]{1,40})"/g,
+               /`room:([a-z_]{1,40}):\$\{/g, /INSERT INTO reserve_claims[^;]*?VALUES \(\?, '([a-z_:]{1,64})'/g,
+               /INSERT INTO reserve_claims[^;]*?VALUES \([^)]*\)",\s*\[\s*[^,\]]+,\s*"([a-z_:]{1,64})"/g];
+  for (const p of files) {
+    const src = fs.readFileSync(p, "utf8"), rel = path.relative(repo, p);
+    let m;
+    for (const re of RES) { re.lastIndex = 0; while ((m = re.exec(src))) add(m[1], rel); }
+  }
+  // boosts.KIND_FLOW's values, premium's routing rows
+  const kf = /const KIND_FLOW = Object\.freeze\(\{([^}]*)\}\)/.exec(fs.readFileSync(path.join(repo, "boosts.js"), "utf8"));
+  assert.ok(kf, "boosts.js KIND_FLOW");
+  for (const m of kf[1].matchAll(/:\s*"([a-z_]+)"/g)) add(m[1], "boosts.js KIND_FLOW");
+  const pr = /\broutes: \{([\s\S]*?)\}\s*,?\s*\n\}\);/.exec(fs.readFileSync(path.join(repo, "premium.js"), "utf8"));
+  assert.ok(pr, "premium.js DEFAULTS.routes");
+  for (const m of pr[1].matchAll(/\b([a-z_]+): \[\[/g)) add(m[1], "premium.js routes");
+  return found;
+}
+
+test("FLOW_CAT inventory, from the code: every flow the site's own modules move or claim maps to a category", () => {
+  const found = codeFlows();
+  assert.ok(found.size >= 50, `read ${found.size} flow literals`);
+  const miss = ["incentives:casino_mtt", "stage_slot", "pad_cosmetics", "quotes", "stickers", "soundboard_pack", "soundboard_legend", "prime_time",
+                "prime_plus", "season_pass", "challenge", "challenge_hold", "creators", "fortknox:pad_create", "feed_post", "shop_fee", "shop_fee_refund",
+                "bot_cleanup", "stale_reclaim", "mint:donation", "incentives:launchpad_welcome", "gang_deposit", "gang_disband"].filter((f) => !found.has(f));
+  assert.deepEqual(miss, [], "the scan sees these");
+  const bad = [];
+  for (const [f, where] of found) {
+    if (NOT_A_MOVE.has(f)) continue;
+    const c = R.flowCat(f), cc = R.claimClass({ flow: f });
+    const ok = (c.known && c.cat !== "other") || (cc.known && cc.cat !== "other");
+    if (!ok) bad.push(`${f} (${where})`);
+  }
+  assert.deepEqual(bad, [], "unmapped flows in the code");
+  // the review's list: claim / spend flows the curated list missed
+  assert.deepEqual(["quotes", "stickers", "soundboard_pack", "soundboard_legend", "prime_time", "prime_plus", "season_pass", "stage_slot", "pad_cosmetics"]
+                     .map((f) => [R.flowCat(f).cat, R.flowCat(f).cp]), new Array(9).fill(["site_spend", "in"]));
+  assert.deepEqual([R.flowCat("incentives:casino_mtt").cat, R.flowCat("incentives:casino_mtt").cp], ["casino_tables", "out"]);
+  assert.deepEqual([R.claimClass({ flow: "room:pad_cosmetics:pad-a" }).cat, R.claimClass({ flow: "fortknox:stage_slot" }).cat], ["site_spend", "site_spend"]);
+  for (const f of ["creators", "fortknox:creators", "room:creators:pad-a"]) assert.deepEqual([R.claimClass({ flow: f }).cls, R.claimClass({ flow: f }).cat], ["escrow", "store_p2p"], f);
+});
+
+test("A1 / S7: Pepe's own dividend and Reserve top-up are the Treasury's; the casino top-up stays policy", () => {
+  assert.deepEqual([R.flowCat("vault protocol dividend").cat, R.flowCat("vault top-up").cat, R.flowCat("vault casino top-up").cat], ["treasury", "treasury", "policy"]);
+  assert.ok(R.flowCat("vault casino top-up").known, "the pattern takes a '-'");
+  for (const n of ["vault protocol dividend", "vault top-up", "vault casino top-up", "treasury: protocol dividend", "treasury: vault top-up"]) assert.equal(R.safeName(n), n, n);
+});
+
+test("S3: a mic challenge prize is never a room payout (rule P-1); its hold and payment flows are known", () => {
+  assert.equal(R.isRoomPayoutType("💸 room payout (regulars' share) p/pad-a"), true);
+  assert.equal(R.isRoomPayoutType("🎤 mic challenge prize p/pad-a"), false, "paid from its hold, not a room payouts move");
+  assert.deepEqual(R.walletClass("🎤 mic challenge prize p/pad-a", 100, {}), { cat: "room_payouts", side: "vault" }, "still a pad's payout on the wallet side");
+  assert.deepEqual([R.flowCat("challenge").cat, R.flowCat("challenge").cp], ["room_payouts", "out"]);
+  assert.deepEqual([R.flowCat("challenge_hold").cat, R.flowCat("challenge_hold").cp], ["room_payouts", "vault"]);
+  assert.deepEqual([R.flowCat("mic challenge prizes").cat, R.flowCat("mic challenge prizes").cp], ["room_payouts", "out"], "Pepe's own debit before E-8");
+});
+
 test("FLOW_CAT inventory: every routing key, site flow and Pepe why maps to a category", () => {
   for (const f of [...ROUTE_FLOWS, ...SITE_FLOWS, ...PEPE_WHYS]) {
     const c = R.flowCat(f);

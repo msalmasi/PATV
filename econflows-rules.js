@@ -282,7 +282,10 @@ function walletBase(type) {
 const RW_RE = /^(room-wars(-disband)?|room-war-bounty|convoy-hijack|rw-rehearsal(-return)?)$/u;
 const TURF_RE = /^turf[-_ ].*/u;
 const OPS_RE = /^.+-(replay|rehearsal|stagetest)$/u;
-const ROOM_PAYOUT_RE = /^(💸 room payout \(.+\) p\/.+|🎤 mic challenge prize p\/.+)/u;
+// the pads' room payouts (rule P-1's players' share). Not "🎤 mic challenge prize": a prize is paid out of its own hold
+// ("chalhold", E-8: fund:chalpay:<ref>, flow "challenge") or, before E-8, by Pepe's own debit of the pad (flow "mic challenge
+// prizes") - never out of a "room payouts" move, so counting it here paid it twice
+const ROOM_PAYOUT_RE = /^💸 room payout \(.+\) p\/.+/u;
 
 /**
  * A wallet row -> {cat, side, band, label?}. ctx: {link: "escrow"|"stash"|null (override 1: the row is an escrow hold's /
@@ -332,15 +335,28 @@ def("chat_bonus", "out", "platform_rewards", "beg", "activity_rewards");
 def("heists", "out", "store_heist", "heist loot");
 def("heists", "in", "heist buy-ins", "heist_gear", "sheetregen", "avatarregen", "gang_create", "gangcreate", "turf_buyins");
 def("room_payouts", "p1", "room payouts");
+// mic challenge prizes: E-8's hold (room:<id> -> "chalhold" and back) and its payment (fund:chalpay:<ref>); before E-8 Pepe's own
+// debit of the pad (pepe_roomvault TAG_CHAL); a pad's launchpad welcome (an incentive claim, the wallet's "🚀 Pad welcome")
+def("room_payouts", "out", "challenge", "mic challenge prizes", "launchpad_welcome");
+def("room_payouts", "vault", "challenge_hold");
 def("room_games", "out", "raffle", "mic_hourly", "pictionary", "trivia");
 def("commands", "in", "say", "ask", "imagine", "chart", "camsurcharge", "micsurcharge", "roast", "clip", "snap", "look", "video",
     "topic", "remind", "relay", "web", "music", "queue", "music_queue", "shoutout", "dj_shoutout", "sponsor", "autoclip",
     "soundboard", "soundboard_room", "voice", "voice_unlock", "cosmetics");
 def("commands", "out", "voice_refund");
 def("commands", "in", "fine_admin", "fine_mod", "fine_automod", "fine_pad");
-// + the pad claim flows (boosts.routeInTx kinds: "room:<kind>:<room>" / "fortknox:<kind>" claims)
-def("site_spend", "in", "library_play", "boost", "banner", "premium", "sticker", "stage", "feed", "slot_fee", "pad_cosmetic", "challenge_fee");
+// + the pad claim flows (boosts.routeInTx kinds: "room:<kind>:<room>" / "fortknox:<kind>" claims - boosts.KIND_FLOW), premium's
+// routing rows (premium.bookRoute: tiers, stickers, quotes, soundboards), a new pad's fee (padcreate.js), feed posts (feedstore.js)
+def("site_spend", "in", "library_play", "boost", "banner", "premium", "sticker", "stage", "feed", "slot_fee", "pad_cosmetic", "challenge_fee",
+    "stage_slot", "pad_cosmetics", "prime_time", "prime_plus", "season_pass", "stickers", "quotes", "soundboard_pack", "soundboard_legend",
+    "pad_create", "feed_post");
+// the shop's fee on a player sale (shop.js) and its refund; a creator subscription's platform cut (creators.js: out of the escrow)
+def("store_p2p", "in", "shop_fee");
+def("store_p2p", "out", "shop_fee_refund");
+def("store_p2p", "escrow", "creators");
 def("casino_tables", "keyfam", "blackjack_losses", "holdem_rake");
+// the incentive budget's casino tournament prizes (casino/mttbudget.js: spend "incentives:casino_mtt")
+def("casino_tables", "out", "casino_mtt");
 def("lotto", "keyfam", "lotto_tickets");
 def("room_games", "keyfam", "bingo_house");
 def("pvp", "keyfam", "wager_fee", "bounty_fee");
@@ -348,13 +364,16 @@ def("markets", "keyfam", "market_fee");
 def("store_p2p", "keyfam", "heist_market_fee", "raffle_fee");
 def("wheel", "keyfam", "wheel");
 def("pvp", "pepe", "fight_rake", "dust");
-def("markets", "keyfam", "market_resolve", "market_seed", "market_buy", "market_sell");
+def("markets", "keyfam", "market_resolve", "market_seed", "market_buy", "market_sell", "market_resettle");
 def("loans", "keyfam", "reserve_loan", "reserve_loan_repay", "loan_interest");
-def("account", "in", "account_deleted", "stale_reclaim");
+def("loans", "vault", "bank_insurance");
+def("account", "in", "account_deleted", "stale_reclaim", "bot_cleanup");
 def("account", "out", "stale_restore");
 def("donations_comps", "out", "!reserve pay", "staff_grant");
 def("wheel", "out", "wheel_shortfall");
 def("heists", "keyfam", "gang_withdraw_cut");
+def("heists", "in", "gang_deposit");
+def("heists", "out", "gang_disband");
 def("heists", "p23", "turf", "turf_tick", "room_upkeep", "turf spill", "convoy", "turf_upgrades", "turf_upkeep", "turf_fortify",
     "turf_income", "turf_season", "room_owner_hold");
 def("chat_bonus", "escrow", "auto_escrow_expired");
@@ -362,17 +381,20 @@ def("policy", "vault", "incentive guarantee", "fortknox overflow", "casino overf
     "reserve fund", "fortknox migration", "vault econ seed", "vault fed loan", "vault fed loans", "room vault migration",
     "pad vault transfer", "house_adjust");
 def("treasury", "vault", "waterfall stakers", "waterfall fed", "waterfall incentives", "vault fed loan repaid");
+// A1: Pepe's own protocol dividend and Reserve top-up of a vault (pepe_vaults DIVIDEND_TAG / RESERVE_TOPUP_TAG) are the Treasury's,
+// as the capital "vaults" moves with those whys are - never policy (the "vault <x>" pattern below)
+def("treasury", "vault", "vault protocol dividend", "vault top-up");
 def("staking", "vault", "vaults");
 def("policy", "mint", "fed-mint", "automint", "admin-mint", "mint: lotto jackpot carry-over", "reserve auto-top-up");
 def("likeness", "claim", "lkpay:release", "lkpay:return", "lkret", "likeness_legacy");
-def("ops", "book", "cutover", "rollback", "policy_rehearsal", "import");
+def("ops", "book", "cutover", "rollback", "policy_rehearsal", "import", "gangs-cutover", "capital-cutover");
 
 const FLOW_PATTERNS = [
   [/^room games: [a-z_]{1,24}$/u, "room_games", "out"],
   [/^room payout: [a-z_ ]{1,24}$/u, "room_payouts", "p1"],
   [/^[a-z_ ]{1,24} refunds$/u, "commands", "out"],
   [/^escrow:[A-Z]{1,8}$/u, "escrow", "escrow"],
-  [/^vault [a-z ]{1,40}$/u, "policy", "vault"],
+  [/^vault [a-z -]{1,40}$/u, "policy", "vault"],              // "vault casino top-up" too (pepe_vaults CASINO_TOPUP_TAG)
   [/^lk(pay|hold):[a-z_]{1,40}$/u, "likeness", "claim"],
   [/^(turf spill|convoy)( .{1,40})?$/u, "heists", "p23"],
   [/^heist loot( .{1,40})?$/u, "heists", "out"],
@@ -429,15 +451,16 @@ function flowCat(flow) {
 function claimClass(row) {
   const flow = String((row && row.flow) || "");
   const type = String((row && row.type) || "");
-  if (/^mint:/u.test(flow)) return { cls: "mint", cat: "donations_comps", flow, player: false };
+  if (/^mint:/u.test(flow)) return { cls: "mint", cat: "donations_comps", flow, player: false, known: true };
   if (flow === "house_adjust" || /^flash:/u.test(flow) || type === "wheel jackpot reseed") {
-    return { cls: "house", cat: flow === "house_adjust" || /^flash:/u.test(flow) ? "policy" : "wheel", flow, player: false };
+    return { cls: "house", cat: flow === "house_adjust" || /^flash:/u.test(flow) ? "policy" : "wheel", flow, player: false, known: true };
   }
   if (flow === "lkpay:return" || flow === "lkret" || flow === "fortknox:lkret" || /^room:lkret:/u.test(flow)) {
-    return { cls: "lkreturn", cat: "likeness", flow, player: false };
+    return { cls: "lkreturn", cat: "likeness", flow, player: false, known: true };
   }
-  if (/^lkhold:/u.test(flow) || flow === "lkpay:release" || flow === "likeness_legacy") return { cls: "players", cat: "likeness", flow, player: true };
-  if (flow === "creators") return { cls: "escrow", cat: "store_p2p", flow, player: true };
+  if (/^lkhold:/u.test(flow) || flow === "lkpay:release" || flow === "likeness_legacy") return { cls: "players", cat: "likeness", flow, player: true, known: true };
+  // a creator subscription's cut leaves the escrow, whichever vault it goes to ("creators" / "fortknox:creators" / "room:creators:<id>")
+  if (baseFlow(flow) === "creators") return { cls: "escrow", cat: "store_p2p", flow, player: true, known: true };
   const fc = flowCat(baseFlow(flow));
   return { cls: "players", cat: fc.cat, flow, player: true, known: fc.known };
 }
@@ -459,7 +482,7 @@ const JF_NAMES = new Set(["wheel spins", "wheel reseeds", "wheel prizes", "wheel
   "pepe adjust", "between players", "through escrow", "stash deposits and withdrawals", "untagged pepe move", "room wars", "gang deposits",
   "import", "rollback", "cutover", "burn"]);
 const NAME_PATTERNS = [/^room games: [a-z_]{1,24}$/u, /^room payout: [a-z_ ]{1,24}$/u, /^[a-z_ ]{1,24} refunds$/u,
-  /^escrow:[A-Z]{1,8}$/u, /^vault [a-z ]{1,40}$/u, /^pepe adjust: [a-z]+( [a-z]+){0,3}$/u];
+  /^escrow:[A-Z]{1,8}$/u, /^vault [a-z -]{1,40}$/u, /^pepe adjust: [a-z]+( [a-z]+){0,3}$/u];
 /** A name that may leave the server: a known flow, a jackpotflows name, a whitelisted pattern, "treasury: " / "funded: " /
  *  "capital: " + one of those - else "other". */
 function safeName(name) {
