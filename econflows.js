@@ -64,10 +64,12 @@ const FLOOR = { transactions: 0, jackpot_rakes: 0, bonus_winners: 0 };   // rowi
 // behind it. So the server (register() turns it on) reads through its own OPEN_READONLY connection to the same file, chatlogdb.js's
 // pattern: in WAL each statement sees committed data only, and the shared connection is never held. The cache's writes stay on
 // dbUtils. A connection that can't be opened falls back to dbUtils' (logged once).
-const ro = { on: false, p: null, warned: false };
+// Reconcile review: closed like chatlogdb.js's - register() hooks closeRead() into the graceful stop (./shutdown, once), and an
+// 'error' on the handle closes THAT handle before the next read opens a new one (it used to be dropped open: one leaked per error).
+const ro = { on: false, p: null, warned: false, hooked: false };
 function roConn() {
   if (!ro.p) {
-    ro.p = (async () => {
+    const p = ro.p = (async () => {
       const sqlite3 = require("sqlite3");
       const file = require("path").resolve("myapp.db");
       if (!require("fs").existsSync(file)) throw new Error("no database file");
@@ -75,16 +77,27 @@ function roConn() {
         const d = new sqlite3.Database(file, sqlite3.OPEN_READONLY, (e) => (e ? reject(e) : resolve(d)));
       });
       await require("./sqlitecfg").tune(db, { label: "econflows-read", wal: false });
-      db.on("error", () => { ro.p = null; });
+      db.on("error", () => {
+        if (ro.p === p) ro.p = null;
+        try { db.close(() => {}); } catch (e) { /* closed already */ }
+      });
       return db;
     })().catch((e) => {
       if (!ro.warned) { ro.warned = true; console.warn(`[econflows] no read-only connection (${e.message}) - reading through the shared one`); }
-      const again = setTimeout(() => { ro.p = null; }, 60000);       // tried again in a minute, not on every statement
+      const again = setTimeout(() => { if (ro.p === p) ro.p = null; }, 60000);       // tried again in a minute, not on every statement
       if (again.unref) again.unref();
       return null;
     });
   }
   return ro.p;
+}
+/** Close the read-only side connection (the shutdown hook; tests). A later read (ro.on) opens a new one. */
+async function closeRead() {
+  const p = ro.p;
+  ro.p = null;
+  if (!p) return;
+  const db = await p.catch(() => null);
+  if (db) await new Promise((r) => { try { db.close(() => r()); } catch (e) { r(); } });
 }
 const roAll = (db, sql, params) => require("./sqlitecfg").withBusyRetry(() => new Promise((resolve, reject) =>
   db.all(sql, params || [], (e, rows) => (e ? reject(e) : resolve(rows)))));
@@ -1775,6 +1788,10 @@ function startJob() {
 function register(app, { isBotToken, addUser, job: runJob = true }) {
   init().catch((e) => console.error("[econflows] init:", e.message));
   ro.on = process.env.ECONFLOWS_RO !== "0";        // the server reads through its own read-only connection (above)
+  if (!ro.hooked) {                                // ...closed last on a graceful stop (chatlogdb.js's pattern), hooked once
+    ro.hooked = true;
+    try { require("./shutdown").onExit((done) => { closeRead().then(() => done(), () => done()); }); } catch (e) { /* no graceful stop (tools) */ }
+  }
   const answer = async (res, params) => {
     res.set("Cache-Control", "no-store");
     try {
@@ -1828,7 +1845,7 @@ function register(app, { isBotToken, addUser, job: runJob = true }) {
 module.exports = {
   init, register, serve, computeSpan, getDays, backfill, rangeOf, publicDay, memberLabels, coverageEvents, coverageOf, inflightAt,
   windowRows, firstRowidAtOrAfter, prorata, pairs, pairBotLog, oldInbox, keepOldF, F_KEEP_DAYS, FLOOR, PARTS, isClosed,
-  _forgetCoverage: () => { covMemo.ev = null; }, _readConn: (on) => { ro.on = !!on; },
+  _forgetCoverage: () => { covMemo.ev = null; }, _readConn: (on) => { ro.on = !!on; }, _roConn: roConn, closeRead,
   _setClock: (fn) => { now = fn || (() => Date.now()); }, _setQuery: (fn) => { cfg.q = fn || null; }, _setWarn: (fn) => { warn = fn || ((m) => console.warn(m)); },
   _counters: counters, _flight: flight, _resetLive: () => live.clear(),
   _job: job, _kickJob: kickJob,

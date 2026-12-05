@@ -10,7 +10,8 @@
 //          reclassifies the day from its cached inputs once the inbox row is pruned (never a double take)
 //   12-12  a long-queued claim settled (created 9 days before): in flight across the day's start
 // plus the CLI keeping an old day's cached in-flight values, Pepe's House adjusts paired with their log rows (no quadratic scan),
-// the reads that no longer grow with the history after an old range, and reads on the read-only connection (never a half-done tx).
+// the reads that no longer grow with the history after an old range, and reads on the read-only connection (never a half-done tx;
+// closed by the graceful stop's hook, and an errored handle closed before a new one opens - reconcile review).
 //   NODE_PATH=G:/PATV/node_modules node --test test/econflows-contract.test.js
 "use strict";
 const test = require("node:test");
@@ -308,4 +309,34 @@ test("the CLI keeps an old day's cached in-flight values, as the server does (th
   assert.ok(line, out);
   const c = line.trim().split(/\s+/);       // day, full, paid, taken, net, staking, treasury, residual, unexplained, uncl, unmap, gap
   assert.deepEqual([c[7], c[8]], ["40,000", "0"], line);
+});
+
+// reconcile review: the read-only side connection is closed like chatlogdb.js's - register() hooks it into the graceful stop (once),
+// and an 'error' on the handle closes that handle before the next read opens a new one (it was dropped open: one leaked per error)
+test("the read-only connection: closed by the shutdown hook register() adds once; an error closes the old handle", async () => {
+  const SD = require(path.join(repo, "shutdown"));
+  const hooks = [];
+  const onExit = SD.onExit;
+  SD.onExit = (fn) => hooks.push(fn);
+  const app = { post() {}, get() {} };
+  try {
+    EF.register(app, { isBotToken: () => false, addUser: (q, r, n) => n(), job: false });
+    EF.register(app, { isBotToken: () => false, addUser: (q, r, n) => n(), job: false });
+  } finally { SD.onExit = onExit; }
+  assert.equal(hooks.length, 1, "one exit hook, however often register() runs");
+  const closed = (db) => new Promise((res) => db.all("SELECT 1", [], (e) => res(Boolean(e) && /closed|misuse/i.test(String(e.message)))));
+  const db1 = await EF._roConn();
+  assert.ok(db1 && !(await closed(db1)), "the read-only connection is open");
+  await new Promise((res) => hooks[0](res));
+  assert.ok(await closed(db1), "the shutdown hook closed it");
+  const db2 = await EF._roConn();
+  assert.ok(db2 && db2 !== db1 && !(await closed(db2)), "the next read opens a new one");
+  db2.emit("error", new Error("SQLITE_IOERR: disk I/O error"));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(await closed(db2), "an error closes the handle it came from (never left open)");
+  const db3 = await EF._roConn();
+  assert.ok(db3 && db3 !== db2 && !(await closed(db3)), "...and the next read opens a fresh one");
+  assert.equal((await day1("2026-12-06")).recon.residual, 0, "reads go on");
+  await EF.closeRead();
+  assert.ok(await closed(db3), "closeRead() closes it (tests, tools)");
 });
