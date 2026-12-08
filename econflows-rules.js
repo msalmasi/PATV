@@ -286,9 +286,9 @@ function walletBase(type) {
 const RW_RE = /^(room-wars(-disband)?|room-war-bounty|convoy-hijack|rw-rehearsal(-return)?)$/u;
 const TURF_RE = /^turf[-_ ].*/u;
 const OPS_RE = /^.+-(replay|rehearsal|stagetest)$/u;
-// the pads' room payouts (rule P-1's players' share). Not "🎤 mic challenge prize": a prize is paid out of its own hold
-// ("chalhold", E-8: fund:chalpay:<ref>, flow "challenge") or, before E-8, by Pepe's own debit of the pad (flow "mic challenge
-// prizes") - never out of a "room payouts" move, so counting it here paid it twice
+// the pads' room payouts (the room-payout rule's players' share). Not "🎤 mic challenge prize": a prize is paid out of its own
+// hold ("chalhold", challengepay.js: fund:chalpay:<ref>, flow "challenge") or, before the prize holds, by Pepe's own debit of the
+// pad (flow "mic challenge prizes") - never out of a "room payouts" move, so counting it here paid it twice
 const ROOM_PAYOUT_RE = /^💸 room payout \(.+\) p\/.+/u;
 
 /**
@@ -319,7 +319,7 @@ function walletClass(type, points, ctx = {}) {
   if (side === "within") return { cat, side, band: BAND[b.cp] || "p2p" };
   return { cat, side };
 }
-/** Is this wallet type a room payout the pads paid (rule P-1's players' share)? */
+/** Is this wallet type a room payout the pads paid (the room-payout rule's players' share)? */
 const isRoomPayoutType = (t) => ROOM_PAYOUT_RE.test(String(t || ""));
 
 // ── escrow kinds ──
@@ -345,8 +345,9 @@ def("heists", "in", "heist buy-ins", "heist_gear", "sheetregen", "avatarregen", 
 // and routed when it ended (frida-bot _route_pat("turf_buyins", paid)) - out of Pepe-local, never the players' a second time
 def("heists", "pepe", "turf_buyins");
 def("room_payouts", "p1", "room payouts");
-// mic challenge prizes: E-8's hold (room:<id> -> "chalhold" and back) and its payment (fund:chalpay:<ref>); before E-8 Pepe's own
-// debit of the pad (pepe_roomvault TAG_CHAL); a pad's launchpad welcome (an incentive claim, the wallet's "🚀 Pad welcome")
+// mic challenge prizes: the prize hold (challengepay.js: room:<id> -> "chalhold" and back) and its payment (fund:chalpay:<ref>);
+// before the prize holds, Pepe's own debit of the pad (pepe_roomvault TAG_CHAL); a pad's launchpad welcome (an incentive claim,
+// the wallet's "🚀 Pad welcome")
 def("room_payouts", "out", "challenge", "mic challenge prizes", "launchpad_welcome");
 def("room_payouts", "vault", "challenge_hold");
 def("room_games", "out", "raffle", "mic_hourly", "pictionary", "trivia");
@@ -399,25 +400,25 @@ def("heists", "p23", "turf", "turf_tick", "room_upkeep", "turf spill", "convoy",
     "turf_income", "turf_season", "room_owner_hold");
 // Room Wars' own vault / pad legs (pepe_roomwars._rw_tx_run: a leg's flow, else "room wars"; a pad credit's journal flow is
 // "room_wars") and the turf season's releases (pepe_turfseason): Pepe's bonds, cargo, tills and stakes moving to or from a vault -
-// Pepe-local, as rule P-3 counts the gang side (gc-rw / gd-rw) and override 5 the wallet side. A pad credit's cap excess is not a
-// flow: pepe_roomvault._rv_credit tags EVERY ":ovf" leg "room vault overflow" (Fort Knox), whoever credits the pad - Room Wars, a
-// routed charge's pad share (whose leg travels under the route's flow), a pad top-up (paired with its ":out" half), the pools replay's
-// "room_credit", the staging recipe rehearsal - so econflows.js names its group by the credit's own leg, and a lone one (the pad was
-// full) by its key family: Room Wars' ("rv-<tx>:<i>:ovf") is Pepe-local, any other is counted unmapped
+// Pepe-local, as the Room Wars rule counts the gang side (gc-rw / gd-rw) and override 5 the wallet side. A pad credit's cap excess
+// is not a flow: pepe_roomvault._rv_credit tags EVERY ":ovf" leg "room vault overflow" (Fort Knox), whoever credits the pad -
+// Room Wars, a routed charge's pad share (whose leg travels under the route's flow), a pad top-up (paired with its ":out" half),
+// the pools replay's "room_credit", the staging recipe rehearsal - so econflows.js names its group by the credit's own leg, and a
+// lone one (the pad was full) by its key family: Room Wars' ("rv-<tx>:<i>:ovf") is Pepe-local, any other is counted unmapped
 def("heists", "pepe", "room wars", "room_wars", "room wars bounty", "room wars police raid", "room wars disband dust", "room wars (gang gone)",
     "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice",
     "turf tills (released)", "turf convoy cargo (released)", "turf stake (no holder left)", "turf stake (member unreachable)",
     "turf season pot (no next season)", "gang disband (member unreachable)", "gang withdrawal (member unreachable)");
-// pepe_gangstore's reversal of a treasury move whose answer was lost and whose caller gave up (it carries no flow: Pepe-local, P-3's
-// default for a gang move), and the same why on a gone gang's credit ("<why> (gang gone)")
+// pepe_gangstore's reversal of a treasury move whose answer was lost and whose caller gave up (it carries no flow: Pepe-local, the
+// Room Wars rule's default for a gang move), and the same why on a gone gang's credit ("<why> (gang gone)")
 def("heists", "pepe", "undo (the answer was lost and the caller gave up)", "undo (the answer was lost and the caller gave up) (gang gone)");
-// reconcile: bot 50e5663b renamed that why (pepe_gangstore GANG_UNDO_WHY - plain [a-z_ ], so the gone-gang pattern places its
-// "(gang gone)" credit too). Both names stay mapped: Pepe 061bd20d sends the old one until the bot ships
+// reconcile: Pepe 1.99apq renamed that why (pepe_gangstore GANG_UNDO_WHY - plain [a-z_ ], so the gone-gang pattern places its
+// "(gang gone)" credit too). Both names stay mapped: Pepe 1.99apo sends the old one until 1.99apq ships
 def("heists", "pepe", "undo lost answer", "undo lost answer (gang gone)");
-// reconcile: pepe_vaults' one-off 1.98b House refill (a Reserve -> House transfer) names itself since bot 50e5663b; it was the
+// reconcile: pepe_vaults' one-off 1.98b House refill (a Reserve -> House transfer) names itself since Pepe 1.99apq; it was the
 // default "vault deposit" / "vault withdrawal" (the "vault <x>" pattern) - a vault <-> vault move either way
 def("policy", "vault", "vault house refill (1.98b)");
-// a recipe slice the payee never got goes back to its pad (pepe_recipe: Pepe-local -> the pad, after rule P-1 paid it out)
+// a recipe slice the payee never got goes back to its pad (pepe_recipe: Pepe-local -> the pad, after the room-payout rule paid it out)
 def("room_payouts", "pepe", "room payout returned");
 // the incentive budget funding a pad's launchpad (policy/budget.js SPEND_FLOWS; Pepe's legacy transfer whys)
 def("policy", "vault", "launchpad_grant", "launchpad_match", "launchpad grant", "launchpad match", "room vault follows its pad");
@@ -430,7 +431,7 @@ def("policy", "vault", "incentive guarantee", "fortknox overflow", "casino overf
     "reserve fund", "fortknox migration", "vault econ seed", "vault fed loan", "vault fed loans", "room vault migration",
     "pad vault transfer", "house_adjust");
 def("treasury", "vault", "waterfall stakers", "waterfall fed", "waterfall incentives", "vault fed loan repaid");
-// A1: Pepe's own protocol dividend and Reserve top-up of a vault (pepe_vaults DIVIDEND_TAG / RESERVE_TOPUP_TAG) are the Treasury's,
+// Pepe's own protocol dividend and Reserve top-up of a vault (pepe_vaults DIVIDEND_TAG / RESERVE_TOPUP_TAG) are the Treasury's,
 // as the capital "vaults" moves with those whys are - never policy (the "vault <x>" pattern below)
 def("treasury", "vault", "vault protocol dividend", "vault top-up");
 def("staking", "vault", "vaults");
@@ -522,17 +523,17 @@ function flowCat(flow) {
 }
 
 // ── how a flow's cp books a single pool leg (econflows.js byFlow) - and Pepe's own House adjusts ──
-// players: paid to / taken from the players' wallets; pepe: Pepe-local <-> the vault; deferred: rules P-1 / P-2 (the pads' and
-// gangs' legs wait for the whole day - Pepe-local unless paired); escrow / mint / book: those holders; vault: paired with its
-// partner half. An unknown cp (an unknown flow) is counted unmapped.
+// players: paid to / taken from the players' wallets; pepe: Pepe-local <-> the vault; deferred: the room-payout and gang-upkeep
+// rules (the pads' and gangs' legs wait for the whole day - Pepe-local unless paired); escrow / mint / book: those holders; vault:
+// paired with its partner half. An unknown cp (an unknown flow) is counted unmapped.
 const CP_SIDE = Object.freeze({ out: "players", in: "players", keyfam: "players", claim: "players", pepe: "pepe", p1: "deferred",
                                 p23: "deferred", escrow: "escrow", mint: "mint", book: "book", vault: "vault" });
 const cpSide = (cp) => (Object.prototype.hasOwnProperty.call(CP_SIDE, cp) ? CP_SIDE[cp] : "unknown");
 /**
  * Pepe's own House adjust (a bot:<uuid> jackpot_rakes row, named by its bot_credit_log jackpot-adjust `source`) -> "players" | "pepe".
  * The players' exactly when the site books a single pool leg of that flow as the players' (cpSide "players": in / out / keyfam /
- * claim) - a House leg of a routed charge carries its flow since bot 50e5663b (pepe_routes._route_apply why=flow, keyed or not), so
- * it counts like the same route's pool legs: a paid command, a Camfrog table's blackjack_losses / holdem_rake, B-4's heist buy-ins /
+ * claim) - a House leg of a routed charge carries its flow since Pepe 1.99apq (pepe_routes._route_apply why=flow, keyed or not), so
+ * it counts like the same route's pool legs: a paid command, a Camfrog table's blackjack_losses / holdem_rake, Pepe's heist buy-ins /
  * loot, "<x> refunds", a won hand's blackjack_payout draw, "<f> returned". Every other source is Pepe-local <-> the House: a flow of
  * PAT Pepe already held (fight_rake, dust, turf spill, a kept shout-out / cosmetic), a vault <-> vault move, a name no rule knows, and
  * "pepe" (an older bot's routed legs had no other source). Inside an applied turf-inbox leg econflows.js keeps it Pepe-local too.
@@ -566,7 +567,7 @@ const RT_PAD_RE = /^(rv-rt-.+):(in|ovf)$/u;
 const RT_KEY_RE = /^(?:rv-)?rt-(.+)$/u;
 const RT_INBOX_CANDS = [/^(.+)-\d+$/u, /^(.+)-\d+-\d+$/u];
 // an untagged Pepe move (no flow, via pepe): legs netting 0 pair between the vaults; else by its first leg's pool - the Reserve a
-// (pre-B-4) turf spill out of Pepe-local, the casino vault / Fort Knox heist buy-ins / loot (the players'); any other pool unmapped
+// (older) turf spill out of Pepe-local, the casino vault / Fort Knox heist buy-ins / loot (the players'); any other pool unmapped
 const UNTAGGED = Object.freeze({ pairs: true, pools: { reserve: "pepe", heist: "players", fortknox: "players" } });
 
 // ── website claims (reserve_claims) ──
@@ -638,8 +639,8 @@ function safeName(name) {
 // answers: flowCat + houseAdjustSide of every FLOW_CAT name and every sample, and every regex's matches (groups) on them all, so the
 // bot checks its port against this module's own results without node.
 const CONTRACT = "econflows-1";
-// strings Pepe sends that only a pattern / a derived rule / a reversal / a base flow places, the names renamed between bot 061bd20d
-// and 50e5663b (old and new), his House-adjust sources, the outbox's key shapes, and edge cases of each regex (bounds, line
+// strings Pepe sends that only a pattern / a derived rule / a reversal / a base flow places, the names renamed between Pepe 1.99apo
+// and 1.99apq (old and new), his House-adjust sources, the outbox's key shapes, and edge cases of each regex (bounds, line
 // terminators - JS's `.` refuses \r \u2028 \u2029 too, its `$` never matches before a final \n -, astral characters, near misses)
 const CONTRACT_SAMPLES = [
   // pattern / derived / undo / base names Pepe sends
@@ -655,7 +656,7 @@ const CONTRACT_SAMPLES = [
   "undo heist buy-ins (answer lost, caller gave up)", "undo room wars police raid (answer lost, caller gave up)",
   "undo activity_rewards (answer lost, caller gave up)", "undo dust (answer lost, caller gave up)", "undo cutover (answer lost, caller gave up)",
   "undo pepe (answer lost, caller gave up)", "undo xyz (answer lost, caller gave up)", "turf spill (gang gone)", "room payout: gang (gang gone)",
-  // renamed between bot 061bd20d and 50e5663b (both sides of each)
+  // renamed between Pepe 1.99apo and 1.99apq (both sides of each)
   "undo lost answer", "undo lost answer (gang gone)", "pepe", "vault deposit", "vault withdrawal", "vault lotto reseed", "vault launch seed",
   "vault stakers pool close", "vault house refill (1.98b)", "vault casino overflow", "vault loan insurance",
   // Pepe's other House-adjust sources (jackpot-adjust `source`)

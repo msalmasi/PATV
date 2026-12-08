@@ -1,4 +1,4 @@
-// Tests for the /admin/economy/flows page (1.99app econ flows, S-4): the route's gate (econflows.js), the view's shells
+// Tests for the /admin/economy/flows page (1.99app econ flows): the route's gate (econflows.js), the view's shells
 // (views/admin/economy-flows.ejs), the page script's views drawn from test/fixtures/econflows-sample.json (public/js/admin-econflows.js
 // exports them; no DOM needed), and admin-shell.js leaving a data-nofilter table whole.
 //   NODE_PATH=G:/PATV/node_modules node --test test/econflows-page.test.js     (temp DB)
@@ -95,7 +95,7 @@ test("route: the admin area's gate, then econ.telemetry_policy - Staff see 'Admi
   assert.ok(!/money/i.test(r.html.replace(/<script[\s\S]*?<\/script>/g, "").split('id="admMain"')[1]), "PAT, never money");
 });
 
-test("totals, the message and the reconciliation line come from the range (§6 C / D)", () => {
+test("totals, the message and the reconciliation line come from the range", () => {
   assert.equal(V.message(SAMPLE), "New York days · 2026-11-21 to 2026-12-04 · today so far");
   const t = V.tiles(SAMPLE);
   for (const s of ["+106,708,573", "304,510,715", "197,802,142", "116,260,797", "93,000,000", "−1,513,575", "+299,187", "−250"]) assert.ok(t.includes(s), s);
@@ -248,7 +248,7 @@ test("the flow diagram: horizontal on a desktop, vertical with a key on a phone;
   assert.ok(!/color-mix/.test(fs.readFileSync(path.join(repo, "public/css/admin.css"), "utf8")), "no color-mix (older WebKit)");
 });
 
-test("vaults: the players' side apart, open / in / out / close / change, a detail per holder (§6 E)", () => {
+test("vaults: the players' side apart, open / in / out / close / change, a detail per holder", () => {
   const t = V.vaultsTable(SAMPLE);
   assert.ok(t.indexOf("Players' side") < t.indexOf("👛 Players&#39; wallets") && t.indexOf("👛 Players&#39; wallets") < t.indexOf('colspan="6">Vaults<'));
   const change = (label) => { const m = new RegExp(label.replace(/[()]/g, "\\$&") + "</button></th>(?:<td class=\"num[^\"]*\">[^<]*</td>){4}<td class=\"num[^\"]*\">([^<]*)</td>").exec(t); return m && m[1]; };
@@ -284,7 +284,7 @@ test("before a cutover: n/a (before cutover), never a number; amber over the war
   assert.match(V.reconLine(d), /Residual <b>n\/a<\/b> \(before the cutover of pools, escrow on 1 day\(s\)\)/);
   assert.match(V.reconMore(d), /1 of 14 days are before the cutover of pools, escrow/);
   assert.match(V.dayDetail(d, d.days[0]), /Residual n\/a: before the cutover of pools, escrow/);
-  // P7, one rule everywhere: a day is amber over 10,000 (not at it), a range over 10,000 x its full days (n/a days don't count)
+  // one rule everywhere: a day is amber over 10,000 (not at it), a range over 10,000 x its full days (n/a days don't count)
   const a = copy(SAMPLE);
   a.range.recon.residual = 140001;
   a.days[6].recon.residual = 10001;
@@ -319,18 +319,18 @@ test("before a cutover: n/a (before cutover), never a number; amber over the war
 });
 
 test("the boot's query, the clipped range's notice, the supply line and the by-category help", () => {
-  // P5: a malformed ?from= leaves the default range (it used to throw in boot and leave the page on Loading)
+  // a malformed ?from= leaves the default range (it used to throw in boot and leave the page on Loading)
   assert.deepEqual(V.query("?from=%E0%A4%A&to=2026-12-04"), { from: "", to: "2026-12-04" });
   assert.deepEqual(V.query("?from=2026-11-01&to=2026-12-04#recon"), { from: "2026-11-01", to: "2026-12-04#recon" });
   assert.deepEqual(V.query(""), {});
   assert.deepEqual(V.query("?a&b=1&%ZZ=2"), { a: "", b: "1" });
-  // P6: render() keeps the clipped notice on the message line
+  // render() keeps the clipped notice on the message line
   assert.equal(V.message(SAMPLE, 92), "New York days · 2026-11-21 to 2026-12-04 · today so far · clipped to 92 days");
   assert.equal(V.message(SAMPLE, 0), V.message(SAMPLE));
   const src = fs.readFileSync(path.join(repo, "public/js/admin-econflows.js"), "utf8");
   assert.match(src, /function line\(d\) \{ return message\(d, st\.clipped \? MAXD : 0\); \}/);
   assert.ok(!/decodeURIComponent\(kv\[1\]/.test(src), "no unguarded decode in boot");
-  // P3: the supply line and the by_cat table's help
+  // the supply line and the by_cat table's help
   const more = V.reconMore(SAMPLE);
   assert.match(more, /from Pepe-local [\d,]+ · to Pepe-local [\d,]+, plus the unknown, the residual and cutover corrections\); gap/);
   const d = copy(SAMPLE);

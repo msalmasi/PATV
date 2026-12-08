@@ -1,5 +1,5 @@
 <%- include('../partials/admin-open', { title, user, section: 'economy', navPage: '/admin/economy/flows', admIsAdmin: isAdmin }) %>
-<%# 1.99app econ flows (S-4): /admin/economy/flows (econflows.js). Daily PAT flows per New York day: what each source paid to players and
+<%# 1.99app econ flows: /admin/economy/flows (econflows.js). Daily PAT flows per New York day: what each source paid to players and
     took from them, staking and the Treasury payout apart, moves between players apart, and how PAT moved between the vaults.
     public/js/admin-econflows.js draws every card from GET /api/admin/econ/flows (members=1); this view holds the shells only.
     Staff without econ.telemetry_policy get "Admins only." and no script. Plain English (admin page, like the other Economy cards). %>

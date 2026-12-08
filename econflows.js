@@ -1,6 +1,6 @@
 // econflows.js — 1.99app econ flows: daily PAT flows, players ⇄ sources and between the vaults, per New York day.
 //
-// One handler, two routes (docs: G:/ops design "Daily PAT flows", §2):
+// One handler, two routes:
 //   POST /api/g/econ/flows      Pepe (bot token in body.password, or a resolved X-PATV-Key caller). members is ignored.
 //   GET  /api/admin/econ/flows  the admin page (session; capability econ.telemetry_policy). 401 "Sign in first." / 403 "Admins only."
 //   GET  /admin/economy/flows   the page itself (views/admin/economy-flows.ejs + public/js/admin-econflows.js): the admin area's
@@ -14,9 +14,9 @@
 //             and outside: mint, burn_out, pepe (Pepe-local: turf, cargo, bonds, the arena / showdown / trivia pots, kept escrow),
 //             unknown. A flow is {day, holder, cp, cpKey, cat, name, amount}; + goes into the holder.
 //   sources   every holder that isn't on the player side. Paid = source -> player side, Taken = player side -> source; staking
-//             (stash <-> the capital vaults) and the Treasury (the waterfall's stakers' share, A1's dividends / top-ups) have
-//             their own columns; moves between player-side holders are "within players" (between players / through escrow /
-//             stash deposits and withdrawals).
+//             (stash <-> the capital vaults) and the Treasury (the waterfall's stakers' share, the vaults' protocol dividends /
+//             Reserve top-ups) have their own columns; moves between player-side holders are "within players" (between players /
+//             through escrow / stash deposits and withdrawals).
 //   book      cutovers, rollbacks, imports (pool / escrow / stash / lotto) and policy rehearsals: shown in the vault tables, never
 //             paid or taken; the player-side part comes off ΔP.
 // Reconciliation per day: ΔP (the player side's change less its book) - S (the sources' net + staking + treasury) = R, the
@@ -64,7 +64,7 @@ const FLOOR = { transactions: 0, jackpot_rakes: 0, bonus_winners: 0 };   // rowi
 // behind it. So the server (register() turns it on) reads through its own OPEN_READONLY connection to the same file, chatlogdb.js's
 // pattern: in WAL each statement sees committed data only, and the shared connection is never held. The cache's writes stay on
 // dbUtils. A connection that can't be opened falls back to dbUtils' (logged once).
-// Reconcile review: closed like chatlogdb.js's - register() hooks closeRead() into the graceful stop (./shutdown, once), and an
+// Closed like chatlogdb.js's - register() hooks closeRead() into the graceful stop (./shutdown, once), and an
 // 'error' on the handle closes THAT handle before the next read opens a new one (it used to be dropped open: one leaked per error).
 const ro = { on: false, p: null, warned: false, hooked: false };
 function roConn() {
@@ -189,7 +189,7 @@ function newAcc() {
     mints: 0, burns: 0, pepeIn: 0, pepeOut: 0, unknownNet: 0, bookNet: 0,
     net: new Map(),            // holder -> its pieces' net (for the balance checks / carry)
     memberNet: new Map(),      // raw pool key -> net
-    roomCredits: 0,            // rule P-1: the wallet room-payout credits of the day
+    roomCredits: 0,            // the room-payout rule: the wallet room-payout credits of the day
   };
 }
 function cat3(D, cat) {
@@ -266,7 +266,7 @@ function piece(D, holder, member, amount, cp, cpKey, cat, name, origin) {
   if (!ps && CP_PLAYER[cp]) srcPiece(D, holder, amount, cat, name, origin);
   if (ps && holder !== "wallets" && cp !== "book") cat3(D, cat)[1] += amount;
 }
-/** A flow between the wallets and Pepe-local that no site holder records (an applied turf-inbox leg, rule P-1's late cargo). */
+/** A flow between the wallets and Pepe-local that no site holder records (an applied turf-inbox leg, the room-payout rule's late cargo). */
 function pepeWalletFlow(D, intoPepe, cat, name, origin, n = 1) {
   if (!intoPepe) return;
   if (intoPepe > 0) { D.pepeIn += intoPepe; edge(D, "wallets", "pepe", intoPepe); }
@@ -432,7 +432,7 @@ const halfBase = (k) => SPLIT_RE.exec(k)[1].replace(/^rv-/, "");
  * Compute the days of one contiguous span. -> {docs: Map day -> internal doc, carry: the balances at the span's start (for the
  * next, older span)}. opts: {q, carry (balances at the span's end - skips the "balance now" reads), collect ({types, unmapped}: the
  * CLI's debug lists: wallet types no rule matched, unmapped flows), stats ({nowReads, order}), keepInbox (Map day -> a cached doc's
- * _inbox {perFlow: [[flow, amount, n]], keys}: that day's turf-inbox flows and inbox keys, used instead of the pruned rows - S9)}.
+ * _inbox {perFlow: [[flow, amount, n]], keys}: that day's turf-inbox flows and inbox keys, used instead of the pruned rows)}.
  */
 async function computeSpan(days, opts = {}) {
   const q = opts.q || defaultQ;
@@ -673,7 +673,7 @@ async function computeSpan(days, opts = {}) {
   }
   // Pepe's own House adjustments (bot:<uuid>): each takes the bot_credit_log jackpot-adjust row with the same amount within 2 s (the
   // nearest one not taken yet - one log row per House row). Its source names the row; a source that is a flow paid to / taken from
-  // players (B-4's "heist buy-ins" / "heist loot", "<x> refunds", ...) makes it a players row (below)
+  // players ("heist buy-ins" / "heist loot", "<x> refunds", ...) makes it a players row (below)
   const botName = new Map();
   let botHit = new Map();
   if (botRows.length) {
@@ -699,7 +699,7 @@ async function computeSpan(days, opts = {}) {
   for (const h of botHit.values()) if (/^rt-/.test(String(h.ref || ""))) rtKeys.push(String(h.ref));
   const inboxSet = new Set();
   if (rtKeys.length) for (const r of await byKeys(q, "turf_inbox", "key", rtKeys.flatMap(inboxCands), "key")) inboxSet.add(String(r.key));
-  // S9: an older day's inbox keys come from its cached doc (the inbox rows are pruned 30 days after they were applied)
+  // an older day's inbox keys come from its cached doc (the inbox rows are pruned 30 days after they were applied)
   const keepInbox = new Map();
   for (const [day, v] of opts.keepInbox || []) {
     const d = days.indexOf(day);
@@ -709,7 +709,7 @@ async function computeSpan(days, opts = {}) {
   }
   const inboxKeyOf = (k) => inboxCands(k).find((x) => inboxSet.has(x));
   const inboxSub = (k) => inboxKeyOf(k) !== undefined;
-  // per day, cached with the doc for the recompute of an older day (S9) - the INPUTS, never what today's rules made of them, so a
+  // per day, cached with the doc for the recompute of an older day - the INPUTS, never what today's rules made of them, so a
   // later REV classifies them again: the inbox legs' flows (perFlow: [flow, amount, n] per flow and sign) and EVERY inbox key the day's keyed
   // route legs (rt- / rv-rt-, on each leg's day) and Pepe's House adjusts (their refs) resolve to, whether or not a rule asked today
   const inboxUsed = days.map(() => ({ keys: new Set(), perFlow: new Map() }));
@@ -773,8 +773,8 @@ async function computeSpan(days, opts = {}) {
       case "deferred": return deferRule(g, f, L);
       default: break;
     }
-    // unmapped: Pepe's untagged moves (before B-4) on the casino vault / Fort Knox are heist buy-ins (+) and loot (-), on the
-    // Reserve a turf spill; anything else is unknown and counted
+    // unmapped: Pepe's untagged moves (from before he named them) on the casino vault / Fort Knox are heist buy-ins (+) and loot
+    // (-), on the Reserve a turf spill; anything else is unknown and counted
     const f0 = L.flow == null ? "" : String(L.flow);
     if (!f0 && L.via === "pepe") {
       const net = g.legs.reduce((s, l) => s + l.amount, 0);
@@ -790,8 +790,9 @@ async function computeSpan(days, opts = {}) {
     const p = partner.get(g.id.slice(5));
     return p && p.length ? p[0] : null;
   };
-  // rules P-1 / P-2 / P-3 wait for the whole day (the wallet credits, the gang legs). Only one-sided moves wait: a move with legs both
-  // ways pairs its own legs first (a turf tick's incentive leg -> the gang) and its net is Pepe-local (P-1's: the players)
+  // the room-payout, gang-upkeep and Room Wars rules wait for the whole day (the wallet credits, the gang legs). Only one-sided
+  // moves wait: a move with legs both ways pairs its own legs first (a turf tick's incentive leg -> the gang) and its net is
+  // Pepe-local (the room-payout rule's: the players)
   const deferRule = (g, f, L) => {
     const ls = g.legs.filter((l) => l.amount);
     if (!ls.every((l) => Math.sign(l.amount) === Math.sign(ls[0].amount))) {
@@ -815,7 +816,8 @@ async function computeSpan(days, opts = {}) {
     const k = L.src === "pool" ? L.key : g.id;
     const kind = L.kind;
     // ...and alone (the pad was full: no ":in"), its key family does: Room Wars' pad credits ("rv-<tx>:<i>:ovf", pepe_roomwars
-    // _rw_tx_run) are Pepe-local (P-3); any other lone one (the pools replay's "room_credit", a rehearsal) is counted unmapped below
+    // _rw_tx_run) are Pepe-local (the Room Wars rule); any other lone one (the pools replay's "room_credit", a rehearsal) is
+    // counted unmapped below
     if (L.src === "pool" && L.flow === OVF_FLOW && R.OVF_LONE_RE.test(k) && !partnerOf(g)) {
       settleGroup(g, ["pepe", ""], "heists", OVF_FLOW);
       continue;
@@ -924,9 +926,9 @@ async function computeSpan(days, opts = {}) {
     if (op === "withdraw" || op === "disband") return settleGroup(g, ["players", ""], "heists", fl || "gang_withdraw_cut");
     if (op === "spend") return settleGroup(g, null, "heists", fl);
     // Pepe's Room Wars moves are keyed gc-rw-<leg> (credits) / gd-rw-<leg> (debits) (pepe_gangstore._gs_move_once), and two of them
-    // are the pads' business, so rules P-1 / P-2 see them before P-3: the recipe's gang slice (B-4 flow "room payout: gang") pairs
-    // with the pads' room payouts, a one-sided debit with flow "turf" (the Room Wars upkeep) with the pad's room_upkeep. The rest of
-    // Room Wars (bonds, convoys, rehearsals) is Pepe-local (P-3)
+    // are the pads' business, so the room-payout and gang-upkeep rules see them before the Room Wars rule: the recipe's gang slice
+    // (flow "room payout: gang") pairs with the pads' room payouts, a one-sided debit with flow "turf" (the Room Wars upkeep) with
+    // the pad's room_upkeep. The rest of Room Wars (bonds, convoys, rehearsals) is Pepe-local (the Room Wars rule)
     const oneSided = g.legs.every((l) => Math.sign(l.amount) === Math.sign(g.legs[0].amount));
     if (fl === "room payout: gang" || (/^gd-rw-/.test(k) && fl === "turf" && oneSided)) return deferRule(g, { cat: "heists", cp: "p23" }, L);
     if (/^g[dc]-rw-/.test(k)) {
@@ -943,7 +945,7 @@ async function computeSpan(days, opts = {}) {
   function classifyCapital(g, L) {
     const mk = g.id;
     if (/^cap:vt:/.test(mk)) {
-      // a vaults transfer: its why names it (A1: a dividend / a Reserve top-up is the Treasury's)
+      // a vaults transfer: its why names it (a protocol dividend / a Reserve top-up is the Treasury's)
       const pl = g.legs.find((l) => l.src === "pool");
       const hl = g.legs.find((l) => l.src === "house");
       const sl = g.legs.find((l) => l.src === "stash");
@@ -999,8 +1001,8 @@ async function computeSpan(days, opts = {}) {
     if (/^bot:gang:/.test(sid)) { P(L, a, "pepe", "", "heists", sid.slice(9)); continue; }
     if (/^bot:/.test(sid)) {
       // Pepe's own House adjust: Pepe-local <-> the House, unless its logged source is a flow the site books a single leg of as the
-      // players' (R.houseAdjustSide: cp in / out / keyfam / claim - B-4's "heist buy-ins" into the House / "heist loot" out of it,
-      // "<x> refunds", a won Camfrog hand's "blackjack_payout" draw, and since bot 50e5663b EVERY routed charge's House leg, under its
+      // players' (R.houseAdjustSide: cp in / out / keyfam / claim - "heist buy-ins" into the House / "heist loot" out of it,
+      // "<x> refunds", a won Camfrog hand's "blackjack_payout" draw, and since Pepe 1.99apq EVERY routed charge's House leg, under its
       // flow: a Camfrog table's blackjack_losses / holdem_rake, a paid command routed to the House) - then the players' (their
       // wallet rows are on the vault side). A flow of PAT Pepe already held (fight_rake, dust, turf spill, a kept shout-out) stays
       // Pepe-local, as does an older bot's "pepe". Inside an applied turf-inbox leg (its ref) it stays Pepe-local: the inbox leg
@@ -1135,15 +1137,16 @@ async function computeSpan(days, opts = {}) {
     inboxFlow(d, r.flow == null ? "" : String(r.flow), int(r.amount));
   }
   for (const [d, v] of keepInbox) for (const [flow, amount, k] of v.perFlow) if (int(amount)) inboxFlow(d, String(flow == null ? "" : flow), int(amount), Math.max(1, int(k)));
-  // rules P-1 / P-2 per day
+  // the room-payout rule (p1) and the gang-upkeep rule (p2), per day
   for (let d = 0; d < n; d++) {
     const D = A[d], X = deferred[d];
     const sumAbs = (ls) => ls.reduce((s, l) => s + Math.abs(l.amount), 0);
-    // P-2: gang turf - legs pair with room room_upkeep + legs (gangs -> rooms), up to the smaller; the rest is Pepe-local
+    // gang upkeep (p2): gang turf - legs pair with room room_upkeep + legs (gangs -> rooms), up to the smaller; the rest is Pepe-local
     const p2 = Math.min(sumAbs(X.p2GangOut), sumAbs(X.p2RoomIn));
     splitPair(X.p2GangOut, X.p2RoomIn, p2, "heists", "turf", "room_upkeep");
-    // P-1: the rooms' room payouts out: the players' share = the day's wallet room-payout credits (capped at the out); the excess
-    // pairs with the gangs' "room payout: gang" + legs, then their turf + legs (rooms -> gangs); the rest is cargo (Pepe-local)
+    // room payouts (p1): the rooms' room payouts out: the players' share = the day's wallet room-payout credits (capped at the
+    // out); the excess pairs with the gangs' "room payout: gang" + legs, then their turf + legs (rooms -> gangs); the rest is
+    // cargo (Pepe-local)
     const out = sumAbs(X.p1Rooms);
     const share = Math.min(out, D.roomCredits);
     const rpGang = X.p1Gang.filter((l) => l.flow === "room payout: gang");
@@ -1562,7 +1565,7 @@ async function store(doc) {
   const { runQuery } = require("./dbUtils");
   await runQuery("INSERT OR REPLACE INTO econ_flow_days (day, rev, computed_at, doc) VALUES (?, ?, ?, ?)", [doc.day, R.REV, now(), JSON.stringify(doc)]);
 }
-/** S9: a day older than 29 days computes its turf-inbox flows (players -> Pepe-local) and the inbox keys that made its spills
+/** A day older than 29 days computes its turf-inbox flows (players -> Pepe-local) and the inbox keys that made its spills
  *  Pepe-local from its cached doc - the inbox rows behind them are pruned 30 days after they were applied. -> Map day -> _inbox */
 function oldInbox(run, old, t) {
   const m = new Map();
@@ -1620,7 +1623,7 @@ async function computeClosed(list, opts = {}) {
     const run = x.run;
     if (failed) { x.reject(failed); land(x); continue; }    // a run before it failed: its waiters hear the same error
     try {
-      // the run's days as cached (S9, the kept in-flight values) and the day after it: when that one is cached at this REV, its
+      // the run's days as cached (the kept inputs and in-flight values) and the day after it: when that one is cached at this REV, its
       // opening balances are this run's closing ones (as the backfill carries them) - no "balance now" read, whose statements grow
       // with all the history after an old range
       const after = JF.nextDay(run[run.length - 1]);
@@ -1825,7 +1828,7 @@ function register(app, { isBotToken, addUser, job: runJob = true }) {
     const parts = typeof qy.parts === "string" ? qy.parts.split(",") : Array.isArray(qy.parts) ? qy.parts : undefined;
     return answer(res, { from: qy.from, to: qy.to, parts, members: qy.members });
   });
-  // S-4, the page: /admin/economy/flows - the admin area's gate first (admin.area: Admins and Staff; anyone else -> /login, as on
+  // The page: /admin/economy/flows - the admin area's gate first (admin.area: Admins and Staff; anyone else -> /login, as on
   // /admin/economy), then econ.telemetry_policy by the account's class in the database: Staff without it see "Admins only." and the
   // page never asks for the data. The page draws GET /api/admin/econ/flows (public/js/admin-econflows.js).
   const SP = require("./siteperms");

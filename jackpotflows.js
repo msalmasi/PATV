@@ -33,7 +33,7 @@
 //                         Taken OUT of in / out. Every other capital flow (the markets' fees, seeds, loans) is income:
 //                         a site flow "capital: <flow>".
 //   treasury  {in, out}   the House legs of the weekly waterfall (policy/apply.js: spinId "policy:<leg>"), "treasury: <leg>" -
-//                         taken OUT of in / out. 1.99app econ flows (A1): a capital "vaults" move whose why is the v1 "protocol
+//                         taken OUT of in / out. 1.99app econ flows: a capital "vaults" move whose why is the v1 "protocol
 //                         dividend" (a vault -> the Reserve) or a "vault top-up" (the Reserve -> a vault) is the Treasury's too, not
 //                         staking: "treasury: protocol dividend" / "treasury: vault top-up" (here and in the pools section)
 //   "fed:<tag>" rows become site flows named by their tag ("fed-mint", "vault fed loan", ...); untagged rows stay untagged,
@@ -94,7 +94,7 @@ function range(from, to) {
 const VAULT_WHY = { "vault deposit": "vault deposits", "vault withdrawal": "vault withdrawals", "auto rebalance": "vault rebalances" };
 const TOPUP_RE = /top-?up|floor/i;
 const DIVIDEND_RE = /protocol dividend/i;
-/** 1.99app econ flows (A1): a capital "vaults" move that is the Treasury's, not staking -> its treasury name, else null. The v1
+/** 1.99app econ flows: a capital "vaults" move that is the Treasury's, not staking -> its treasury name, else null. The v1
  *  protocol dividend (capital/vaults.js dividends(): a vault's excess -> the Reserve) and the Reserve top-up of a vault that
  *  runs short (topup(): "vault top-up") move protocol PAT between the Reserve and the vaults - no staker deposits or withdraws. */
 function vaultsTreasuryName(why) {
@@ -122,7 +122,7 @@ function legacyMk(jid) {
 const isQueueMk = (mk) => /^cap:vt:q\d+-/.test(String(mk || ""));
 /** A pre-1.99app House row (spinId exactly "capital:vaults"): a queued request's House leg (mk "cap:vt:q<n>-house") is a deposit
  *  when it adds to the House, a withdrawal when it takes; a "cap:vt:vt<n>" move is an Auto rebalance unless its pool_moves row
- *  says floor / top-up (1.99app A1: then the Treasury's "vault top-up"); a v1 dividend ("cap:vt:div-<vault>-<ts>") is the
+ *  says floor / top-up (since 1.99app: then the Treasury's "vault top-up"); a v1 dividend ("cap:vt:div-<vault>-<ts>") is the
  *  Treasury's "protocol dividend" with or without its pool_moves row; anything else by its pool_moves why.
  *  `whyOf` (Map mk -> why) holds the pool_moves rows. -> {kind: "staking"|"treasury", name} */
 function legacyVaultsKind(r, whyOf) {
@@ -273,7 +273,7 @@ function poolKeys(list) {
   return out;
 }
 /**
- * 1.99app vault flows (review VF-1 / R3-1): each pool's balance at the NY midnights of `days` -> Map key -> {<day>: {open, close}},
+ * 1.99app vault flows: each pool's balance at the NY midnights of `days` -> Map key -> {<day>: {open, close}},
  * for the pools in `ks` that exist. The balance now minus every leg at or after the instant: exact, because every change to a
  * pool's balance writes a pool_move_legs row (moves, charges, funds, claims, the rollback and the imports alike - the same
  * reading as policy/budgethandover.js balanceAt). ONE statement (the pools row + its legs summed per NY day), so a move that
@@ -315,7 +315,7 @@ async function poolBalances(days, start, end, ks, q = getQuery) {
  *               the House's, so a leg at 04:00:05 UTC in summer (00:00:05 New York) sits on the same day in the balance change
  *               and in the columns below
  *   staking     the legs of capital "vaults" moves (pool_moves flow "vaults": the cut-off's deposits, withdrawals, rebalances),
- *               named like the House's (stakingName of the move's why); 1.99app A1: a "protocol dividend" / "vault top-up" move's
+ *               named like the House's (stakingName of the move's why); since 1.99app, a "protocol dividend" / "vault top-up" move's
  *               legs are treasury ("treasury: protocol dividend" / "treasury: vault top-up")
  *   treasury    the legs of the weekly waterfall (policy/apply.js poolLeg: via "policy", flow = the leg's why - "waterfall
  *               stakers" / "waterfall fed" / "waterfall incentives"; and its Fed loan repayment, flow "vault fed loan repaid",
@@ -356,7 +356,7 @@ async function poolFlows(from, to, keys) {
     if (!day) continue;
     const dir = amt > 0 ? "in" : "out";
     let col, name;
-    if (r.flow === "vaults") ({ kind: col, name } = vaultsKind(r.why));     // 1.99app A1: a dividend / Reserve top-up is the Treasury's
+    if (r.flow === "vaults") ({ kind: col, name } = vaultsKind(r.why));     // 1.99app: a dividend / Reserve top-up is the Treasury's
     else [col, name] = ["treasury", "treasury: " + (r.flow || "policy")];
     day[col][dir][name] = (day[col][dir][name] || 0) + Math.abs(amt);
   }

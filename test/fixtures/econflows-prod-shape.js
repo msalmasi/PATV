@@ -12,11 +12,13 @@
 //   10-25/26 a queued claim paid the next day; a dropped (queued 9) claim
 //   10-27 claim + undo (row deleted); a player claim settled on 10-28
 //   10-29 the wallet overrides (Room Wars, an escrow-typed credit with a bonus row, an unlinked escrow-typed debit, a keyed refund)
-//   10-30 a move with an unmapped flow; rule P-1 pairing the pads' payout excess with a same-day gang credit (gc-rw-*, "room payout: gang")
+//   10-30 a move with an unmapped flow; the room-payout rule pairing the pads' payout excess with a same-day gang credit
+//         (gc-rw-*, "room payout: gang")
 //   11-01 / 11-02 rows around the 25-hour fall-back day; the 50M bounty hold (created 11-01, refunded on 11-26)
 //   11-08 / 11-12 a gang's deposit and disband (its pools row is deleted by the test)    11-14 a turf-inbox leg Pepe spilled to the vaults
-//   11-15 mic challenge prizes (E-8 holds) next to a room payout                          11-16 Pepe's House adjusts for heist buy-ins / loot
-// The window's gang moves use Pepe's real key shapes: gc-rw-<tx>:<leg> credits, gd-rw-<tx>:<leg> debits (Room Wars upkeep: rule P-2).
+//   11-15 mic challenge prizes (prize holds) next to a room payout                        11-16 Pepe's House adjusts for heist buy-ins / loot
+// The window's gang moves use Pepe's real key shapes: gc-rw-<tx>:<leg> credits, gd-rw-<tx>:<leg> debits (Room Wars upkeep: the
+// gang-upkeep rule).
 "use strict";
 
 const DAYS = [];
@@ -229,8 +231,8 @@ async function build({ runQuery: run }) {
   await HOLD("s-w5", { ref: "W5", amount: 8000, user: "u3", txid: wTx, created: at("2026-10-29", 9, 3), state: "refunded", done_at: at("2026-10-29", 9, 4), done_key: "rf-w5" });
   const rTx = await T("u3", "arena-refund", 8000, at("2026-10-29", 9, 4));             // a keyed refund txid -> within (escrow), not pepe
   await EM("rf-w5", "refund", "W5", at("2026-10-29", 9, 4), { ok: true, hid: "s-w5", amount: 8000, txid: rTx });
-  // 10-30: an unmapped flow; rule P-1 pairing (a pad's payout excess with the recipe's same-day gang slice: Pepe's Room Wars key
-  // shape gc-rw-<tx>:<leg>, B-4's flow "room payout: gang")
+  // 10-30: an unmapped flow; the room-payout rule pairing (a pad's payout excess with the recipe's same-day gang slice: Pepe's
+  // Room Wars key shape gc-rw-<tx>:<leg>, flow "room payout: gang")
   await MV("zz-1", { flow: "xyz" }, [["reserve", 1000]], at("2026-10-30", 9));
   await T("u4", "💸 room payout (regulars' share) p/pad-a", 30000, at("2026-10-30", 10));
   await MV("rv-pad-a-p30:out", { flow: "room payouts" }, [["room:pad-a", -50000]], at("2026-10-30", 10));
@@ -250,7 +252,7 @@ async function build({ runQuery: run }) {
             [at("2026-10-31", 23), at("2026-11-01", 0, 30)]);
   // 10-31: a pad's mic-challenge prize held - the "chalhold" pool was imported at 0 (no leg ever) and opens right
   await MV("chalhold:c1", { flow: "chalhold", why: "challenge prize held" }, [["room:pad-b", -1000], ["chalhold", 1000]], at("2026-10-31", 12));
-  // 10-31: A1 - a Reserve top-up of a vault and a v1 protocol dividend are the Treasury's, never staking
+  // 10-31: a Reserve top-up of a vault and a v1 protocol dividend are the Treasury's, never staking
   await MV("cap:vt:vt91", { kind: "capital", flow: "vaults", why: "vault top-up", via: "capital" }, [["reserve", -500], ["bank", 500]], at("2026-10-31", 13));
   await MV("cap:vt:div-mm-1793000000", { kind: "capital", flow: "vaults", why: "protocol dividend", via: "capital" }, [["mm", -300], ["reserve", 300]], at("2026-10-31", 13, 1));
   // 11-01 (25 hours) / 11-02: rows at 04:00Z and 04:59:59Z on 11-02 are still 11-01 in New York, 05:00Z is 11-02
@@ -284,8 +286,8 @@ async function build({ runQuery: run }) {
   await RK("bx-14", "bot:5f0c2d9e-0000-4000-8000-000000000014", 5500, at("2026-11-14", 14, 2));
   await run("INSERT INTO bot_credit_log (ref, ts, endpoint, userId, type, amount, source, outcome) VALUES ('rt-rt-rt-rs14-0-0-2', ?, 'jackpot-adjust', NULL, 'house', 5500, 'roast', 'ok')",
             [at("2026-11-14", 14, 2) + 300]);
-  // 11-15: mic challenge prizes (E-8): a hold paid (fund:chalpay, flow "challenge"), a hold returned (chalrel), and the pad's own
-  // room payout the same day (rule P-1 must not take the prize for a room payout)
+  // 11-15: mic challenge prizes: a hold paid (fund:chalpay, flow "challenge"), a hold returned (chalrel), and the pad's own
+  // room payout the same day (the room-payout rule must not take the prize for a room payout)
   await T("u4", "💸 room payout (regulars' share) p/pad-a", 30000, at("2026-11-15", 20));
   await MV("rv-pad-a-p1115:out", { flow: "room payouts" }, [["room:pad-a", -30000]], at("2026-11-15", 20));
   const CH = { flow: "challenge_hold", why: "mic challenge prize held", via: "challenge" };
@@ -294,7 +296,7 @@ async function build({ runQuery: run }) {
   await T("u2", "🎤 mic challenge prize p/pad-a", 20000, at("2026-11-15", 21, 5));
   await MV("chalhold:c3", CH, [["room:pad-a", -5000], ["chalhold", 5000]], at("2026-11-15", 22));
   await MV("chalrel:c3", Object.assign({}, CH, { why: "mic challenge hold returned" }), [["chalhold", -5000], ["room:pad-a", 5000]], at("2026-11-15", 22, 5));
-  // 11-16: Pepe's own House adjusts named by B-4: a convoy job's buy-ins go to the House, a job's loot comes out of it
+  // 11-16: Pepe's own House adjusts named by their source: a convoy job's buy-ins go to the House, a job's loot comes out of it
   for (const u of ["u1", "u2", "u3"]) await T(u, "heist-buyin", -5000, at("2026-11-16", 12));
   await RK("bx-16a", "bot:5f0c2d9e-0000-4000-8000-000000000016", 15000, at("2026-11-16", 12, 0, 1));
   await run("INSERT INTO bot_credit_log (ref, ts, endpoint, userId, type, amount, source, outcome) VALUES ('ja-cv16', ?, 'jackpot-adjust', NULL, 'house', 15000, 'heist buy-ins', 'ok')",
@@ -395,7 +397,7 @@ async function build({ runQuery: run }) {
       await MV("claim:" + id, { flow }, [["incentives", -a[d]]], at(d, 9, 5));
     }
     // room payouts (pad-a's excess on days 0..6 leaves as cargo; the gang's Room Wars credits on days 7..13 come from Pepe-local:
-    // before B-4 they carry flow "turf" - Pepe's gc-rw-<tx>:<leg> key shape, gang_ops op "move")
+    // in the older naming they carry flow "turf" - Pepe's gc-rw-<tx>:<leg> key shape, gang_ops op "move")
     await T("u4", "💸 room payout (regulars' share) p/pad-a", rpA1[d], at(d, 20));
     await T("u4", "💸 room payout (owner share) p/pad-a", rpA2[d], at(d, 20));
     await T("u4", "💸 room payout (regulars' share) p/pad-b", rpB[d], at(d, 20));
@@ -406,7 +408,7 @@ async function build({ runQuery: run }) {
       await MV("g:" + gk, { kind: "gang", flow: "turf", why: "room wars" }, [["gang:g1", turfIn[d - 7]]], at(d, 21));
       await run("INSERT INTO gang_ops (key, gid, op, via, ts) VALUES (?, 'g1', 'move', 'pepe', ?)", [gk, at(d, 21)]);
     }
-    // gang upkeep: the gang pays its pad's Room Wars upkeep (rule P-2) - Pepe's gd-rw-<tx>:<leg> debit, flow "turf"
+    // gang upkeep: the gang pays its pad's Room Wars upkeep (the gang-upkeep rule) - Pepe's gd-rw-<tx>:<leg> debit, flow "turf"
     const uk = `gd-rw-up-${DAYS[d]}-pad-a:0`;
     await MV("g:" + uk, { kind: "gang", flow: "turf", why: "room wars" }, [["gang:g1", -turfOut[d]]], at(d, 21, 5));
     await run("INSERT INTO gang_ops (key, gid, op, via, ts) VALUES (?, 'g1', 'move', 'pepe', ?)", [uk, at(d, 21, 5)]);
@@ -426,7 +428,7 @@ async function build({ runQuery: run }) {
     await MV(`voice-${d}-fk`, { flow: "voice" }, [["fortknox", voFk[d]]], at(d, 11, 2));
     await MV(`voice-${d}-pa`, { flow: "voice" }, [["room:pad-a", voPa[d]]], at(d, 11, 2));
     await MV(`voice-${d}-lk`, { flow: "voice" }, [["likeness", voLk[d]]], at(d, 11, 2));
-    // heists: Pepe's untagged buy-in / loot moves (before B-4); on 11-27 the wallets paid 250 more than the vaults took
+    // heists: Pepe's untagged buy-in / loot moves (from before he named them); on 11-27 the wallets paid 250 more than the vaults took
     await T("u2", "heist-buyin", -(hbFk[d] + hbHt[d] + (d === 6 ? 250 : 0)), at(d, 12));
     await MV(`hb-${d}-fk`, { flow: null, why: "pepe" }, [["fortknox", hbFk[d]]], at(d, 12));
     await MV(`hb-${d}-ht`, { flow: null, why: "pepe" }, [["heist", hbHt[d]]], at(d, 12));

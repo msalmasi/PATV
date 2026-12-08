@@ -293,7 +293,7 @@ test("1.99app econ flows: /admin/economy points Admins at /admin/economy/flows (
   assert.match(h, /<li><b>Vault flows<\/b> - his table of each vault's share of all Reserve outflows\.<\/li>/);
 });
 
-test("P10: the nav marks a sub-link to the page drawn (navPage) as the current page, its section as the current section", async () => {
+test("the nav marks a sub-link to the page drawn (navPage) as the current page, its section as the current section", async () => {
   const ejs = require("ejs");
   const nav = (locals) => ejs.renderFile(path.join(repo, "views", "partials", "admin-nav.ejs"), Object.assign({ can: () => true }, locals));
   const count = (s, re) => (String(s).match(re) || []).length;

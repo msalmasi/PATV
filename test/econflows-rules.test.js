@@ -169,7 +169,7 @@ test("escrow kinds, pool keys, the category enum", () => {
   assert.ok(Number.isInteger(R.REV) && R.REV >= 1);
 });
 
-// Pepe's routing table (pepe_routes.py ROUTE_FLOWS at 061bd20d): every key
+// Pepe's routing table (pepe_routes.py ROUTE_FLOWS, Pepe 1.99apo): every key
 const ROUTE_FLOWS = ["ask", "roast", "look", "imagine", "chart", "video", "clip", "snap", "topic", "remind", "relay", "shoutout", "say", "camsurcharge",
   "micsurcharge", "queue", "voice", "voice_unlock", "soundboard", "soundboard_room", "heist_gear", "sponsor", "cosmetics", "sheetregen", "avatarregen",
   "gangcreate", "blackjack_losses", "holdem_rake", "lotto_tickets", "bingo_house", "wager_fee", "market_fee", "bounty_fee", "heist_market_fee",
@@ -185,7 +185,7 @@ const SITE_FLOWS = ["levelup", "new_account", "connect_bonus", "redeem_codes", "
   "market_buy", "market_sell", "reserve_loan", "reserve_loan_repay", "vaults", "waterfall stakers", "waterfall fed", "waterfall incentives",
   "vault fed loan repaid", "incentive guarantee", "fortknox overflow", "casino overflow", "floor top-up", "fed-mint", "undo achievements (credit failed)"];
 // Pepe's `why` / tag literals that travel as a move's flow (pepe_vaultlog MINT_TAGS / MOVE_TAGS, frida-bot !reserve pay, the recipe's slices,
-// the B-4 tags) and the flows of the 14-day evidence
+// the heist / turf / room-payout tags) and the flows of the 14-day evidence
 const PEPE_WHYS = ["!reserve pay", "room payout: owner", "room payout: regulars", "room payout: gang", "admin-mint", "automint",
   "mint: lotto jackpot carry-over", "fortknox migration", "vault econ seed", "vault fed loan", "vault fed loans", "pad vault transfer", "vault deposit",
   "room vault migration", "reserve fund", "heist buy-ins", "heist loot", "turf spill", "convoy", "reserve auto-top-up", "activity top-up pool",
@@ -193,7 +193,7 @@ const PEPE_WHYS = ["!reserve pay", "room payout: owner", "room payout: regulars"
   "room vault refunds", "imagine refunds", "camsurcharge refunds", "voice refunds",
   // Room Wars' vault / pad legs (pepe_roomwars._rw_tx_run: a leg's flow, else "room wars"; _rv_credit's flow "room_wars"), the turf
   // season's releases (pepe_turfseason), the pads' cap excess, the gang store's gone-gang credits, the recipe's returns and the
-  // staging rehearsals - the bot's why= / "flow": literals at 6929ffa0
+  // staging rehearsals - the bot's why= / "flow": literals from Pepe 1.99apq
   "room wars", "room_wars", "room wars bounty", "room wars police raid", "room wars disband dust", "room wars (gang gone)",
   "room wars disband (member unreachable)", "room_war_slash", "room_neglect_slash", "room gang slice",
   "turf tills (released)", "turf convoy cargo (released)", "turf stake (no holder left)", "turf stake (member unreachable)",
@@ -201,16 +201,16 @@ const PEPE_WHYS = ["!reserve pay", "room payout: owner", "room payout: regulars"
   "room payout returned", "activity_rewards returned", "room games: raffle returned", "beg returned", "say refund shortfall",
   "launchpad grant", "launchpad match", "room vault follows its pad", "room wars rehearsal (staging)", "activity pool rehearsal (staging)",
   "recipe rehearsal (staging)", "rehearsal: staging's float for prod's queued stakes", "staging test house profit", "replay house profit",
-  // the final review: a Pepe-run blackjack win's House draw (frida-bot _bj_settle -> _mo_house_debit), the !clipmic charge, the
+  // a Pepe-run blackjack win's House draw (frida-bot _bj_settle -> _mo_house_debit), the !clipmic charge, the
   // reversals of a lost-answer move (pepe_poolstore / pepe_gangstore) and a gone gang's credit of one
   "blackjack_payout", "clipmic", "undo activity_rewards (answer lost, caller gave up)", "undo heist loot (answer lost, caller gave up)",
   "undo (the answer was lost and the caller gave up)", "undo (the answer was lost and the caller gave up) (gang gone)"];
 
-// Pepe's DEFAULT_PAT_COSTS keys (frida-bot.py at 334cf559): each is a route flow (_charge_pat -> route.flow <key>; the heist / gang ones
+// Pepe's DEFAULT_PAT_COSTS keys (frida-bot.py, Pepe 1.99apq): each is a route flow (_charge_pat -> route.flow <key>; the heist / gang ones
 // through _charge_routed) and _refund_pat's wallet type "<key>-refund". "spin" is the website wheel's (the chat only shows its price)
 const PAT_COST_KEYS = ["ask", "roast", "say", "imagine", "video", "chart", "music", "epstein", "web", "look", "topic", "clip", "snap", "camsurcharge",
   "micsurcharge", "queue", "sponsor", "sheetregen", "avatarregen", "gangcreate", "remind", "relay", "shoutout", "clipmic"];
-// every escrow ref prefix Pepe holds under (pepe_*._escrow_hold refs at 334cf559) and the site's own (escrow/ledger.js kindOf)
+// every escrow ref prefix Pepe holds under (pepe_*._escrow_hold refs, Pepe 1.99apq) and the site's own (escrow/ledger.js kindOf)
 const ESCROW_KINDS = { W: "pvp", X: "pvp", BT: "pvp", CH: "pvp", PVP: "pvp", AC: "pvp", B: "room_games", DN: "donations_comps", RH: "heists",
   RW: "heists", M: "markets", L: "loans", TNY: "casino_tables", VGF: "tips_p2p", CS: "store_p2p", RV: "site_spend", DJS: "commands", T: "lotto",
   PV: "staking_stash" };
@@ -273,7 +273,7 @@ test("FLOW_CAT inventory, from the code: every flow the site's own modules move 
     if (!ok) bad.push(`${f} (${where})`);
   }
   assert.deepEqual(bad, [], "unmapped flows in the code");
-  // the review's list: claim / spend flows the curated list missed
+  // claim / spend flows the curated list missed
   assert.deepEqual(["quotes", "stickers", "soundboard_pack", "soundboard_legend", "prime_time", "prime_plus", "season_pass", "stage_slot", "pad_cosmetics"]
                      .map((f) => [R.flowCat(f).cat, R.flowCat(f).cp]), new Array(9).fill(["site_spend", "in"]));
   assert.deepEqual([R.flowCat("incentives:casino_mtt").cat, R.flowCat("incentives:casino_mtt").cp], ["casino_tables", "out"]);
@@ -281,22 +281,22 @@ test("FLOW_CAT inventory, from the code: every flow the site's own modules move 
   for (const f of ["creators", "fortknox:creators", "room:creators:pad-a"]) assert.deepEqual([R.claimClass({ flow: f }).cls, R.claimClass({ flow: f }).cat], ["escrow", "store_p2p"], f);
 });
 
-test("A1 / S7: Pepe's own dividend and Reserve top-up are the Treasury's; the casino top-up stays policy", () => {
+test("Pepe's own dividend and Reserve top-up are the Treasury's; the casino top-up stays policy", () => {
   assert.deepEqual([R.flowCat("vault protocol dividend").cat, R.flowCat("vault top-up").cat, R.flowCat("vault casino top-up").cat], ["treasury", "treasury", "policy"]);
   assert.ok(R.flowCat("vault casino top-up").known, "the pattern takes a '-'");
   for (const n of ["vault protocol dividend", "vault top-up", "vault casino top-up", "treasury: protocol dividend", "treasury: vault top-up"]) assert.equal(R.safeName(n), n, n);
 });
 
-test("S3: a mic challenge prize is never a room payout (rule P-1); its hold and payment flows are known", () => {
+test("a mic challenge prize is never a room payout (the room-payout rule); its hold and payment flows are known", () => {
   assert.equal(R.isRoomPayoutType("💸 room payout (regulars' share) p/pad-a"), true);
   assert.equal(R.isRoomPayoutType("🎤 mic challenge prize p/pad-a"), false, "paid from its hold, not a room payouts move");
   assert.deepEqual(R.walletClass("🎤 mic challenge prize p/pad-a", 100, {}), { cat: "room_payouts", side: "vault" }, "still a pad's payout on the wallet side");
   assert.deepEqual([R.flowCat("challenge").cat, R.flowCat("challenge").cp], ["room_payouts", "out"]);
   assert.deepEqual([R.flowCat("challenge_hold").cat, R.flowCat("challenge_hold").cp], ["room_payouts", "vault"]);
-  assert.deepEqual([R.flowCat("mic challenge prizes").cat, R.flowCat("mic challenge prizes").cp], ["room_payouts", "out"], "Pepe's own debit before E-8");
+  assert.deepEqual([R.flowCat("mic challenge prizes").cat, R.flowCat("mic challenge prizes").cp], ["room_payouts", "out"], "Pepe's own debit before the prize holds");
 });
 
-test("Room Wars and the turf season: Pepe's vault / pad legs are Pepe-local (P-3's side), never unmapped; derived whys take their flow's category", () => {
+test("Room Wars and the turf season: Pepe's vault / pad legs are Pepe-local (the Room Wars rule's side), never unmapped; derived whys take their flow's category", () => {
   for (const f of ["room wars", "room_wars", "room wars bounty", "room wars disband dust", "room wars (gang gone)", "room_war_slash", "room gang slice",
                    "turf tills (released)", "turf (gang gone)"]) {
     assert.deepEqual([R.flowCat(f).cat, R.flowCat(f).cp, R.flowCat(f).known], ["heists", "pepe", true], f);
@@ -338,7 +338,7 @@ test("FLOW_CAT inventory: every routing key, site flow and Pepe why maps to a ca
   assert.equal(R.flowCat("blackjack-replay").cat, "ops");
 });
 
-test("the final review: Pepe's paid commands and their refunds, Pepe's escrow kinds, the Camfrog tables' House legs, the reversals", () => {
+test("Pepe's paid commands and their refunds, Pepe's escrow kinds, the Camfrog tables' House legs, the reversals", () => {
   for (const k of PAT_COST_KEYS) {
     const c = R.flowCat(k);
     // reconcile: a DJ shout-out is held in Pepe's escrow and KEPT at its settle (escrow kept: Pepe-local), then routed out of

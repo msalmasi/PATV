@@ -8,7 +8,7 @@
 // filled by its own job; a second writer would contend with its single connection), not a pragma. The days are computed newest
 // first in 7-day chunks, the balances carried backwards (one "balance now" read per run), exactly as the server's job does - and,
 // as the server does, a day older than 29 days (by the wall clock) that the server has cached keeps that doc's turf-inbox flows and
-// keys (S9) and its in-flight values: the claim / intent / inbox rows behind them are pruned at 30 days.
+// keys and its in-flight values: the claim / intent / inbox rows behind them are pruned at 30 days.
 // It prints counts and amounts only:
 //   per day     coverage, paid / taken / net to players, staking, treasury, residual, unexplained, unclassified n, unmapped n, supply gap
 //   --audit     the one-time rowid check: in transactions / jackpot_rakes / bonus_winners, how many rows have a timestamp earlier than

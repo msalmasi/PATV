@@ -1,4 +1,4 @@
-// Tests for econflows.js (1.99app econ flows) - the final review: Pepe's exact shapes (bot 334cf559) on top of
+// Tests for econflows.js (1.99app econ flows) - Pepe's exact shapes (as of 1.99apq) on top of
 // test/fixtures/econflows-prod-shape.js, on their own days after the fixture's window (12-06 .. 12-12, the clock at 12-15):
 //   12-06  Pepe-run (Camfrog) blackjack and hold'em: the won hand's House draw ("blackjack_payout"), the routed losses / rake
 //          (the House leg a jackpot-adjust with source "blackjack_losses" / "holdem_rake", the pad's leg a pool move)
@@ -6,12 +6,12 @@
 //   12-08  a pad-vault deposit held in Pepe's escrow (ref RV<n>) and settled into the pad (flow escrow:RV)
 //   12-09  the reversals of a lost-answer move (pepe_poolstore "undo <why> (answer lost, caller gave up)", pepe_gangstore's, a gone gang's)
 //   12-10  a pad credit's lone cap excess: Room Wars' (Pepe-local) and another (counted unmapped)
-//   12-11  S9: a turf-inbox leg of a flow the rules don't know yet, spilled whole to the House - a later REV that maps the flow
+//   12-11  a turf-inbox leg of a flow the rules don't know yet, spilled whole to the House - a later REV that maps the flow
 //          reclassifies the day from its cached inputs once the inbox row is pruned (never a double take)
 //   12-12  a long-queued claim settled (created 9 days before): in flight across the day's start
 // plus the CLI keeping an old day's cached in-flight values, Pepe's House adjusts paired with their log rows (no quadratic scan),
 // the reads that no longer grow with the history after an old range, and reads on the read-only connection (never a half-done tx;
-// closed by the graceful stop's hook, and an errored handle closed before a new one opens - reconcile review).
+// closed by the graceful stop's hook, and an errored handle closed before a new one opens).
 //   NODE_PATH=G:/PATV/node_modules node --test test/econflows-contract.test.js
 "use strict";
 const test = require("node:test");
@@ -166,7 +166,7 @@ test("12-10: a lone cap excess - Room Wars' is Pepe-local, any other is counted 
   assert.deepEqual([d.recon.unmapped_flows, d.recon.residual, d.recon.supply.gap], [{ n: 1, amount: 500 }, 0, 0]);
 });
 
-test("S9: an old day's cache keeps its inputs - a later REV mapping the inbox flow reclassifies it, the House spill stays Pepe-local", async () => {
+test("an old day's cache keeps its inputs - a later REV mapping the inbox flow reclassifies it, the House spill stays Pepe-local", async () => {
   const D = "2026-12-11";
   const d0 = await day1(D);
   assert.deepEqual(d0.players.src, [["pepe", "other", 0, 6000, 1]], "an unknown flow: the inbox leg under ❓ Other");
@@ -311,7 +311,7 @@ test("the CLI keeps an old day's cached in-flight values, as the server does (th
   assert.deepEqual([c[7], c[8]], ["40,000", "0"], line);
 });
 
-// reconcile review: the read-only side connection is closed like chatlogdb.js's - register() hooks it into the graceful stop (once),
+// the read-only side connection is closed like chatlogdb.js's - register() hooks it into the graceful stop (once),
 // and an 'error' on the handle closes that handle before the next read opens a new one (it was dropped open: one leaked per error)
 test("the read-only connection: closed by the shutdown hook register() adds once; an error closes the old handle", async () => {
   const SD = require(path.join(repo, "shutdown"));

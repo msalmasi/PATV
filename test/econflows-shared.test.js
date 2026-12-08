@@ -5,13 +5,13 @@
 //     the fixture is regenerated (node tools/econflows-contract.js --write), copied to the bot and BOTH pins are updated.
 //     PEPE_BOT_DIR=<a camfrog-bot checkout> also compares the bot's copy.
 //   * Pepe's House adjusts (bot:<uuid> jackpot_rakes rows named by their bot_credit_log `source`): a table of every source Pepe's
-//     REAL code sends (bot 50e5663b: a routed charge's House leg names its flow - pepe_routes._route_apply why=flow -, the
-//     Camfrog tables' draws, B-4's heist names, refunds, returns, ...) -> the House cp it must get; each row is a day on the
+//     REAL code sends (Pepe 1.99apq: a routed charge's House leg names its flow - pepe_routes._route_apply why=flow -, the
+//     Camfrog tables' draws, the heist names, refunds, returns, ...) -> the House cp it must get; each row is a day on the
 //     fixture DB in the exact shapes the bot sends (wallet rows its caller writes, the jackpot-adjust, the pool legs), and every
 //     day reconciles: R = 0, by_cat empty, nothing unmapped or unclassified, supply gap 0
-//   * item 4: a Camfrog blackjack round (a win drawn from the House, a loss routed House / pad, a push) and a hold'em hand with
+//   * a Camfrog blackjack round (a win drawn from the House, a loss routed House / pad, a push) and a hold'em hand with
 //     its rake routed, on one day: R = 0
-//   * every why / flow / tag / source renamed between bot 061bd20d (prod) and 50e5663b: the old AND the new name mapped
+//   * every why / flow / tag / source renamed between Pepe 1.99apo (prod) and 1.99apq: the old AND the new name mapped
 //   NODE_PATH=G:/PATV/node_modules node --test test/econflows-shared.test.js
 "use strict";
 const test = require("node:test");
@@ -189,7 +189,7 @@ test.before(async () => {
     for (const [amount, source] of sends.house) { await HOUSE(amount, source, `ja-${i}-${uid}`, ms); ms += 10000; }
     for (const [key, flow, legs] of sends.moves) { await MV(key, { flow }, legs, ms); ms += 10000; }
   }
-  // item 4: one day at a Camfrog table, in _bj_settle's / the hold'em settle's order - u1 bets 1,000 and wins 2,000 (the profit
+  // one day at a Camfrog table, in _bj_settle's / the hold'em settle's order - u1 bets 1,000 and wins 2,000 (the profit
   // drawn from the House: _mo_house_debit(1000, "blackjack_payout")), u2 loses 5,000 (_route_pat("blackjack_losses"): House 4,940
   // / pad 60), u3 pushes 500; a hold'em hand: two 10,000 buy-ins, 12,000 + 7,500 cashed out, the 500 rake routed (House 400 / pad 100)
   let ms = at(ITEM4, 21);
@@ -217,7 +217,7 @@ for (let i = 0; i < TABLE.length; i++) {
   });
 }
 
-test("item 4: a Camfrog blackjack round (win drawn, loss routed, push) and a hold'em hand with its rake - R = 0 on the day", async () => {
+test("a Camfrog blackjack round (win drawn, loss routed, push) and a hold'em hand with its rake - R = 0 on the day", async () => {
   const d = (await EF.serve({ from: ITEM4, to: ITEM4 })).days[0];
   assert.deepEqual(d.vaults.house.rows, [["players", "", "casino_tables", "blackjack_losses", 4940, 0, 1],
                                          ["players", "", "casino_tables", "blackjack_payout", 0, 1000, 1],
@@ -228,19 +228,19 @@ test("item 4: a Camfrog blackjack round (win drawn, loss routed, push) and a hol
   assert.equal(d.players.tot.net, -4500, "the players lost 4,000 at blackjack and 500 of rake");
 });
 
-// ── renamed between bot 061bd20d (prod) and 50e5663b: the old and the new name ──
+// ── renamed between Pepe 1.99apo (prod) and 1.99apq: the old and the new name ──
 // [old, new, cat, House / single-leg side] - "(none)": the old bot sent no why (the site saw "pepe" at the House, an untagged
 // Pepe move on a pool - econflows.js's untagged rule)
 const RENAMED = [
   ["undo (the answer was lost and the caller gave up)", "undo lost answer", "heists", "pepe"],                     // pepe_gangstore GANG_UNDO_WHY
   ["undo (the answer was lost and the caller gave up) (gang gone)", "undo lost answer (gang gone)", "heists", "pepe"],
-  ["(none)", "heist buy-ins", "heists", "players"],                                     // frida-bot heist buy-ins (B-4)
+  ["(none)", "heist buy-ins", "heists", "players"],                                     // frida-bot heist buy-ins
   ["(none)", "heist loot", "heists", "players"],
-  ["(none)", "turf spill", "heists", "deferred"],                                       // _vault_feed (B-4)
+  ["(none)", "turf spill", "heists", "deferred"],                                       // _vault_feed
   ["(none)", "reserve auto-top-up", "policy", "mint"],
-  ["turf", "room payout: gang", "room_payouts", "deferred"],                            // a gang credit's flow (pepe_roomwars B-4)
+  ["turf", "room payout: gang", "room_payouts", "deferred"],                            // a gang credit's flow (pepe_roomwars)
   ["turf", "convoy", "heists", "deferred"],
-  ["vault deposit", "vault lotto reseed", "policy", "vault"],                           // pepe_lotto / pepe_vaults whys (R3-2, A1)
+  ["vault deposit", "vault lotto reseed", "policy", "vault"],                           // pepe_lotto / pepe_vaults whys
   ["vault deposit", "vault launch seed", "policy", "vault"],
   ["vault withdrawal", "vault stakers pool close", "policy", "vault"],
   ["vault withdrawal", "vault protocol dividend", "treasury", "vault"],
@@ -250,11 +250,11 @@ const RENAMED = [
   ["vault deposit", "vault casino overflow", "policy", "vault"],
   ["vault deposit", "vault loan insurance", "policy", "vault"],
   ["vault deposit", "vault house refill (1.98b)", "policy", "vault"],
-  ["pepe", "blackjack_losses", "casino_tables", "players"],                             // a routed House leg's source (final review)
+  ["pepe", "blackjack_losses", "casino_tables", "players"],                             // a routed House leg's source
   ["pepe", "holdem_rake", "casino_tables", "players"],
   ["undo activity_rewards (answer lost, caller gave up)", "activity_rewards", "chat_bonus", "players"],   // a pools undo's flow
 ];
-test("every name renamed between bot 061bd20d and 50e5663b: the old one and the new one both mapped", () => {
+test("every name renamed between Pepe 1.99apo and 1.99apq: the old one and the new one both mapped", () => {
   for (const [oldName, newName, cat, side] of RENAMED) {
     const nw = R.flowCat(newName);
     assert.deepEqual([nw.cat, nw.known, R.cpSide(nw.cp)], [cat, true, side], newName);

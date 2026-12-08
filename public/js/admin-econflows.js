@@ -1,4 +1,4 @@
-// admin-econflows.js — 1.99app econ flows (S-4): the /admin/economy/flows page (views/admin/economy-flows.ejs, econflows.js).
+// admin-econflows.js — 1.99app econ flows: the /admin/economy/flows page (views/admin/economy-flows.ejs, econflows.js).
 // One GET /api/admin/econ/flows?from&to&members=1 (New York days, at most 92) draws every card:
 //   range      presets 7 / 14 / 30 / 90 days, From / To (max = today in New York), state in ?from=&to= (a malformed value:
 //              the default range), the last preset kept in localStorage (try/catch: a private window or blocked storage just
