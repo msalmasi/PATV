@@ -7525,6 +7525,26 @@
    "keywords": []
   },
   {
+   "id": "memory-prune-placeholders",
+   "title": "!memory prune placeholders [dry|now|on|off]",
+   "category": "admin",
+   "role": "owner",
+   "commands": [
+    "!memory"
+   ],
+   "aliases": [],
+   "syntax": [
+    "!memory prune placeholders [dry|now|on|off]"
+   ],
+   "summary": "Count or remove empty placeholder records in Pepe's memory.",
+   "details": "Empty placeholders are names Pepe made a record for but never learned anything about: nobody typed under them, and no fact, nickname, display name or mic time is kept on them. dry (the default, admins) shows how many there are and how many are old enough (14 days) to go. now (owners) removes those - the very first removal saves a backup of the whole memory first. on / off (owners) switches the nightly removal (off until an owner turns it on). Answers are private.",
+   "examples": [
+    "!memory prune placeholders",
+    "!memory prune placeholders now"
+   ],
+   "keywords": []
+  },
+  {
    "id": "memory-alias-add",
    "title": "!memory alias add [user] [alias] [type=...]",
    "category": "admin",
@@ -8339,6 +8359,33 @@
    "keywords": []
   },
   {
+   "id": "zai",
+   "title": "!zai [topup|balance|alerts|warn|default|test]",
+   "category": "admin",
+   "role": "admin",
+   "commands": [
+    "!zai"
+   ],
+   "aliases": [],
+   "syntax": [
+    "!zai",
+    "!zai topup <amount>",
+    "!zai balance <amount>",
+    "!zai alerts on|off",
+    "!zai warn <pct> [<pct>]",
+    "!zai default <amount>",
+    "!zai test"
+   ],
+   "summary": "Pepe's z.ai AI credit: what's left, how fast it goes, and the alerts when it runs low or out.",
+   "details": "An estimate from Pepe's own cost ledger (z.ai has no balance API): the credit left since the last top-up, the spend per hour over the last 6 hours and when it would run out. Pepe's owners get an alert on Telegram (ops chats) and in their website inbox - a Camfrog PM if Telegram can't take it - when the credit runs out (Pepe then answers on the local model), when z.ai answers again, and once each below 20% and 5% of the balance. topup <amount> records what you added (the counter starts again from it, plus what the estimate still had; within a day of z.ai coming back with no top-up recorded, it is the amount that brought it back); balance <amount> sets it to what z.ai's billing page shows; alerts on|off; warn sets the two warning levels; default is the top-up assumed when none was recorded ($50); test sends a test alert. Pepe's owners only; answers are private.",
+   "examples": [
+    "!zai",
+    "!zai topup 50",
+    "!zai balance 37.20"
+   ],
+   "keywords": []
+  },
+  {
    "id": "test",
    "title": "!test",
    "category": "admin",
@@ -8543,7 +8590,7 @@
     "Economy tuning — admin panel"
    ],
    "summary": "Every rake, tap and split in the game is editable in the Sink Rates card without touching code: the arena/fight and hold'em rake rates, the tip tap, the treasury-withdrawal laundering…",
-   "details": "Every rake, tap and split in the game is editable in the **Sink Rates** card without touching code: the arena/fight and hold'em rake rates, the tip tap, the treasury-withdrawal laundering cut, the **sink cap** (the single biggest lever on how much PAT reaches the heist vaults), bank payout and cap multipliers, the mint rate, the season-pot share, and how much incoming vault PAT goes to the Reserve (the rest goes to the casino jackpot). **PAT Routing** decides where the PAT goes for everything Pepe charges — commands, music, voices, heist gear, blackjack losses, rake, lotto, bingo, wager and market fees, fines, loan interest: up to three destinations per row (the casino jackpot, the Reserve, Fort Knox, the vault of the room the PAT was spent in - turf businesses stopped taking a share on 2026-10-11 - or - for room-specific spending like commands, song requests, voices and shout-outs - the **room's owner**, 10% by default, paid weekly from the Reserve; a room with no owner leaves it in the Reserve) as a % of the price, and whatever isn't routed goes to the Federal Reserve — spending never burns PAT. **Economy v3 (live):** casino play and the wager fee go to the House, market and pool fees to the Market maker, loan interest to the Bank, fines and the bounty / shop fees to the Reserve, and spending in a room 50% Fort Knox / 50% the pad's vault. The same table says which pool **pays** each reward — level-ups (25k every level + a milestone of 250k × level/5 every 5th level), the welcome PAT, connect bonuses, redeem codes, chat raffles, top mic of the hour, `!beg`, Pictionary, turf income and the season prize: under v3 they all come out of the **incentive budget** (each within its weekly allowance; the Fed tops the budget up every Monday), never straight from the Federal Reserve. Turf upkeep, upgrades and claim/invasion buy-ins go to the Reserve. The **Vault flows & shortfall** table (under Automint) shows every PAT in and out of each vault by day and source, the daily shortfall, and a suggested automint. Prices and rewards that used to be hardcoded — heist buy-ins, showdown, turf claim/invasion, lotto ticket, bingo card, wager/market/loan fees, `!beg`/mic/Pictionary rewards — are rows in the Sink Rates card. **Automint** tops up a vault on a schedule (a daily amount, minted hourly) while it's below a target you set — the gap the economy can't fill on its own. **Shop Items** prices everything buyable plus the bonuses items carry (Bottle Service XP, burner heat reduction), and **Voice Store** handles per-voice pricing and royalties.",
+   "details": "Every rake, tap and split in the game is editable in the **Sink Rates** card without touching code: the arena/fight and hold'em rake rates, the tip tap, the treasury-withdrawal laundering cut, the **sink cap** (the single biggest lever on how much PAT reaches the heist vaults), bank payout and cap multipliers, the mint rate, the season-pot share, and how much incoming vault PAT goes to the Reserve (the rest goes to the casino jackpot). **PAT Routing** decides where the PAT goes for everything Pepe charges — commands, music, voices, heist gear, blackjack losses, rake, lotto, bingo, wager and market fees, fines, loan interest: up to three destinations per row (the casino jackpot, the Reserve, Fort Knox, the vault of the room the PAT was spent in - turf businesses stopped taking a share on 2026-10-11 - or - for room-specific spending like commands, song requests, voices and shout-outs - the **room's owner**, 10% by default, paid weekly from the Reserve; a room with no owner leaves it in the Reserve) as a % of the price, and whatever isn't routed goes to the Federal Reserve — spending never burns PAT. **Economy v3 (live):** casino play and the wager fee go to the House, market and pool fees to the Market maker, loan interest to the Bank, fines and the bounty / shop fees to the Reserve, and spending in a room 50% Fort Knox / 50% the pad's vault. The same table says which pool **pays** each reward — level-ups (25k every level + a milestone of 250k × level/5 every 5th level), the welcome PAT, connect bonuses, redeem codes, chat raffles, top mic of the hour, `!beg`, Pictionary, turf income and the season prize: under v3 they all come out of the **incentive budget** (each within its weekly allowance; the Fed tops the budget up every Monday), never straight from the Federal Reserve. Turf upkeep, upgrades and claim/invasion buy-ins go to the Reserve. The **Vault flows & shortfall** table (under Automint) shows every PAT in and out of each vault by day and source, the daily shortfall, and a suggested automint. Staking capital (deposits, withdrawals, rebalances and top-ups at the nightly cut-off) and the weekly Treasury payout have their own **Staking** and **Treasury** columns: neither is income or loss, so they stay out of In/Out, the **organic net** (the day's change without mints, staking and the Treasury payout) and the shortfall. The House's **Website** column is only what the site couldn't itemise - ~0. The **Players ⇄ sources** card next to it shows, per New York day, what every source paid to players and took from them (wallets, stashes and escrow holds are the players' side), with Staking, the Treasury payout and the PAT moving between players in their own columns, and a residual that should stay ~0 - tap a day for its sources and categories. Prices and rewards that used to be hardcoded — heist buy-ins, showdown, turf claim/invasion, lotto ticket, bingo card, wager/market/loan fees, `!beg`/mic/Pictionary rewards — are rows in the Sink Rates card. **Automint** tops up a vault on a schedule (a daily amount, minted hourly) while it's below a target you set — the gap the economy can't fill on its own. **Shop Items** prices everything buyable plus the bonuses items carry (Bottle Service XP, burner heat reduction), and **Voice Store** handles per-voice pricing and royalties.",
    "examples": [],
    "keywords": []
   },
@@ -8862,5 +8909,5 @@
   "catIcon": 16,
   "catBlurb": 300
  },
- "hash": "2dab1e50ff69051b"
+ "hash": "7d9e36d4c15f3d25"
 }
