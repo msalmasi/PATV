@@ -642,6 +642,7 @@ async function computeSpan(days, opts = {}) {
   for (const r of await byKeys(q, "gang_ops", "key", gkeys, "key, op")) gangOps.set(String(r.key), r.op);
   const spends = new Map();
   const skeys = [...groups.keys()].filter((g) => g.startsWith("spend:")).map((g) => g.slice(6));
+  for (const L of houseStandalone) if (/^spend:/.test(String(L.key)) && /^fund:/.test(String(L.spinId || ""))) skeys.push(String(L.key).slice(6));
   for (const r of await byKeys(q, "incentive_spends", "key", skeys, "key, dest_kind")) spends.set(String(r.key), r.dest_kind);
   // partners of halves whose other half is outside the range
   const halfGroups = [...groups.values()].filter((g) => g.id.startsWith("half:") && g.legs.reduce((s, l) => s + l.amount, 0) !== 0);
@@ -847,7 +848,8 @@ async function computeSpan(days, opts = {}) {
     if (/^fund:/.test(k)) { settleGroup(g, ["players", ""], R.flowCat(L.flow).cat, L.flow); if (!R.flowCat(L.flow).known) unmapped(L, g); continue; }
     if (/^spend:/.test(k)) {
       const dk = spends.get(k.slice(6));
-      settleGroup(g, dk === "pad" || dk === "launchpad" ? ["vault", "rooms"] : ["players", ""], R.flowCat(L.flow).cat, L.flow);
+      const pepeSide = dk === "none" && R.cpSide(R.flowCat(L.flow).cp) !== "players";
+      settleGroup(g, dk === "pad" || dk === "launchpad" ? ["vault", "rooms"] : pepeSide ? ["pepe", ""] : ["players", ""], R.flowCat(L.flow).cat, L.flow);
       if (!R.flowCat(L.flow).known) unmapped(L, g);
       continue;
     }
@@ -974,7 +976,8 @@ async function computeSpan(days, opts = {}) {
     if (/^fund:/.test(sid)) {
       const f = sid.slice(5).split(":")[0];
       if (!R.flowCat(f).known) unmapped(Object.assign({}, L, { flow: f }), { legs: [L] });
-      P(L, a, "players", "", R.flowCat(f).cat, "funded: " + f);
+      const dk = /^spend:/.test(String(jid)) ? spends.get(String(jid).slice(6)) : null;
+      P(L, a, dk === "none" && R.cpSide(R.flowCat(f).cp) !== "players" ? "pepe" : "players", "", R.flowCat(f).cat, "funded: " + f);
       continue;
     }
     if (/^shop-order:/.test(sid)) { P(L, a, "players", "", "store_p2p", "store boosts"); continue; }

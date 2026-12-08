@@ -104,6 +104,7 @@ const RULES = [
   [/^(holdem-buyin|holdem-cashout|holdem-restart-refund|Poker Buy-in)$/u, "casino_tables", "stake", "players"],
   [/^(tournament|sit & go) entry$/u, "casino_tables", "stake", "escrow"],
   [/^(tournament|sit & go) prize$/u, "casino_tables", "win", "escrow"],
+  [/^tournament guarantee$/u, "casino_tables", "reward", "incentives"],
   [/^(tournament|sit & go) refund$/u, "casino_tables", "escrow_refund", "escrow"],
   // wheel (House = jackpot_rakes rows joined to wheel_spins)
   [/^Wager: (Gold|Public) Spin$/u, "wheel", "stake", "house"],
