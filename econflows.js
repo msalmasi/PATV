@@ -1321,7 +1321,8 @@ async function computeSpan(days, opts = {}) {
 
   // ── 7. in-flight (site) at every bound, coverage ──
   const F = await inflightAt(q, bounds, start, end, inbox);
-  (await casinoInPlay(q, bounds, start, end, wal.rows, house.rows)).forEach((v, i) => { F[i].casino_tables = v; });
+  const CT = await casinoInPlay(q, bounds, start, end, wal.rows, house.rows);
+  CT.at.forEach((v, i) => { F[i].casino_tables = v; });
   const ev = await coverageEvents(q);
 
   // ── 8. the docs ──
@@ -1335,6 +1336,7 @@ async function computeSpan(days, opts = {}) {
     const cov = coverageOf(ev, bounds[d], bounds[d + 1]);
     const doc = assemble(days[d], D, b, { escOpen, escClose, autoOpen, autoClose }, F[d], F[d + 1], cov);
     doc._inbox = { perFlow: [...inboxUsed[d].perFlow.values()], keys: [...inboxUsed[d].keys].sort() };
+    if (CT.keys[d].length) doc._ct = CT.keys[d];     // the unsettled rounds this day's casino_tables decided on (casinoMoved)
     docs.set(days[d], doc);
   }
   return { docs, carry: carryOut };
@@ -1352,9 +1354,12 @@ async function computeSpan(days, opts = {}) {
 //   (b) it is live: its newest leg is within 24 h of now - the module's clock now(), the wall clock (this module has no notion of a
 //       database's own latest time, so the read-only CLI on an old copy uses the wall clock too) - or its table is still open in
 //       casino_tables with this round its current one (a Hold'em table: open; on an old copy, the copy's state).
-// Any other unbalanced round (a House leg that never landed, a payout booked twice, a stake no longer in play) stays out, so its
-// imbalance shows in Unexplained on its own day. A closed day is cached as computed: a round live then keeps counting there.
-// -> [casino_tables] per bound: -(each counted round's legs before the bound)
+// Any other unbalanced round (a House leg that never landed, a payout booked twice, a stake no longer in play) is at the table only
+// up to its newest leg, so its imbalance - not its stakes - shows in Unexplained on the day it ended. The verdict is the clock's, so a
+// closed day's doc keeps the unsettled rounds it decided on (doc._ct: [round, counted]) and is recomputed when one's verdict changed
+// (getDays / the backfill: casinoMoved) - a round live at the nightly compute that never settled turns Unexplained, a dropped one that
+// settled later counts again.
+// -> {at: [casino_tables] per bound: -(each counted round's legs before the bound), keys: per day [[round, counted]]}
 const CASINO_KEY_RE = /^((?:cbj|crl):[^:]+:[rs]\d+|chm:[^:]+):/;
 const CASINO_LIVE_MS = 24 * 3600 * 1000;
 async function casinoInPlay(q, bounds, start, end, walRows, houseRows) {
@@ -1368,21 +1373,34 @@ async function casinoInPlay(q, bounds, start, end, walRows, houseRows) {
   };
   for (const w of walRows) add(w.id, JF.tsMs(w.ts), int(w.points));
   for (const r of houseRows) add(r.jid, JF.tsMs(r.ts), int(r.amount));
-  const since = now() - CASINO_LIVE_MS;
+  const keys = bounds.slice(1).map(() => []);       // per day: [round, counted] of each unsettled round it decided on
+  const before = (ls, b) => ls.reduce((t, l) => t - (l.ms < b ? l.amount : 0), 0);
+  const until = new Map();                          // a round no longer in play: at the table only up to its newest leg
   for (const [k, ls] of [...rounds]) {
     if (!k.startsWith("chm:") && !ls.reduce((s, l) => s + l.amount, 0)) continue;     // a Hold'em table lives long: always whole
-    const whole = [];
-    for (const r of await all(q, "SELECT timestamp AS ts, points AS a FROM transactions WHERE transactionId >= ? AND transactionId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
-    for (const r of await all(q, "SELECT timestamp AS ts, amount AS a FROM jackpot_rakes WHERE jackpotId >= ? AND jackpotId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
-    const settled = !whole.reduce((s, l) => s + l.amount, 0);
-    const live = settled || whole.reduce((t, l) => Math.max(t, l.ms), -Infinity) >= since || await atOpenTable(q, k);
-    if (live) rounds.set(k, whole); else rounds.delete(k);
+    const v = await casinoVerdict(q, k);
+    rounds.set(k, v.whole);
+    if (!v.on) until.set(k, v.whole.reduce((t, l) => Math.max(t, l.ms), -Infinity));
+    if (v.settled) continue;
+    for (let d = 0; d < keys.length; d++) if (before(v.whole, bounds[d]) || before(v.whole, bounds[d + 1])) keys[d].push([k, v.on]);
   }
-  return bounds.map((b) => {
-    let t = 0;
-    for (const ls of rounds.values()) for (const l of ls) if (l.ms < b) t -= l.amount;
-    return t;
-  });
+  return { at: bounds.map((b) => { let t = 0; for (const [k, ls] of rounds) if (!(b > until.get(k))) t += before(ls, b); return t; }), keys };
+}
+/** Round / Hold'em table `k` read whole by its key prefix -> {whole, settled, on}: on = it counts in flight now (above: settled, or
+ *  live by now(), or at an open table) */
+async function casinoVerdict(q, k) {
+  const whole = [];
+  for (const r of await all(q, "SELECT timestamp AS ts, points AS a FROM transactions WHERE transactionId >= ? AND transactionId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
+  for (const r of await all(q, "SELECT timestamp AS ts, amount AS a FROM jackpot_rakes WHERE jackpotId >= ? AND jackpotId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
+  const settled = !whole.reduce((s, l) => s + l.amount, 0);
+  const on = settled || whole.reduce((t, l) => Math.max(t, l.ms), -Infinity) >= now() - CASINO_LIVE_MS || await atOpenTable(q, k);
+  return { whole, settled, on };
+}
+/** A cached day whose casino_tables decided on an unsettled round (doc._ct) is stale once that round's verdict changed (a live round
+ *  that never settled, a dropped one that settled or was written off later): the caller recomputes it. */
+async function casinoMoved(q, doc) {
+  for (const [k, on] of (doc && doc._ct) || []) if ((await casinoVerdict(q, k)).on !== on) return true;
+  return false;
 }
 /** Is round `k` ("cbj:<table>:r<n>" / "crl:<table>:s<n>") or Hold'em table `k` ("chm:<table>") still in play at an open table?
  *  casino_tables holds one row per table (its primary key): open, and the round is its current one (round_no; a blackjack table
@@ -1393,8 +1411,14 @@ async function atOpenTable(q, k) {
   const row = (await all(q, "SELECT status, state FROM casino_tables WHERE id = ?", [m[2]]))[0];
   if (!row || row.status !== "open") return false;
   if (m[1] === "chm") return true;
-  const eng = (J(row.state, {}) || {}).eng || {};
-  return Number.isFinite(Number(eng.round_no)) && Number(m[3]) >= Number(eng.round_no);
+  const st = J(row.state, {}) || {};
+  // a payout / refund of this round refused and kept owed at the table (casino/owed.js; supply.js counts it there) is in play until it
+  // lands, or an owner redirects / writes it off (both keyed under the round)
+  if (Object.keys(st.owed || {}).some((x) => x.startsWith(k + ":"))) return true;
+  const eng = st.eng || {}, rn = Number(eng.round_no);
+  if (!Number.isFinite(rn)) return false;
+  // a blackjack table betting / idle keys its bets under round_no + 1: round_no itself is finished
+  return Number(m[3]) >= rn + (m[1] === "cbj" && ["betting", "idle"].includes(eng.phase) ? 1 : 0);
 }
 /** The site's in-flight queues at each bound -> [{claims, unrouted, inbox, casino_tables}] (one per bound; casino_tables: casinoInPlay). */
 async function inflightAt(q, bounds, start, end, inboxRows) {
@@ -1816,7 +1840,7 @@ async function getDays(days) {
   const missing = [];
   for (const d of closed) {
     const c = have.get(d);
-    if (c && c.rev === R.REV && c.doc) docs.set(d, c.doc); else missing.push(d);
+    if (c && c.rev === R.REV && c.doc && !(await casinoMoved(Q(), c.doc))) docs.set(d, c.doc); else missing.push(d);
   }
   missing.sort().reverse();
   const now14 = missing.slice(0, SYNC_MAX), later = missing.slice(SYNC_MAX).sort();
@@ -1884,7 +1908,8 @@ async function backfill(n = 92, { pauseMs = 2000, stats = null } = {}) {
   let carry = null, computed = 0, chunks = 0;
   for (let hi = days.length; hi > 0; hi -= 7) {
     const chunk = days.slice(Math.max(0, hi - 7), hi);
-    const need = chunk.filter((d) => !(have.get(d) && have.get(d).rev === R.REV));
+    const need = [];
+    for (const d of chunk) if (!(have.get(d) && have.get(d).rev === R.REV && have.get(d).doc) || await casinoMoved(Q(), have.get(d).doc)) need.push(d);
     if (!need.length) { const c = have.get(chunk[0]); carry = c && c.doc && c.doc._bal ? c.doc._bal : null; continue; }
     if (quietUTC(now())) await sleep(Math.max(0, 40 * 60 * 1000));
     // the chunk computes whole: the carry (the balances at its end) is the newer chunk's opening balances

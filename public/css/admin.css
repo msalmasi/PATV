@@ -328,7 +328,7 @@ a.adm-tile:hover, a.adm-tile:focus-visible { border-color: #3a3a44; background: 
 .ef-tbl > table > tbody > tr.ef-band > th { padding-top: var(--ds-sp-2h); background: var(--ds-surface-2); color: var(--ds-text-muted); font: 700 11px/1.3 var(--ds-font); letter-spacing: var(--ds-ls-label); text-transform: uppercase; }
 .ef-tbl tr.ef-total > * { font-weight: 700; color: var(--ds-text-strong); border-top: 1px solid var(--ds-line-strong); }
 /* a residual the website's queues in flight explain: the queues, named under the number (admin-econflows.js residualCell) */
-.ef-tbl td .ef-why { display: block; margin-top: 2px; font-size: var(--ds-fs-xs); line-height: var(--ds-lh-xs); font-weight: 400; color: var(--ds-text-muted); }
+.ef-tbl td .ef-why { display: block; max-width: 22ch; margin-top: 2px; margin-inline-start: auto; white-space: normal; font-size: var(--ds-fs-xs); line-height: var(--ds-lh-xs); font-weight: 400; color: var(--ds-text-muted); }
 .ef-tbl tr.ef-aside > th .ef-x { color: var(--ds-text-2); }
 .ef-topc { color: var(--ds-text-muted); font-size: 12.5px; white-space: nowrap; }
 .ef-x { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; padding: 0 4px 0 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; white-space: nowrap; }
