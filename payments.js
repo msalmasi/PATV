@@ -398,8 +398,69 @@ async function csv(opts = {}) {
   return { text: "\ufeff" + lines.join("\r\n") + "\r\n", rows: rows.length, capped };
 }
 
+// ── routes ──
+function stripeOn() { try { return require("./stripebilling").enabled() === true; } catch (e) { return false; } }
+function register(app, { addUser }) {
+  const SP = require("./siteperms");
+  const head = (res) => { res.set("Cache-Control", "no-store"); res.set("X-Robots-Tag", "noindex"); };
+  /** the viewer by their class in the database -> {userId, username} | null (the response was sent) */
+  async function viewer(req, res) {
+    if (!req.user || !req.user.userId) { res.status(401).json({ ok: false, error: "Sign in first." }); return null; }
+    const me = (await getQuery("SELECT userId, username, class FROM users WHERE userId = ?", [req.user.userId]))[0] || null;
+    if (!SP.can(me, "payments.view")) { res.status(403).json({ ok: false, error: "Admins only." }); return null; }
+    return { userId: me.userId, username: me.username };
+  }
+  app.get("/api/admin/payments", addUser, async (req, res) => {
+    head(res);
+    try {
+      if (!(await viewer(req, res))) return;
+      const o = options(req.query || {});
+      const out = { ok: true, list: await list(o), attention: await attention(), stripe: stripeOn() };
+      if (out.list.page === 1) out.totals = await totals();
+      res.json(out);
+    } catch (e) {
+      console.error("[payments]", e.message);
+      res.status(500).json({ ok: false, error: "failed" });
+    }
+  });
+  app.get("/api/admin/payments.csv", addUser, async (req, res) => {
+    head(res);
+    try {
+      const me = await viewer(req, res);
+      if (!me) return;
+      const o = options(req.query || {});
+      const c = await csv(o);
+      const { page, ...filters } = o;
+      await require("./adminaudit").record(me, "payments_export", null, { rows: c.rows, capped: c.capped, filters });
+      res.set("Content-Type", "text/csv; charset=utf-8");
+      res.set("Content-Disposition", `attachment; filename=payments-${JF.nyDay(clock())}.csv`);
+      res.send(c.text);
+    } catch (e) {
+      console.error("[payments] csv:", e.message);
+      res.status(500).json({ ok: false, error: "failed" });
+    }
+  });
+  // the page: the admin area's gate first (Admins and Staff; anyone else -> /login), then payments.view by the account's class in the
+  // database: Staff see "Admins only." and the page never asks for the data. public/js/admin-payments.js draws it.
+  app.get("/admin/payments", addUser, SP.gate(), async (req, res) => {
+    head(res);
+    try {
+      const me = (await getQuery("SELECT userId, username, class FROM users WHERE userId = ?", [req.user.userId]))[0] || null;
+      const allowed = SP.can(me, "payments.view");
+      res.render("admin/payments", {
+        user: req.user.username, title: "Admin · Donations & purchases", me, allowed, isAdmin: SP.can(me, "admin.sensitive_overview"),
+        section: allowed ? "payments" : "economy", navPage: allowed ? null : "/admin/payments",
+        today: JF.nyDay(clock()), stripe: allowed ? stripeOn() : null,
+      });
+    } catch (e) {
+      console.error("[payments] page:", e.message);
+      res.status(500).send("Couldn't load the admin page.");
+    }
+  });
+}
+
 module.exports = {
-  list, totals, attention, csv, csvCell, options, present, coinAmount, eventLine,
+  register, list, totals, attention, csv, csvCell, options, present, coinAmount, eventLine,
   STATUS_WORDS, GROUPS, HOLD_WORDS, TIER_NAMES, OK_OUTCOMES, CSV_COLS, PER, CSV_MAX,
   _setClock: (fn) => { clock = fn || (() => Date.now()); },
 };

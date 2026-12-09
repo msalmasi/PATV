@@ -48,6 +48,7 @@
 
 <section class="adm-card" id="donations" aria-labelledby="donT">
   <h2 id="donT"><span class="ds-ic" aria-hidden="true">💖</span> Donations <span class="adm-pill admin">admins</span></h2>
+  <% if (_can('payments.view')) { %><p class="adm-help" id="paymentsPointer"><span aria-hidden="true">💵</span> <a href="/admin/payments">Donations &amp; purchases ›</a> - every card and crypto donation and card subscription: who paid, when and how much.</p><% } %>
   <%# 1.99aor: THE SWITCH (donationmode.js, public/js/admin-donmode.js): a Pepe owner + the password step-up; the API re-checks both %>
   <% const DS = typeof donations !== 'undefined' && donations ? donations : null; %>
   <% if (DS) { const DN = DS.describe[DS.mode]; %>
@@ -425,6 +426,7 @@
     <li><b>Casino bans</b> (the site only stores the flag Pepe sets).</li>
   </ul>
   <p class="adm-help"><%- t('admin.backends_pointer') %></p>
+  <% if (_can('payments.view')) { %><p class="adm-help">Who donated or bought something with a card or crypto is on the website: <a href="/admin/payments">Donations &amp; purchases</a>.</p><% } %>
 </section>
 <script src="/public/js/admin-panel.js?v=7" defer></script>
 <%- include('../partials/admin-close') %>

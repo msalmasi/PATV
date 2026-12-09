@@ -1,0 +1,132 @@
+<%- include('../partials/admin-open', { title, user, section, navPage, admIsAdmin: isAdmin }) %>
+<%# /admin/payments, "Donations & purchases" (payments.js): every payment in dollars or crypto - card and crypto donations and card
+    subscriptions - with who paid, when and how much. public/js/admin-payments.js draws every card from GET /api/admin/payments;
+    this view holds the shells only. Staff (no payments.view) get "Admins only." and no script. Points (PAT) purchases aren't
+    here. The CSS is inline (admin.css's ?v= doesn't change); no color-mix (older WebKit). %>
+<div class="adm-head">
+  <h1>💵 Donations &amp; purchases</h1>
+  <p>Every payment in dollars or crypto the site has recorded: card and crypto donations ("Support PATV") and card subscriptions (Prime Time, Prime Time Plus, Season Pass), with who paid, when and how much. Purchases made with points (PAT) aren't payments and aren't here: see <a href="/admin/comps#gifts">the gift log</a> and <a href="/shop/admin">prize shop orders</a>.</p>
+</div>
+<% if (!allowed) { %>
+<section class="adm-card" id="totals" aria-labelledby="pmNoT">
+  <h2 id="pmNoT">Donations &amp; purchases <span class="adm-pill admin">admins</span></h2>
+  <p class="adm-help">Admins only.</p>
+</section>
+<% } else { %>
+<style>
+  .pm-tiles span.ef-sub { font-size: var(--ds-fs-xs); font-weight: 400; }
+  .pm-tiles .pm-by { color: var(--ds-text-2); }
+  .pm-filters { display: flex; flex-wrap: wrap; gap: var(--ds-sp-2h) var(--ds-sp-3); align-items: end; margin: 0 0 var(--ds-sp-2); }
+  .pm-filters .ef-seg { max-width: 100%; }
+  .pm-search { display: flex; flex-wrap: wrap; gap: var(--ds-sp-2); align-items: end; margin: 0; }
+  .pm-search label { display: grid; gap: 6px; margin: 0; font: 700 var(--ds-fs-label)/1.3 var(--ds-font); letter-spacing: var(--ds-ls-label); text-transform: uppercase; color: var(--ds-text-muted); }
+  .adm .adm-main .pm-search input[type=search] { min-width: 200px; }
+  .pm-tbl td { vertical-align: top; }
+  .pm-tbl .adm-pill + .adm-pill { margin-inline-start: 4px; }
+  .pm-chip { margin-inline-start: 6px; }
+  .pm-prof { margin-inline-start: 6px; text-decoration: none; }
+  .pm-muted { color: var(--ds-text-muted); }
+  .pm-wallet { font-family: var(--ds-mono, ui-monospace, monospace); font-size: 12.5px; }
+  .pm-ref { font-size: 12px; white-space: nowrap; }
+  .pm-tbl td.pm-when { min-width: 104px; } .pm-tbl td.pm-what { min-width: 110px; } .pm-tbl td.pm-pts { min-width: 110px; }
+  .adm-tbl td button.pm-copy { min-height: 28px; margin-inline-start: 6px; padding: 0 var(--ds-sp-2); font-size: 12px; background: transparent; border: 1px solid var(--ds-line-strong); color: var(--ds-text) !important; }
+  .pm-pager { justify-content: flex-start; }
+  .pm-attn li { margin-bottom: var(--ds-sp-2); }
+  .pm-attn-sub { display: block; font-size: var(--ds-fs-xs); color: var(--ds-text-muted); overflow-wrap: anywhere; }
+  details.pm-months > summary { cursor: pointer; font-weight: 700; margin-top: var(--ds-sp-2); }
+  @media (max-width: 640px) {
+    .pm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .pm-tiles .pm-by { display: none; }
+    .pm-tbl { max-height: none; }
+    .pm-tbl table thead { display: none; }
+    .pm-tbl table, .pm-tbl tbody { display: block; }
+    .pm-tbl tr.pm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "amt st" "who who" "what what" "when when" "meth meth" "pts pts" "link link";
+                        gap: 2px var(--ds-sp-2); padding: var(--ds-sp-2h) var(--ds-sp-3); border-bottom: 1px solid var(--ds-line); }
+    .pm-tbl tr.pm-row td { display: block; min-width: 0; padding: 0; border: 0; text-align: start; white-space: normal; }
+    .pm-tbl tr.pm-row td[data-label]::before { content: attr(data-label) ": "; color: var(--ds-text-muted); font-size: var(--ds-fs-xs); font-weight: 700; }
+    .pm-tbl tr.pm-row td.pm-amt, .pm-tbl tr.pm-row td.pm-st { font-weight: 700; }
+    .pm-tbl tr.pm-row td.pm-amt::before, .pm-tbl tr.pm-row td.pm-st::before { content: none; }
+    .pm-tbl td.pm-amt { grid-area: amt; } .pm-tbl td.pm-st { grid-area: st; text-align: end; }
+    .pm-tbl td.pm-who { grid-area: who; } .pm-tbl td.pm-what { grid-area: what; } .pm-tbl td.pm-when { grid-area: when; }
+    .pm-tbl td.pm-meth { grid-area: meth; } .pm-tbl td.pm-pts { grid-area: pts; } .pm-tbl td.pm-link { grid-area: link; }
+    .pm-tbl tr.pm-row td.pm-pts:empty, .pm-tbl tr.pm-row td.pm-link:empty { display: none; }
+    .adm .adm-main .pm-search input[type=search] { min-width: 0; width: 100%; }
+  }
+</style>
+<section class="adm-card" id="totals" aria-labelledby="pmTotT">
+  <h2 id="pmTotT">Totals <span class="adm-pill admin">admins</span></h2>
+  <p class="adm-help">Kept = received less refunds and chargebacks. Days are New York days. Amounts are gross. Stripe fees aren't stored; see Stripe for net. Card time = when checkout opened.</p>
+  <div class="adm-kv ef-kv pm-tiles" id="pmTiles"><div><b>Today</b><span>…</span></div></div>
+  <p class="adm-help" id="pmPending"></p>
+  <details class="pm-months" id="pmMonthsBox">
+    <summary>By month</summary>
+    <div class="adm-tbl"><table data-nofilter aria-label="Payments by month">
+      <thead><tr><th scope="col">Month (New York)</th><th scope="col" class="num">Payments</th><th scope="col" class="num">Received</th><th scope="col" class="num">Refunded</th><th scope="col" class="num">Kept</th></tr></thead>
+      <tbody id="pmMonths"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+    </table></div>
+  </details>
+</section>
+
+<section class="adm-card" id="list" aria-labelledby="pmListT" data-today="<%= today %>">
+  <h2 id="pmListT">All payments</h2>
+  <p class="adm-help" id="pmStripeOff"<%= stripe ? ' hidden' : '' %>>Card payments are switched off (STRIPE_ENABLED).</p>
+  <div class="pm-filters">
+    <div class="ef-seg" role="group" aria-label="Kind" data-f="kind">
+      <button type="button" class="ef-segbtn" data-v="" aria-pressed="true">All</button>
+      <button type="button" class="ef-segbtn" data-v="donation" aria-pressed="false">Donations</button>
+      <button type="button" class="ef-segbtn" data-v="subscription" aria-pressed="false">Subscriptions</button>
+    </div>
+    <div class="ef-seg" role="group" aria-label="Method" data-f="method">
+      <button type="button" class="ef-segbtn" data-v="" aria-pressed="true">All</button>
+      <button type="button" class="ef-segbtn" data-v="card" aria-pressed="false">Card</button>
+      <button type="button" class="ef-segbtn" data-v="crypto" aria-pressed="false">Crypto</button>
+    </div>
+    <div class="ef-seg" role="group" aria-label="Status" data-f="status">
+      <button type="button" class="ef-segbtn" data-v="counted" aria-pressed="true">Counted</button>
+      <button type="button" class="ef-segbtn" data-v="refunds" aria-pressed="false">Refunded &amp; disputed</button>
+      <button type="button" class="ef-segbtn" data-v="pending" aria-pressed="false">Pending</button>
+      <button type="button" class="ef-segbtn" data-v="not_counted" aria-pressed="false">Not counted</button>
+      <button type="button" class="ef-segbtn" data-v="all" aria-pressed="false">Everything</button>
+    </div>
+  </div>
+  <div class="pm-filters">
+    <div class="ef-seg" role="group" aria-label="Last days">
+      <button type="button" class="ef-segbtn" data-days="7" aria-pressed="false">7 days</button>
+      <button type="button" class="ef-segbtn" data-days="30" aria-pressed="false">30 days</button>
+      <button type="button" class="ef-segbtn" data-days="90" aria-pressed="false">90 days</button>
+      <button type="button" class="ef-segbtn" data-days="all" aria-pressed="true">All</button>
+    </div>
+    <form class="ef-dates" id="pmDates" novalidate>
+      <label for="pmFrom">From<input type="date" id="pmFrom" name="from" max="<%= today %>"></label>
+      <label for="pmTo">To<input type="date" id="pmTo" name="to" max="<%= today %>"></label>
+      <button type="submit" class="adm-btn">Show</button>
+    </form>
+    <form class="pm-search" id="pmSearch" role="search">
+      <label for="pmQ">Search an account<input type="search" id="pmQ" name="q" maxlength="80" autocomplete="off" placeholder="name or wallet address"></label>
+      <button type="submit" class="adm-btn">Search</button>
+    </form>
+    <a class="adm-btn ghost sm" id="pmCsv" href="/api/admin/payments.csv" download>Download CSV</a>
+  </div>
+  <p class="adm-msg" id="pmMsg" role="status" aria-live="polite">Loading…</p>
+  <div class="adm-tbl pm-tbl"><table data-nofilter aria-label="All payments">
+    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col" class="num">Amount</th><th scope="col">Method</th><th scope="col">Status</th><th scope="col">Points</th><th scope="col">Link</th></tr></thead>
+    <tbody id="pmRows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+  </table></div>
+  <div class="adm-actions pm-pager">
+    <button type="button" class="adm-btn ghost sm" id="pmPrev" disabled>‹ Prev</button>
+    <span class="adm-msg" id="pmPage"></span>
+    <button type="button" class="adm-btn ghost sm" id="pmNext" disabled>Next ›</button>
+  </div>
+  <p class="adm-help">The Download CSV file has the rows these filters pick (up to 10,000), not just this page; every download is in the admin audit log. Points are the PAT a donation gave the donor and the incentive budget; "perks only" = no points, the 💚 Supporter perks.</p>
+</section>
+
+<section class="adm-card" id="attention" aria-labelledby="pmAttT">
+  <h2 id="pmAttT">Needs a look</h2>
+  <div id="pmAttn"><p class="adm-help">Loading…</p></div>
+</section>
+
+<script src="/public/js/admin-payments.js?v=1" defer></script>
+<% } %>
+<%- include('../partials/admin-close') %>
+</body>
+</html>

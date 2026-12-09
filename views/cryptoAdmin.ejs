@@ -99,6 +99,7 @@
   </section>
   <section class="sb-card" id="payments" aria-labelledby="paT">
     <h2 id="paT">All payments (latest 200)</h2>
+    <% const _canP = locals.can || new Function(include('../siteperms-core.js'))().viewCan(locals); if (_canP('payments.view')) { %><p class="muted" id="paymentsLink"><a href="/admin/payments">All donations &amp; purchases ›</a> - card and crypto together, with totals.</p><% } %>
     <% table(payments, 'payments', null) %>
   </section>
   <section class="sb-card" id="dryrun" aria-labelledby="drT">

@@ -70,6 +70,7 @@ test.before(async () => {
   require(path.join(repo, "roomsweb")).register(app, { addUser, isBotToken });
   require(path.join(repo, "mainstage")).register(app, { addUser, isBotToken, noTimers: true });
   require(path.join(repo, "bridge")).register(app, { addUser, isBotToken });
+  require(path.join(repo, "payments")).register(app, { addUser });
   server = app.listen(0);
   base = "http://127.0.0.1:" + server.address().port;
 });
@@ -317,4 +318,50 @@ test("the nav marks a sub-link to the page drawn (navPage) as the current page, 
   const css = fs.readFileSync(path.join(repo, "public", "css", "admin.css"), "utf8");
   assert.match(css, /\.adm-sub a\.on, \.adm-sub a\[aria-current="page"\] \{ box-shadow: inset 2px 0 0 var\(--ds-green\); \}/);
   assert.match(css, /\.adm-subbar a:hover, \.adm-subbar a\[aria-current="page"\] \{ border-color: var\(--ds-green\)/);
+});
+
+test("/admin/payments (Donations & purchases): the admin area's gate, then payments.view - Admins only; Economy and the nav point at it for Admins only", async () => {
+  for (const who of [null, U.pleb]) {
+    const r = await page("/admin/payments", who);
+    assert.equal(r.status, 302, "payments for " + (who ? who.username : "anon"));
+    assert.equal(r.location, "/login");
+  }
+  let r = await page("/admin/payments", U.staff);
+  assert.equal(r.status, 200);
+  assert.match(r.html, /Admins only\./);
+  assert.ok(!r.html.includes("admin-payments.js") && !r.html.includes('id="pmRows"'), "Staff: no script, no data");
+  assert.ok(!r.html.includes('href="/admin/payments"'), "Staff: no nav entry");
+  for (const who of [U.admin, U.admin2]) {
+    r = await page("/admin/payments", who);
+    assert.equal(r.status, 200);
+    assert.match(r.html, /class="adm-side"/);
+    assert.match(r.html, /<a href="\/admin\/payments" aria-current="page">/);
+    assert.match(r.html, /<script src="\/public\/js\/admin-payments\.js\?v=1" defer><\/script>/);
+  }
+  // the nav entry comes right after Economy, for Admins only; the other pages point at it
+  let h = (await page("/admin/economy", U.admin)).html;
+  assert.ok(h.indexOf('href="/admin/economy"') < h.indexOf('href="/admin/payments"'), "after Economy");
+  assert.match(h, /<a href="\/admin\/payments"><span class="ic" aria-hidden="true">💵<\/span><span class="lb">Donations &amp; purchases<\/span><\/a>/);
+  assert.match(h, /id="paymentsPointer"><span aria-hidden="true">💵<\/span> <a href="\/admin\/payments">Donations &amp; purchases ›<\/a>/);
+  assert.ok(h.indexOf('id="donations"') < h.indexOf('id="paymentsPointer"'), "in the Donations card");
+  assert.match(h, /is on the website: <a href="\/admin\/payments">Donations &amp; purchases<\/a>\./, "and in #elsewhere");
+  h = (await page("/admin/economy", U.staff)).html;
+  assert.doesNotMatch(h, /\/admin\/payments/, "Staff (no payments.view): no link to a page that says Admins only");
+});
+
+test("the nav: the Donations & purchases entry and its anchors; hidden without payments.view", async () => {
+  const ejs = require("ejs");
+  const nav = (locals) => ejs.renderFile(path.join(repo, "views", "partials", "admin-nav.ejs"), Object.assign({ can: () => true }, locals));
+  const count = (s, re) => (String(s).match(re) || []).length;
+  let h = await nav({ section: "payments" });
+  assert.equal(count(h, /aria-current="page"/g), 1);
+  assert.match(h, /<a href="\/admin\/payments" aria-current="page"><span class="ic" aria-hidden="true">💵<\/span><span class="lb">Donations &amp; purchases<\/span><\/a>/);
+  for (const [href, label] of [["#totals", "Totals"], ["#list", "All payments"], ["#attention", "Needs a look"]]) {
+    assert.equal(count(h, new RegExp(`href="${href}">${label}<`, "g")), 2, href);
+  }
+  h = await nav({ section: "economy", can: (k) => k !== "payments.view" });
+  assert.ok(!h.includes("/admin/payments"));
+  h = await nav({ section: "economy" });
+  const keys = [...h.matchAll(/<li class="[^"]*">\s*<a href="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(keys[keys.indexOf("/admin/economy") + 1], "/admin/payments", "right after Economy");
 });
