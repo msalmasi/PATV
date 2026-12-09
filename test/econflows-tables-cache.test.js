@@ -77,6 +77,22 @@ test("a round dropped while stale that settles later: the cached day counts it a
   assert.deepEqual([s.range.recon.residual, s.range.recon.unexplained_site], [0, 0]);
 });
 
+test("a dropped round whose newest leg moves later without settling it: the cached day is recomputed, served = fresh", async () => {
+  const D1 = "2027-06-01", D5 = "2027-06-05";
+  await put([["W", "cbj:t5:r4:u1:bet:1", "u1", JF.nyMidnight(D1) + 15 * H, -1000]]);
+  at(JF.nyMidnight(D1) + 3 * DAY);                                    // D1 cached while the round is stale: dropped
+  await EF.getDays([D1]);
+  await put([["H", "cbj:t5:r4:house+", "cbj:t5:r4", JF.nyMidnight(D5) + 10 * H, 400]]);   // a partial House leg, days later
+  at(JF.nyMidnight(JF.nextDay(D5)) + 31 * 60000);                     // the nightly compute: D5 only
+  await EF.getDays([D5]);
+  at(JF.nyMidnight(D5) + 5 * DAY);
+  const s = await EF.serve({ from: D1, to: D5 });
+  const fresh = await EF.computeSpan(s.days.map((x) => x.day));
+  const fu = [...fresh.docs.values()].map((v) => v.recon.unexplained_site);
+  assert.deepEqual(s.days.map((x) => x.recon.unexplained_site), fu, "every served day equals a fresh compute");
+  assert.equal(s.range.recon.unexplained_site, -600, "the imbalance (-1,000 + 400) counts once");
+});
+
 test("the table's state: a payout kept owed is in play; a blackjack table betting / idle has finished its round_no", async () => {
   const D = "2027-05-20", M = JF.nyMidnight("2027-05-21");
   // round 3 at t3: the player won (House -60,000), the 120,000 payout refused and owed; the table plays on (round 9)

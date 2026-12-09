@@ -1382,7 +1382,7 @@ async function casinoInPlay(q, bounds, start, end, walRows, houseRows) {
     rounds.set(k, v.whole);
     if (!v.on) until.set(k, v.whole.reduce((t, l) => Math.max(t, l.ms), -Infinity));
     if (v.settled) continue;
-    for (let d = 0; d < keys.length; d++) if (before(v.whole, bounds[d]) || before(v.whole, bounds[d + 1])) keys[d].push([k, v.on]);
+    for (let d = 0; d < keys.length; d++) if (before(v.whole, bounds[d]) || before(v.whole, bounds[d + 1])) keys[d].push(v.on ? [k, true] : [k, false, until.get(k)]);
   }
   return { at: bounds.map((b) => { let t = 0; for (const [k, ls] of rounds) if (!(b > until.get(k))) t += before(ls, b); return t; }), keys };
 }
@@ -1399,7 +1399,10 @@ async function casinoVerdict(q, k) {
 /** A cached day whose casino_tables decided on an unsettled round (doc._ct) is stale once that round's verdict changed (a live round
  *  that never settled, a dropped one that settled or was written off later): the caller recomputes it. */
 async function casinoMoved(q, doc) {
-  for (const [k, on] of (doc && doc._ct) || []) if ((await casinoVerdict(q, k)).on !== on) return true;
+  for (const [k, on, last] of (doc && doc._ct) || []) {
+    const v = await casinoVerdict(q, k);
+    if (v.on !== on || (!on && last !== undefined && v.whole.reduce((t, l) => Math.max(t, l.ms), -Infinity) !== last)) return true;   // a dropped round counts up to its newest leg
+  }
   return false;
 }
 /** Is round `k` ("cbj:<table>:r<n>" / "crl:<table>:s<n>") or Hold'em table `k` ("chm:<table>") still in play at an open table?
