@@ -3,7 +3,7 @@
 // creator subs, gifts, stage slots, banners, stickers and tiers bought with PAT are on /admin/comps#gifts and /shop/admin).
 //
 // READS ONLY: the rows come from the tables the payment rails already write; this module never calls Stripe or a chain, and
-// never writes a payment.
+// never writes a payment. Its one table, payments_settings, holds a switch (the optional new-payment alerts), no payment data.
 //
 // SOURCES - one UNION ALL, each row the same shape (COLS below):
 //   a  donation_usd_log   card donations (via 'card', status 'credited'); donation_credits gives the refunds and the points,
@@ -23,7 +23,7 @@
 // disputes of card donations that gave no points and of card subscriptions (they match no record), the exact time a card was
 // charged (card time = when the checkout opened), started-but-unpaid checkouts.
 "use strict";
-const { getQuery } = require("./dbUtils");
+const { getQuery, runQuery } = require("./dbUtils");
 const JF = require("./jackpotflows");
 
 let clock = () => Date.now();
@@ -56,6 +56,8 @@ const TIER_NAMES = Object.freeze({ prime_time: "Prime Time", prime_plus: "Prime 
 // Stripe event outcomes that are the normal path (stripebilling.js handleEvent); anything else is listed under "Needs a look"
 const OK_OUTCOMES = new Set(["donation-credited", "donation-perks", "donation-dup", "extended", "extended-over-cap", "already", "upgraded", "dup",
                              "linked", "hold-released"]);
+const ALERT_MODES = ["off", "inbox", "inbox_telegram"];
+const ALERT_MAX = 12;                          // alerts an hour (inbox mode here; opsalerts has the same limit for Telegram)
 
 // ── schema: the tables and optional columns this database has (an older or test database may lack some) ──
 async function schema() {
@@ -398,10 +400,87 @@ async function csv(opts = {}) {
   return { text: "\ufeff" + lines.join("\r\n") + "\r\n", rows: rows.length, capped };
 }
 
+// ── the alert switch (payments_settings) ──
+let ready = null;
+function init() {
+  if (!ready) {
+    ready = runQuery("CREATE TABLE IF NOT EXISTS payments_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated INTEGER, actor TEXT)")
+      .catch((e) => { ready = null; throw e; });
+  }
+  return ready;
+}
+/** -> {alerts: "off" | "inbox" | "inbox_telegram", updated, actor}; off unless an admin turned it on */
+async function getSettings() {
+  await init();
+  const r = (await getQuery("SELECT value, updated, actor FROM payments_settings WHERE key = 'alerts'"))[0];
+  let v = "off";
+  try { v = r ? JSON.parse(r.value) : "off"; } catch (e) { v = "off"; }
+  return { alerts: ALERT_MODES.includes(v) ? v : "off", updated: r ? n0(r.updated) || null : null, actor: r ? r.actor || null : null };
+}
+/** Admin: set the alert switch (audited). admin = {userId, username}. Throws {refuse} on a bad value. */
+async function setSettings(admin, b = {}) {
+  const v = b.alerts;
+  if (!ALERT_MODES.includes(v)) throw Object.assign(new Error("Pick off, inbox or inbox + Telegram."), { refuse: true, status: 400 });
+  await init();
+  const AA = require("./adminaudit");
+  await AA.init();                             // before the transaction (never a memoized init inside one)
+  const before = (await getSettings()).alerts;
+  await require("./dbUtils").tx(async () => {
+    await runQuery(`INSERT INTO payments_settings (key, value, updated, actor) VALUES ('alerts', ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated = excluded.updated, actor = excluded.actor`,
+                   [JSON.stringify(v), clock(), admin.username || admin.userId || null]);
+    await AA.record({ userId: admin.userId, username: admin.username }, "payments_alerts", null, { before, after: v });
+  });
+  return getSettings();
+}
+
+// ── optional new-payment alerts (off by default) ──
+const sent = [];                               // inbox mode's hourly limit
+const money = (cents, cur) => (String(cur || "usd").toLowerCase() === "usd" ? "$" : String(cur).toUpperCase() + " ") +
+  (n0(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const shortAddr = (a) => (a && a.length > 12 ? a.slice(0, 4) + "…" + a.slice(-3) : a || "");
+/**
+ * A payment just landed: tell the admins, if the switch says so. Fire and forget from the rails AFTER their transaction committed
+ * (never awaited by a webhook). p = {ref, kind: donation|subscription, method: card|crypto, cents, currency, userId | wallet,
+ * held?, coin_amount?, coin?, chain?, tier?}. -> {sent, mode}
+ */
+async function alertNew(p = {}) {
+  const mode = (await getSettings()).alerts;
+  if (mode === "off") return { sent: false, mode };
+  const ref = String(p.ref || "").slice(0, 80);
+  if (!ref) return { sent: false, mode };
+  let who = null;
+  if (p.userId) {
+    const u = (await getQuery("SELECT username FROM users WHERE userId = ?", [String(p.userId)]))[0];
+    who = u && u.username ? "@" + u.username : "an account";
+  } else if (p.wallet) who = "unlinked wallet " + shortAddr(String(p.wallet));
+  const amt = p.method === "crypto" && p.coin_amount && p.coin
+    ? `${p.coin_amount} ${p.coin}${p.chain ? " (" + (chainInfo(p.chain).name || p.chain) + ")" : ""}` : money(p.cents, p.currency);
+  const what = p.kind === "subscription" ? "subscription" + (TIER_NAMES[p.tier] ? " (" + TIER_NAMES[p.tier] + ")" : "") : "donation";
+  const title = p.held ? `💵 Crypto donation held for review: ${amt}` : `💵 New ${what}: ${amt}${p.method === "card" ? " by card" : ""}`;
+  const body = (who ? who + " · " : "") + "/admin/payments";
+  if (mode === "inbox_telegram") {
+    const r = await require("./opsalerts").alert({ source: "payments", ref, title, body });
+    return { sent: !r.limited, mode };
+  }
+  const t = clock();
+  while (sent.length && t - sent[0] >= 3600e3) sent.shift();
+  if (sent.length >= ALERT_MAX) return { sent: false, mode, limited: true };
+  sent.push(t);
+  const inbox = require("./inbox");
+  let n = 0;
+  for (const u of await require("./opsalerts").admins()) {
+    if (await inbox.addSafe(u.userId, { kind: "admin", title, body, link: "/admin/payments", ref: "ops:payments:" + ref, telegram: false })) n++;
+  }
+  return { sent: n > 0, mode, inbox: n };
+}
+
 // ── routes ──
 function stripeOn() { try { return require("./stripebilling").enabled() === true; } catch (e) { return false; } }
 function register(app, { addUser }) {
+  init().catch((e) => console.error("[payments] init:", e.message));
   const SP = require("./siteperms");
+  const guard = require("./middleware/authGuard");
   const head = (res) => { res.set("Cache-Control", "no-store"); res.set("X-Robots-Tag", "noindex"); };
   /** the viewer by their class in the database -> {userId, username} | null (the response was sent) */
   async function viewer(req, res) {
@@ -440,6 +519,19 @@ function register(app, { addUser }) {
       res.status(500).json({ ok: false, error: "failed" });
     }
   });
+  app.post("/api/admin/payments/settings", addUser, async (req, res) => {
+    head(res);
+    try {
+      const me = await viewer(req, res);
+      if (!me) return;
+      if (!guard.sameSite(req) || !req.is("application/json")) return res.status(403).json({ ok: false, error: "Security check failed - reload the page." });
+      res.json({ ok: true, settings: await setSettings(me, req.body || {}) });
+    } catch (e) {
+      if (e && e.refuse) return res.status(e.status || 400).json({ ok: false, error: e.message });
+      console.error("[payments] settings:", e.message);
+      res.status(500).json({ ok: false, error: "Something went wrong - nothing changed." });
+    }
+  });
   // the page: the admin area's gate first (Admins and Staff; anyone else -> /login), then payments.view by the account's class in the
   // database: Staff see "Admins only." and the page never asks for the data. public/js/admin-payments.js draws it.
   app.get("/admin/payments", addUser, SP.gate(), async (req, res) => {
@@ -450,7 +542,7 @@ function register(app, { addUser }) {
       res.render("admin/payments", {
         user: req.user.username, title: "Admin · Donations & purchases", me, allowed, isAdmin: SP.can(me, "admin.sensitive_overview"),
         section: allowed ? "payments" : "economy", navPage: allowed ? null : "/admin/payments",
-        today: JF.nyDay(clock()), stripe: allowed ? stripeOn() : null,
+        today: JF.nyDay(clock()), stripe: allowed ? stripeOn() : null, settings: allowed ? await getSettings() : null,
       });
     } catch (e) {
       console.error("[payments] page:", e.message);
@@ -460,7 +552,7 @@ function register(app, { addUser }) {
 }
 
 module.exports = {
-  register, list, totals, attention, csv, csvCell, options, present, coinAmount, eventLine,
-  STATUS_WORDS, GROUPS, HOLD_WORDS, TIER_NAMES, OK_OUTCOMES, CSV_COLS, PER, CSV_MAX,
-  _setClock: (fn) => { clock = fn || (() => Date.now()); },
+  init, register, list, totals, attention, csv, csvCell, options, present, coinAmount, eventLine, getSettings, setSettings, alertNew,
+  STATUS_WORDS, GROUPS, HOLD_WORDS, TIER_NAMES, OK_OUTCOMES, ALERT_MODES, CSV_COLS, PER, CSV_MAX,
+  _setClock: (fn) => { clock = fn || (() => Date.now()); }, _resetAlerts: () => { sent.length = 0; },
 };

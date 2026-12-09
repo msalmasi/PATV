@@ -1,6 +1,6 @@
 // Tests for the /admin/payments page (payments.js routes, views/admin/payments.ejs, public/js/admin-payments.js): the gate (signed out
 // and members -> /login, Staff "Admins only." with no data, Admins the page), the API's 401 / 403 / 200, the CSV download (headers,
-// the audit row), and the page script's pure view functions on
+// the audit row), the alert switch's POST (same site, JSON, a valid value, audited), and the page script's pure view functions on
 // rows the API really returns (the phone layout's labels too). Made-up people and ids; a temp database; no network.
 //   node --test test/payments-page.test.js     (temp DB; NODE_PATH = the site's node_modules)
 "use strict";
@@ -128,11 +128,11 @@ test("route: Admins get the page - the shell, its nav entry as the current page,
   assert.match(h, /\/public\/js\/admin-shell\.js\?v=2/);
   assert.match(h, /<a href="\/admin\/payments" aria-current="page"><span class="ic" aria-hidden="true">💵<\/span><span class="lb">Donations &amp; purchases<\/span><\/a>/);
   assert.equal(count(h, /aria-current="page"/g), 1, "the section's own page; no sub-link is");
-  for (const [href, label] of [["#totals", "Totals"], ["#list", "All payments"], ["#attention", "Needs a look"]]) {
+  for (const [href, label] of [["#totals", "Totals"], ["#list", "All payments"], ["#attention", "Needs a look"], ["#alerts", "Alerts"]]) {
     assert.equal(count(h, new RegExp(`href="${href}">${label}<`, "g")), 2, href + " in the sidebar and the sub-bar");
   }
-  for (const id of ["totals", "list", "attention", "pmTiles", "pmPending", "pmMonths", "pmMonthsBox", "pmRows", "pmMsg", "pmPrev", "pmNext", "pmPage",
-                    "pmFrom", "pmTo", "pmDates", "pmSearch", "pmQ", "pmCsv", "pmAttn", "pmStripeOff"]) {
+  for (const id of ["totals", "list", "attention", "alerts", "pmTiles", "pmPending", "pmMonths", "pmMonthsBox", "pmRows", "pmMsg", "pmPrev", "pmNext", "pmPage",
+                    "pmFrom", "pmTo", "pmDates", "pmSearch", "pmQ", "pmCsv", "pmAttn", "pmAlertsForm", "pmAlertsMsg", "pmStripeOff"]) {
     assert.ok(h.includes(`id="${id}"`), "#" + id);
   }
   assert.match(h, /id="list" aria-labelledby="pmListT" data-today="2026-12-09"/);
@@ -146,6 +146,8 @@ test("route: Admins get the page - the shell, its nav entry as the current page,
   }
   for (const n of [7, 30, 90, "all"]) assert.ok(h.includes(`data-days="${n}"`), n + " days");
   assert.match(h, /Search an account/);
+  assert.match(h, /name="pmAlerts" value="off" checked>/, "the alerts are off by default");
+  assert.match(h, /The account name and the amount go to Telegram\./);
   assert.match(h, /href="\/admin\/comps#gifts"/);
   assert.match(h, /href="\/shop\/admin"/);
   // the phone layout: stacked cards under 640 px, by the cells' data-label; no color-mix (older WebKit)
@@ -214,6 +216,29 @@ test("CSV: Admins only, a text/csv attachment with today's date, not cached, the
   assert.equal(a.length, 1);
   assert.deepEqual([a[0].admin_id, a[0].admin_name, a[0].target_id], ["u-alice", "alice", null]);
   assert.deepEqual(JSON.parse(a[0].detail), { rows: 1, capped: false, filters: { kind: "donation", method: "card", status: "counted", from: "", to: "", q: "erin" } });
+});
+
+test("settings: Admins only, same site, JSON, a valid value - and audited", async () => {
+  const post = (body, o = {}) => req("POST", "/api/admin/payments/settings", { who: o.who === undefined ? U.admin : o.who, body, headers: o.headers || { Origin: base } });
+  assert.equal((await post({ alerts: "inbox" }, { who: null })).status, 401);
+  assert.equal((await post({ alerts: "inbox" }, { who: U.staff })).status, 403);
+  let r = await post({ alerts: "inbox" }, { headers: { Origin: "https://elsewhere.example" } });
+  assert.equal(r.status, 403, "another site");
+  assert.match(r.json.error, /Security check failed/);
+  r = await post("alerts=inbox", { headers: { Origin: base, "Content-Type": "application/x-www-form-urlencoded" } });
+  assert.equal(r.status, 403, "not JSON");
+  r = await post({ alerts: "everyone" });
+  assert.equal(r.status, 400);
+  assert.equal((await PAY.getSettings()).alerts, "off", "nothing changed");
+  r = await post({ alerts: "inbox_telegram" });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { ok: true, settings: { alerts: "inbox_telegram", updated: NOW, actor: "alice" } });
+  const a = await getQuery("SELECT admin_id, detail FROM admin_audit WHERE action = 'payments_alerts'");
+  assert.deepEqual(a.map((x) => [x.admin_id, JSON.parse(x.detail)]), [["u-alice", { before: "off", after: "inbox_telegram" }]]);
+  const h = (await page(U.admin)).text;
+  assert.match(h, /name="pmAlerts" value="inbox_telegram" checked>/);
+  assert.match(h, /Last changed 2026-12-09 15:00 UTC by alice\./);
+  await post({ alerts: "off" });
 });
 
 test("view functions: each column from the API's rows - who, what, amount, method, status, points, link; the phone labels", async () => {

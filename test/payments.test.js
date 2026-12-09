@@ -404,6 +404,25 @@ test("CSV: the columns, quoting, the formula guard on every cell, the filters, n
   }
 });
 
+test("the alert switch: off by default, only off / inbox / inbox_telegram, every change audited", async () => {
+  await fill();
+  assert.deepEqual(await PAY.getSettings(), { alerts: "off", updated: null, actor: null });
+  await assert.rejects(PAY.setSettings({ userId: U.alice, username: "alice" }, { alerts: "everyone" }), /Pick off, inbox or inbox \+ Telegram/);
+  await assert.rejects(PAY.setSettings({ userId: U.alice, username: "alice" }, {}), (e) => e.refuse === true);
+  assert.equal((await PAY.getSettings()).alerts, "off");
+  const s = await PAY.setSettings({ userId: U.alice, username: "alice" }, { alerts: "inbox" });
+  assert.deepEqual(s, { alerts: "inbox", updated: NOW, actor: "alice" });
+  const aud = await getQuery("SELECT admin_id, action, detail FROM admin_audit WHERE action = 'payments_alerts'");
+  assert.deepEqual(aud.map((r) => [r.admin_id, r.action, JSON.parse(r.detail)]), [[U.alice, "payments_alerts", { before: "off", after: "inbox" }]]);
+  await PAY.setSettings({ userId: U.alice, username: "alice" }, { alerts: "off" });
+  // a stored value that isn't a mode reads as off
+  await runQuery("UPDATE payments_settings SET value = '\"loud\"' WHERE key = 'alerts'");
+  assert.equal((await PAY.getSettings()).alerts, "off");
+  await runQuery("UPDATE payments_settings SET value = 'not json' WHERE key = 'alerts'");
+  assert.equal((await PAY.getSettings()).alerts, "off");
+  await runQuery("DELETE FROM payments_settings");
+});
+
 test("helpers: the coin amount from 6 decimals, the tier names match premium.js, the chains match cryptopay.js", () => {
   assert.equal(PAY.coinAmount("25000000"), "25.00");
   assert.equal(PAY.coinAmount("25123456"), "25.123456");

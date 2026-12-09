@@ -33,6 +33,11 @@
   .pm-pager { justify-content: flex-start; }
   .pm-attn li { margin-bottom: var(--ds-sp-2); }
   .pm-attn-sub { display: block; font-size: var(--ds-fs-xs); color: var(--ds-text-muted); overflow-wrap: anywhere; }
+  .pm-opts { display: grid; gap: var(--ds-sp-2); border: 0; padding: 0; margin: 0 0 var(--ds-sp-2); min-width: 0; }
+  .adm-main .adm-form label.pm-opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--ds-sp-2); align-items: start; text-transform: none; letter-spacing: 0;
+                                       font: 400 var(--ds-fs-sm)/1.5 var(--ds-font); color: var(--ds-text); cursor: pointer; min-width: 0; }
+  .adm-main .adm-form label.pm-opt input { margin: 3px 0 0; }
+  .pm-opt span { overflow-wrap: anywhere; }
   details.pm-months > summary { cursor: pointer; font-weight: 700; margin-top: var(--ds-sp-2); }
   @media (max-width: 640px) {
     .pm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -125,6 +130,20 @@
   <div id="pmAttn"><p class="adm-help">Loading…</p></div>
 </section>
 
+<section class="adm-card" id="alerts" aria-labelledby="pmAlT">
+  <h2 id="pmAlT">Alerts</h2>
+  <% const AL = settings || { alerts: 'off' }; %>
+  <form class="adm-form one" id="pmAlertsForm" autocomplete="off">
+    <fieldset class="pm-opts">
+      <legend class="adm-help">Tell the admins when a new payment lands (a card donation, a paid card subscription invoice, a crypto donation counted or held for review).</legend>
+      <label class="pm-opt"><input type="radio" name="pmAlerts" value="off"<%= AL.alerts === 'off' ? ' checked' : '' %>> <span><b>Off</b> - this page is the record (default).</span></label>
+      <label class="pm-opt"><input type="radio" name="pmAlerts" value="inbox"<%= AL.alerts === 'inbox' ? ' checked' : '' %>> <span><b>Inbox</b> - a 🛠️ Admin notice to every Admin on the website.</span></label>
+      <label class="pm-opt"><input type="radio" name="pmAlerts" value="inbox_telegram"<%= AL.alerts === 'inbox_telegram' ? ' checked' : '' %>> <span><b>Inbox + Telegram</b> - the same, and a Telegram alert. The account name and the amount go to Telegram.</span></label>
+    </fieldset>
+  </form>
+  <p class="adm-msg" id="pmAlertsMsg" role="status" aria-live="polite"></p>
+  <p class="adm-help">At most 12 alerts an hour; past that, this page is the record. <%= AL.updated ? 'Last changed ' + new Date(AL.updated).toISOString().slice(0, 16).replace('T', ' ') + ' UTC by ' + (AL.actor || '?') + '.' : 'Never changed: this is the default.' %> Every change is in the admin audit log.</p>
+</section>
 <script src="/public/js/admin-payments.js?v=1" defer></script>
 <% } %>
 <%- include('../partials/admin-close') %>

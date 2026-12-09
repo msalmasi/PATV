@@ -463,6 +463,7 @@ async function handleEvent(ev) {
   let donation = null;
   let overCap = null, upgraded = null;         // 1.99th
   let reversal = null;                         // 1.99aor: a PAT donation refunded or disputed
+  let paidInvoice = null;                      // /admin/payments: a paid card subscription invoice, for the optional admin alert
   await require("./donationpromo").init();     // 1.99tq: its tables before the transaction (never a memoized init inside one)
   if (/^charge\./.test(ev.type)) {              // 1.99aor: a reversal moves pools: their tables before the transaction too
     for (const m of ["./fed/service", "./pools"]) await require(m).init().catch((e) => console.error("[stripe] reversal prepare:", e.message));
@@ -586,6 +587,8 @@ async function handleEvent(ev) {
            Number(sub.stripe_through) || null, through, JSON.stringify({ currency: obj.currency || null, amount_paid: obj.amount_paid || 0 }), t]);
         await runQuery("UPDATE premium_subs SET stripe_through = ?, status = 'active', notified = NULL, updated = ? WHERE id = ?", [through, t, sub.id]);
         outcome = had.changes ? (overCap ? "extended-over-cap" : "extended") : "already";
+        if (had.changes) paidInvoice = { ref: "stripe:" + obj.id, cents: Math.floor(Number(obj.amount_paid) || 0), currency: obj.currency || "usd",
+                                         userId: sub.stripe_user || m.user_id || null, tier: sub.tier };
       } else outcome = sub ? "no-period" : "unknown-subscription";
     } else if (ev.type === "invoice.payment_failed") {
       const sid = invoiceSub(obj);
@@ -610,6 +613,13 @@ async function handleEvent(ev) {
       await tagPlus(obj.id, upgraded.target, (obj.metadata && obj.metadata.user_id) || "");
     }
     if (overCap) await overCapAlert(overCap.target, overCap.what);
+  }
+  // /admin/payments: the optional new-payment alert for the admins (payments.js; off by default) - after the commit, never awaited,
+  // and a failure never reaches the webhook's answer
+  if (!out.dup && (donation || (paidInvoice && paidInvoice.cents > 0 && /^extended/.test(out.outcome)))) {
+    const a = donation ? { ref: "don-" + ev.id, kind: "donation", method: "card", cents: donation.cents, currency: obj.currency || "usd", userId: donation.userId }
+      : { ref: paidInvoice.ref, kind: "subscription", method: "card", cents: paidInvoice.cents, currency: paidInvoice.currency, userId: paidInvoice.userId, tier: paidInvoice.tier };
+    try { Promise.resolve(require("./payments").alertNew(a)).catch((e) => console.error("[stripe] payment alert:", e.message)); } catch (e) { /* never blocks */ }
   }
   if (donation && !out.dup) {
     try { require("./supporter").onDonation(donation.userId).catch(() => {}); } catch (e) { /* never blocks */ }   // 1.99mv: 💚 Supporter perks + achievements

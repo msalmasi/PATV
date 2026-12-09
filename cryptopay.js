@@ -542,6 +542,16 @@ async function settle(id, { force = false, actor = null } = {}) {
   });
   if (notice) await notify(notice);
   if (notice && notice.kind === "credited") { try { require("./supporter").onDonation(notice.userId).catch(() => {}); } catch (e) { /* never blocks */ } }   // 1.99mv: 💚 Supporter perks + achievements
+  // /admin/payments: the optional new-payment alert for the admins (payments.js; off by default) - counted, or held for review; never awaited
+  if (notice && (notice.kind === "credited" || /^held/.test(notice.kind))) {
+    try {
+      const PAY = require("./payments"), held = notice.kind !== "credited", p = notice.p;
+      Promise.resolve(PAY.alertNew({ ref: held ? claimIdOf(id).replace(/^cdon-/, "cheld-") : claimIdOf(id), kind: "donation", method: "crypto", held, cents: p.usd_cents,
+                                     currency: "usd", userId: notice.userId || null, wallet: notice.userId ? null : p.src_addr, coin_amount: PAY.coinAmount(p.raw_amount),
+                                     coin: p.token, chain: p.chain }))
+        .catch((e) => console.error("[crypto] payment alert:", e.message));
+    } catch (e) { /* never blocks */ }
+  }
   return status;
 }
 async function notify(n) {

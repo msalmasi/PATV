@@ -356,7 +356,7 @@ test("the nav: the Donations & purchases entry and its anchors; hidden without p
   let h = await nav({ section: "payments" });
   assert.equal(count(h, /aria-current="page"/g), 1);
   assert.match(h, /<a href="\/admin\/payments" aria-current="page"><span class="ic" aria-hidden="true">💵<\/span><span class="lb">Donations &amp; purchases<\/span><\/a>/);
-  for (const [href, label] of [["#totals", "Totals"], ["#list", "All payments"], ["#attention", "Needs a look"]]) {
+  for (const [href, label] of [["#totals", "Totals"], ["#list", "All payments"], ["#attention", "Needs a look"], ["#alerts", "Alerts"]]) {
     assert.equal(count(h, new RegExp(`href="${href}">${label}<`, "g")), 2, href);
   }
   h = await nav({ section: "economy", can: (k) => k !== "payments.view" });

@@ -76,4 +76,4 @@ function register(app, { isBotToken }) {
   });
 }
 
-module.exports = { register, alert, direct, RATE_MAX, _setClock: (fn) => { clock = fn || (() => Date.now()); }, _reset: () => recent.clear() };
+module.exports = { register, alert, admins, direct, RATE_MAX, _setClock: (fn) => { clock = fn || (() => Date.now()); }, _reset: () => recent.clear() };

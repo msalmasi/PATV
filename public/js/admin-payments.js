@@ -6,6 +6,7 @@
 //   filters    kind / method / status chips, From / To with 7 / 30 / 90 / All presets, "Search an account"; kept in the address
 //              (?pk &pm &ps &pf &pt &pq &pp, replaceState); "Download CSV" carries the same filters
 //   attention  crypto held / unclaimed / suspect, donations over a limit, Stripe events that weren't the normal path
+//   alerts     the off / inbox / inbox + Telegram switch (POST /api/admin/payments/settings)
 // Every text goes in through textContent; no markup is ever built from strings. The view functions are pure (data in, plain
 // objects out) and exported for test/payments-page.test.js; boot() builds the DOM from them.
 (function (root, factory) {
@@ -402,6 +403,22 @@
     if (months) {
       if (read('pm.months') === '1') months.open = true;
       months.addEventListener('toggle', function () { store('pm.months', months.open ? '1' : null); });
+    }
+    // the alert switch
+    var form = $('pmAlertsForm');
+    if (form) {
+      form.addEventListener('change', function (e) {
+        var r = e.target.closest('input[name="pmAlerts"]'); if (!r) return;
+        var m = $('pmAlertsMsg'); m.textContent = 'Saving…'; m.className = 'adm-msg';
+        win.fetch('/api/admin/payments/settings', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                                                   headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ alerts: r.value }) })
+          .then(function (x) { return x.json(); })
+          .then(function (b) {
+            if (!b || !b.ok) { m.textContent = (b && b.error) || 'Not saved.'; m.className = 'adm-msg err'; return; }
+            m.textContent = 'Saved.'; m.className = 'adm-msg ok';
+          })
+          .catch(function () { m.textContent = 'Not saved - check the connection.'; m.className = 'adm-msg err'; });
+      });
     }
     load();
   }
