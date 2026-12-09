@@ -817,6 +817,7 @@
   "siteperm.k.comps.manage": "Comps and gifts",
   "siteperm.k.crypto.admin": "Crypto donations admin",
   "siteperm.k.donations.admin": "Donation promos",
+  "siteperm.k.payments.view": "See every donation and card purchase (who, when, how much)",
   "siteperm.k.escrow.override": "Act as an admin in wagers, markets, bounties, polls and loans",
   "siteperm.k.games.config": "Game settings (markets, duels, spins, streaks, heist market)",
   "siteperm.k.markets.auto": "Pepe's auto markets",

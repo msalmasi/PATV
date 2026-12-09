@@ -61,6 +61,7 @@ var CAPS = [
   ["comps.manage", "economy", "admin", "points"],
   ["crypto.admin", "economy", "admin", "points"],
   ["donations.admin", "economy", "admin", "points"],
+  ["payments.view", "economy", "admin", "privacy"],                      // /admin/payments: every donation and card purchase - who, when, how much (payments.js)
   ["escrow.override", "economy", "admin", "points"],
   // ── games ──
   ["games.config", "games", "admin", "points"],

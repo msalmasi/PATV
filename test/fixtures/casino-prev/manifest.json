@@ -15,6 +15,7 @@
     "casino/service.js": "2454d98bd653f24337fba67f6643979fd5092e39",
     "ledger.js": "0822b07dd15a6d548d659337bdbff3ae773ea23b",
     "nopat.js": "06d11c4d08a643b40269ea0b4d8dfda98e92c2df",
+    "siteperms-core.js": "586ad50d7970aed986e224f1d832d7fb9d17df05",
     "supply.js": "28562bd23091a08c9f2a975ba611d3f68e2c117e"
   }
 }

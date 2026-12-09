@@ -44,6 +44,7 @@ const GOLDEN = {
   "econ.telemetry_policy": ["admin", true], "econ.vwm_view": ["staff", false], "econ.backend_cutover": ["admin", true],
   "econ.boost_challenge_cosmetic_cfg": ["admin", true], "premium.admin": ["admin", true], "comps.manage": ["admin", true],
   "crypto.admin": ["admin", true], "donations.admin": ["admin", true], "escrow.override": ["admin", true],
+  "payments.view": ["admin", true],                                             // /admin/payments: who paid what (payments.js; locked: privacy)
   "games.config": ["admin", true], "markets.auto": ["admin", false], "raffles.admin": ["admin", true], "raffles.house": ["admin", true], "oracle.admin": ["admin", true],
   "casino.admin": ["admin", true], "quotes.free": ["admin", false], "launchpad.admin": ["admin", false], "launchpad.metrics": ["staff", false],
   "pads.manage_any": ["staff", false], "pads.pepe_ctl_any": ["staff", true], "pads.registry_admin": ["staff", false], "pads.royalties_config": ["admin", true],
