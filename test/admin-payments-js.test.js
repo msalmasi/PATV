@@ -3,7 +3,7 @@
 // fails replaces every "Loading…" and offers Retry; a chip puts its filter in the fetch, the address and the CSV link; Clear
 // filters; the alert switch puts the saved choice back when a save fails and redraws "Last changed" when one works; the filters
 // fold on a phone unless one is set; a hand-edited address that isn't valid percent-encoding still boots. Made-up data; no network.
-//   NODE_PATH=G:/PATV/node_modules node --test test/admin-payments-js.test.js
+//   node --test test/admin-payments-js.test.js     (no database, no network; NODE_PATH = the site's node_modules)
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
