@@ -394,7 +394,7 @@
       // the one amber rule on each quantity it names: R in the day's Residual cell, R + the website's queues here (Pepe's card ambers
       // that, with Pepe's own queues, under "Unexplained")
       parts.push('Residual ' + sgn(rc.residual) + '. Website queues in flight ' + sgn(f.delta) + ' (claims ' + sgn(fp.claims) + ', route intents ' + sgn(fp.unrouted) +
-        ', turf inbox ' + sgn(fp.inbox) + '). Unexplained ' + ambered(rc.unexplained_site, 1) + '.');
+        ', turf inbox ' + sgn(fp.inbox) + ', casino tables ' + sgn(fp.tables) + '). Unexplained ' + ambered(rc.unexplained_site, 1) + '.');
     }
     (rc.by_cat || []).forEach(function (r) {
       parts.push(esc(catLabel(d, r[0])) + ': wallet ' + sgn(r[1]) + ', holders ' + sgn(r[2]) + ', vaults ' + sgn(r[3]) + ', difference ' + sgn(r[4]) +

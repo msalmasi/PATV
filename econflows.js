@@ -686,6 +686,35 @@ async function computeSpan(days, opts = {}) {
       if (src) botName.set(r, "pepe adjust: " + src);
     }
   }
+  // Pepe's weekly waterfall from before the site ran it (policy/apply.js): pepe_vaults._vault_leg paid the House's share of each
+  // "wf-<eid>-house-<x>" transfer as his own jackpot-adjust (bot:<uuid>, logged "waterfall stakers" / "waterfall fed" /
+  // "waterfall incentives"), whose other half is the stash's / the Reserve's / the incentive pool's keyed "wf-…:in" leg. That adjust
+  // is the transfer's ":out" half (the site's own is "pol-wf-…:out"): found by its ref "vl:<key>:out", else (an older bot's
+  // "ja-<uuid>" ref) the one open half of that kind with the same amount within 10 s. Left alone it is House -> Pepe-local and the
+  // stash's half unknown -> stashes: a residual of the House's stakers' share on each payout day Pepe ran
+  const WF_HALF = { "waterfall stakers": "-house-stk-", "waterfall fed": "-house-fed", "waterfall incentives": "-house-inc" };
+  const wfOpen = (gid, L) => {
+    const g = groups.get(gid);
+    return g && g.legs.length === 1 && g.legs[0].src !== "house" && g.legs[0].amount === -L.amount ? g : null;
+  };
+  for (const [L, hit] of [...botHit].sort((a, b) => a[0].ms - b[0].ms)) {
+    const src = String(hit.source || "");
+    if (!Object.prototype.hasOwnProperty.call(WF_HALF, src) || !(L.amount < 0)) continue;
+    const m = /^vl:(wf-.+):out$/.exec(String(hit.ref || ""));
+    let g = m ? wfOpen("half:" + m[1], L) : null;
+    if (!g && !m) {
+      let best = null;
+      for (const [gid, c] of groups) {
+        if (!gid.startsWith("half:wf-") || !gid.includes(WF_HALF[src]) || !wfOpen(gid, L)) continue;
+        const dt = Math.abs(c.legs[0].ms - L.ms);
+        if (dt <= 10000 && (!best || dt < best[0])) best = [dt, c];
+      }
+      g = best && best[1];
+    }
+    if (!g) continue;
+    g.legs.unshift(Object.assign(L, { flow: src, c: Object.assign({}, L.c, { kind: "treasury", name: "treasury: " + src }) }));
+    houseStandalone.splice(houseStandalone.indexOf(L), 1);
+  }
   // the turf inbox's legs Pepe applied himself (pepe_poolstore._ps_inbox_apply -> _route_apply keyed by the inbox key): what he moved
   // on to a vault inside one (a turf spill: _vault_feed -> the Reserve as a keyed site move "rt-<inbox key>-<i>-<n>", the House as a
   // jackpot-adjust with that ref) is Pepe-local -> the vault - the whole inbox leg was already the players' PAT going to Pepe-local
@@ -723,6 +752,31 @@ async function computeSpan(days, opts = {}) {
     if (c !== undefined && L.d >= 0 && L.d < n) inboxUsed[L.d].keys.add(c);
   }
   for (const [d, v] of keepInbox) for (const key of v.keys) inboxUsed[d].keys.add(String(key));
+  // An older bot's UNKEYED routed charge (before Pepe 1.99apq: pepe_routes._route_apply -> _vault_adjust(dest, amt), no why): its
+  // House leg's jackpot-adjust source is "pepe" - the default, the same name as a Pepe-local adjust - but the same route's other
+  // legs, written in the same loop, name the flow: the pad's credit (pepe_roomvault._rv_credit "rv-<pad>-<seq>:in") and the
+  // Reserve's rest ("pv-<hex>"), via "pepe". Such a House CREDIT takes the nearest untaken sibling leg within 1 s of its log row
+  // whose flow the site books as the players' (R.houseAdjustSide) and is booked under that flow (a Camfrog table's
+  // blackjack_losses routed to the House and the pad). No sibling -> Pepe-local, as before
+  const routeSib = new Map();     // House row -> the sibling's flow
+  {
+    const olds = [...botHit].filter(([L, h]) => String(h.source || "") === "pepe" && L.amount > 0 && !inboxSub(h.ref))
+      .sort((a, b) => Number(a[1].ts) - Number(b[1].ts));
+    if (olds.length) {
+      const sibs = legs.filter((l) => l.via === "pepe" && Number(l.amount) > 0 && /^(rv-.+:in|pv-[0-9a-f]+)$/.test(String(l.key))
+                                      && R.houseAdjustSide(String(l.flow || "")) === "players");
+      const taken = new Set();
+      for (const [L, h] of olds) {
+        let best = -1, bd = Infinity;
+        sibs.forEach((s, i) => {
+          if (taken.has(i)) return;
+          const dt = Math.abs(Number(s.ts) - Number(h.ts));
+          if (dt <= 1000 && dt < bd) { best = i; bd = dt; }
+        });
+        if (best >= 0) { taken.add(best); routeSib.set(L, String(sibs[best].flow)); }
+      }
+    }
+  }
 
   // ── 5. classify ──
   const P = (L, amount, cp, cpKey, cat, name, origin) => piece(A[L.d], L.holder, L.member, amount, cp, cpKey, cat, name, origin);
@@ -1012,6 +1066,7 @@ async function computeSpan(days, opts = {}) {
       const fc = hit ? R.flowCat(srcFlow) : null;
       const players = !!hit && R.houseAdjustSide(srcFlow) === "players";
       if (players && !inboxSub(hit.ref)) { P(L, a, "players", "", fc.cat, srcFlow); continue; }
+      if (routeSib.has(L)) { const sf = routeSib.get(L); P(L, a, "players", "", R.flowCat(sf).cat, sf); continue; }
       P(L, a, "pepe", "", fc && fc.known ? fc.cat : "other", botName.get(L) || "pepe adjust");
       continue;
     }
@@ -1025,7 +1080,13 @@ async function computeSpan(days, opts = {}) {
     const id = L.key, a = L.amount;
     if (/^import:/.test(id)) P(L, a, "book", "", "ops", "import");
     else if (/:pot$/.test(id)) P(L, a, "players", "", "lotto", "lotto pot");
+    // a purchase voided with its draw (lotto/service.js voidCopy): the pot share goes back to the buyer with the "lotto-refund" wallet
+    // credit (the House share leaves by <key>:house:refund, spinId lotto:T<d>, already the players')
+    else if (/:pot:refund$/.test(id)) P(L, a, "players", "", "lotto", "lotto refunds");
     else if (/^lotto:T\d+:jp$/.test(id)) P(L, a, "players", "", "lotto", "lotto jackpot");
+    // a jackpot share whose winner's credit was refused (the account is gone): lotto/service.js returns it to the pot, keyed
+    // "<spin>:win:<uid>:lotto-jackpot:return" - the jackpot's draw above paid it out, so it comes back from the players' side
+    else if (/^lotto:T\d+:win:.+:return$/.test(id)) P(L, a, "players", "", "lotto", "lotto jackpot");
     else if (/^bot:esc-/.test(id)) P(L, a, "escrow", "escrow", "lotto", "escrow fees");
     else if (/^bot:/.test(id)) P(L, a, "pepe", "", "lotto", "pepe adjust");
     else P(L, a, "unknown", "", "lotto", "other");
@@ -1251,6 +1312,7 @@ async function computeSpan(days, opts = {}) {
 
   // ── 7. in-flight (site) at every bound, coverage ──
   const F = await inflightAt(q, bounds, start, end, inbox);
+  (await casinoInPlay(q, bounds, start, end, wal.rows, house.rows)).forEach((v, i) => { F[i].tables = v; });
   const ev = await coverageEvents(q);
 
   // ── 8. the docs ──
@@ -1269,9 +1331,42 @@ async function computeSpan(days, opts = {}) {
   return { docs, carry: carryOut };
 }
 
-/** The site's in-flight queues at each bound -> [{claims, unrouted, inbox}] (one per bound). */
+// The casino tables' chips in play at each bound. A site-casino round (cbj:<table>:r<n> blackjack, crl:<table>:s<n> roulette) takes
+// its stakes off the wallets when they are bet and books its House legs / payouts when it settles; a Hold'em table (chm:<table>)
+// holds its seats' stacks from the buy-in to the cash-out. Every leg is keyed under that prefix (casino/money.js: the
+// transactionId / the jackpotId; refunds, :copy, an owed :redirect / :writeoff too), so a round's legs net to 0 once it settled.
+// PAT staked before a NY midnight and settled after it is at the table at that midnight - in flight, like a claim (a bet at
+// 23:59:40 whose House leg lands at 00:00:39: R -stake / +stake, explained by this part). A round whose legs in the span don't net
+// to 0 (across the span's edges, in play now, owed) and every Hold'em table are read whole by their key prefix (the primary keys' index).
+// -> [tables] per bound: -(each round's legs before the bound)
+const CASINO_KEY_RE = /^((?:cbj|crl):[^:]+:[rs]\d+|chm:[^:]+):/;
+async function casinoInPlay(q, bounds, start, end, walRows, houseRows) {
+  const rounds = new Map();
+  const add = (key, ms, amount) => {
+    const m = CASINO_KEY_RE.exec(String(key || ""));
+    if (!m || !amount || !(ms >= start && ms < end)) return;
+    let ls = rounds.get(m[1]);
+    if (!ls) rounds.set(m[1], (ls = []));
+    ls.push({ ms, amount });
+  };
+  for (const w of walRows) add(w.id, JF.tsMs(w.ts), int(w.points));
+  for (const r of houseRows) add(r.jid, JF.tsMs(r.ts), int(r.amount));
+  for (const [k, ls] of rounds) {
+    if (!k.startsWith("chm:") && !ls.reduce((s, l) => s + l.amount, 0)) continue;     // a Hold'em table lives long: always whole
+    const whole = [];
+    for (const r of await all(q, "SELECT timestamp AS ts, points AS a FROM transactions WHERE transactionId >= ? AND transactionId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
+    for (const r of await all(q, "SELECT timestamp AS ts, amount AS a FROM jackpot_rakes WHERE jackpotId >= ? AND jackpotId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
+    rounds.set(k, whole);
+  }
+  return bounds.map((b) => {
+    let t = 0;
+    for (const ls of rounds.values()) for (const l of ls) if (l.ms < b) t -= l.amount;
+    return t;
+  });
+}
+/** The site's in-flight queues at each bound -> [{claims, unrouted, inbox, tables}] (one per bound; tables: casinoInPlay). */
 async function inflightAt(q, bounds, start, end, inboxRows) {
-  const out = bounds.map(() => ({ claims: 0, unrouted: 0, inbox: 0 }));
+  const out = bounds.map(() => ({ claims: 0, unrouted: 0, inbox: 0, tables: 0 }));
   // claims: the ones a player was paid / charged for that no vault has settled yet
   const rows = new Map();
   const cols = "claimId, flow, type, amount, created, settled, queued, paid_at";
@@ -1380,7 +1475,7 @@ function assemble(day, D, bal, x, F0, F1, cov) {
   const dP = dW + dS + dE + dA - pbook;
   const S = paid - taken + stakingNet + D.treasury.in;
   const resid = dP - S;
-  const fOpen = F0.claims + F0.unrouted + F0.inbox, fClose = F1.claims + F1.unrouted + F1.inbox;
+  const fOpen = fSum(F0), fClose = fSum(F1);
   const catAll = [...D.byCat].map(([c, v]) => [c, v[0], v[1], v[2]]).filter((r) => r[1] || r[2] || r[3]).sort((a, b) => a[0].localeCompare(b[0]));
   const byCat = byCatRows(catAll);
   let siteDelta = 0;
@@ -1390,8 +1485,7 @@ function assemble(day, D, bal, x, F0, F1, cov) {
     player_side: { wallets: dW, stashes: dS, escrow: dE, auto_escrow: dA, book: pbook, total: dP },
     sources: S, residual: cov.full ? resid : null,
     by_cat: byCat,
-    inflight_site: { open: fOpen, close: fClose, delta: fClose - fOpen,
-                     parts: { claims: F1.claims - F0.claims, unrouted: F1.unrouted - F0.unrouted, inbox: F1.inbox - F0.inbox } },
+    inflight_site: { open: fOpen, close: fClose, delta: fClose - fOpen, parts: fParts(F0, F1) },
     unexplained_site: cov.full ? resid + (fClose - fOpen) : null,
     unclassified: Object.assign({}, D.unclassified), unmapped_flows: Object.assign({}, D.unmapped),
     mints: D.mints, burns: D.burns, pepe_in: D.pepeIn, pepe_out: D.pepeOut,
@@ -1400,6 +1494,10 @@ function assemble(day, D, bal, x, F0, F1, cov) {
   // the raw residual and in-flight levels stay in the cache (a day older than 29 days keeps them on a recompute)
   return { day, coverage: cov, players, vaults, matrix, recon, _r: resid, _f: { open: F0, close: F1 }, _bal: bal.open, _close: bal.close, _cats: catAll };
 }
+/** The in-flight parts (a doc cached before casino tables counted has no tables: 0). */
+const F_PARTS = ["claims", "unrouted", "inbox", "tables"];
+const fSum = (f) => F_PARTS.reduce((s, k) => s + (f[k] || 0), 0);
+const fParts = (f0, f1) => Object.fromEntries(F_PARTS.map((k) => [k, (f1[k] || 0) - (f0[k] || 0)]));
 /** [[cat, wallet, holders, vault]] -> the by_cat rows: diff = wallet + holders - vault, only the nonzero ones, largest first. */
 const byCatRows = (all3) => all3.map(([c, w, h, v]) => [c, w, h, v, w + h - v]).filter((r) => r[4] !== 0)
   .sort((a, b) => Math.abs(b[4]) - Math.abs(a[4]) || a[0].localeCompare(b[0]));
@@ -1519,8 +1617,7 @@ function rangeOf(docs, parts, memberIds = null) {
       sources: sum((r) => r.sources), residual: full ? sum((r) => r.residual) : null,
       by_cat: byCatRows([...byCat].map(([c, v]) => [c, ...v])),
       inflight_site: { open: r0[0].inflight_site.open, close: r0[r0.length - 1].inflight_site.close, delta: sum((r) => r.inflight_site.delta),
-                       parts: { claims: sum((r) => r.inflight_site.parts.claims), unrouted: sum((r) => r.inflight_site.parts.unrouted),
-                                inbox: sum((r) => r.inflight_site.parts.inbox) } },
+                       parts: Object.fromEntries(F_PARTS.map((k) => [k, sum((r) => r.inflight_site.parts[k] || 0)])) },
       unexplained_site: full ? sum((r) => r.unexplained_site) : null,
       unclassified: { n: sum((r) => r.unclassified.n), cr: sum((r) => r.unclassified.cr), dr: sum((r) => r.unclassified.dr) },
       unmapped_flows: { n: sum((r) => r.unmapped_flows.n), amount: sum((r) => r.unmapped_flows.amount) },
@@ -1578,11 +1675,11 @@ function oldInbox(run, old, t) {
 /** A day older than 29 days keeps its cached in-flight values (the claims / intents / inbox rows behind them are pruned at 30). */
 function keepOldF(doc, old, t) {
   if (!old || !old._f || daysBetween(doc.day, JF.nyDay(t)) <= F_KEEP_DAYS) return doc;
-  const F0 = old._f.open, F1 = old._f.close;
-  const fo = F0.claims + F0.unrouted + F0.inbox, fc = F1.claims + F1.unrouted + F1.inbox;
-  doc._f = old._f;
-  doc.recon.inflight_site = { open: fo, close: fc, delta: fc - fo,
-                              parts: { claims: F1.claims - F0.claims, unrouted: F1.unrouted - F0.unrouted, inbox: F1.inbox - F0.inbox } };
+  // the claims / intents / inbox from the cache; the casino tables as computed now (the casino's rows are never pruned)
+  const F0 = Object.assign({}, old._f.open, { tables: doc._f.open.tables || 0 }), F1 = Object.assign({}, old._f.close, { tables: doc._f.close.tables || 0 });
+  const fo = fSum(F0), fc = fSum(F1);
+  doc._f = { open: F0, close: F1 };
+  doc.recon.inflight_site = { open: fo, close: fc, delta: fc - fo, parts: fParts(F0, F1) };
   doc.recon.unexplained_site = doc.recon.residual === null ? null : doc._r + (fc - fo);
   return doc;
 }

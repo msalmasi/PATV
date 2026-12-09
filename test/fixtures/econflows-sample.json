@@ -1121,7 +1121,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -2280,7 +2281,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -3526,7 +3528,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -4799,7 +4802,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -5924,7 +5928,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -7041,7 +7046,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -8192,7 +8198,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": -250,
@@ -9383,7 +9390,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -10583,7 +10591,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -11865,7 +11874,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -12950,7 +12960,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -14032,7 +14043,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -15166,7 +15178,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -16096,7 +16109,8 @@
      "parts": {
       "claims": 0,
       "unrouted": 0,
-      "inbox": 0
+      "inbox": 0,
+      "tables": 0
      }
     },
     "unexplained_site": 0,
@@ -18223,7 +18237,8 @@
     "parts": {
      "claims": 0,
      "unrouted": 0,
-     "inbox": 0
+     "inbox": 0,
+     "tables": 0
     }
    },
    "unexplained_site": -250,

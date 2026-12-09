@@ -228,13 +228,15 @@ const RULES = [
   [/^(ask|roast|look|imagine|chart|video|clip|snap|topic|remind|relay|say|music|web|camsurcharge|micsurcharge|autoclip|soundboard|music-queue|clipmic|epstein|queue|sponsor|shoutout)-refund(-stagetest)?$/u, "commands", "refund", "routed"],
   [/^(sheetregen|avatarregen|gangcreate)-refund(-stagetest)?$/u, "heists", "refund", "routed"],
   [/^dj-shoutout-.*refund$/u, "commands", "escrow_refund", "escrow"],
-  [/^(fine|modfine|automod-fine|exploit|clawback)$/u, "commands", "charge", "reserve|routed"],
+  // a fine with its reason in the type ("fine: <why>": a one-off admin fine booked through a fine_admin Reserve claim)
+  [/^(fine(: .+)?|modfine|automod-fine|exploit|clawback)$/u, "commands", "charge", "reserve|routed"],
   [/^(fine|modfine|automod-fine)-refund$/u, "commands", "refund", "reserve|routed"],
   // pad & site spend
   [/^🚀 boost p\/.+/u, "site_spend", "charge", "routed"],
   [/^(🎨 pad cosmetic|🎁 pad cosmetic gift): .+/u, "site_spend", "charge", "routed"],
   [/^🧱 new pad p\/.+/u, "site_spend", "charge", "fortknox|reserve"],
-  [/^stage slot (hold \(\d+ min max\)|refund \(.+\))$/u, "site_spend", "charge", "routed"],
+  // + the retired paid "feature me" hold / refund (settled like a slot)
+  [/^stage (slot|feature) (hold \(\d+ min max\)|refund \(.+\))$/u, "site_spend", "charge", "routed"],
   [/^📣 homepage banner (hold|refund): .+/u, "site_spend", "charge", "routed"],
   [/^feed (post|crosspost) \S+( refund \(not posted\))?$/u, "site_spend", "charge", "reserve"],
   [/^💬 chat quote$/u, "site_spend", "charge", "routed"],
@@ -536,7 +538,8 @@ const cpSide = (cp) => (Object.prototype.hasOwnProperty.call(CP_SIDE, cp) ? CP_S
  * it counts like the same route's pool legs: a paid command, a Camfrog table's blackjack_losses / holdem_rake, Pepe's heist buy-ins /
  * loot, "<x> refunds", a won hand's blackjack_payout draw, "<f> returned". Every other source is Pepe-local <-> the House: a flow of
  * PAT Pepe already held (fight_rake, dust, turf spill, a kept shout-out / cosmetic), a vault <-> vault move, a name no rule knows, and
- * "pepe" (an older bot's routed legs had no other source). Inside an applied turf-inbox leg econflows.js keeps it Pepe-local too.
+ * "pepe" (an older bot's routed legs had no other source: econflows.js books such a House credit under the flow of the same route's
+ * pool leg when it finds that leg). Inside an applied turf-inbox leg econflows.js keeps it Pepe-local too.
  */
 function houseAdjustSide(source) {
   const fc = flowCat(source);

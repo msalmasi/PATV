@@ -172,7 +172,7 @@ test("D: reconciliation", () => {
   assert.equal(r.residual, -250);
   // the design's -2,456,685 / -2,456,435 left out the convoy hijack's 15,000 that went through escrow on both sides; the diff is the same
   assert.deepEqual(r.by_cat, [["heists", -2471685, 0, -2471435, -250]]);
-  assert.deepEqual(r.inflight_site, { open: 0, close: 0, delta: 0, parts: { claims: 0, unrouted: 0, inbox: 0 } });
+  assert.deepEqual(r.inflight_site, { open: 0, close: 0, delta: 0, parts: { claims: 0, unrouted: 0, inbox: 0, tables: 0 } });
   assert.equal(r.unexplained_site, -250);
   // pvp nets to 0: within +49,292,300, holders -50,000,000, kept -707,700 (to Pepe-local)
   const wi = R14.range.players.within.filter((x) => x[0] === "pvp").reduce((s, x) => s + x[2] - x[3], 0);
@@ -519,7 +519,7 @@ test("K: claims - counted at their settle legs", async () => {
   assert.deepEqual([d28.residual, d28.inflight_site.open, d28.inflight_site.close, d28.unexplained_site], [-40000, -40000, 0, 0]);
   // a route intent and a turf-inbox leg in flight across 11-01 00:00
   const d31 = day(r, "2026-10-31").recon, n01 = day(r, "2026-11-01").recon;
-  assert.deepEqual(d31.inflight_site.parts, { claims: 0, unrouted: 1000, inbox: 500 });
+  assert.deepEqual(d31.inflight_site.parts, { claims: 0, unrouted: 1000, inbox: 500, tables: 0 });
   assert.deepEqual([d31.residual, d31.unexplained_site, n01.residual, n01.unexplained_site], [-1500, 0, 1500, 0]);
   // the bullseye: Pepe's own House adjustment, named by its bot_credit_log row
   assert.ok(day(r, "2026-10-31").vaults.house.rows.some((x) => x[0] === "pepe" && x[3] === "pepe adjust: showdown bullseye" && x[5] === 5000));

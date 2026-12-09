@@ -75,7 +75,7 @@ test("the House-adjust rule is byFlow's: the players' exactly when a single pool
     const fc = R.flowCat(f);
     assert.equal(R.houseAdjustSide(f) === "players", R.cpSide(fc.cp) === "players", f);
   }
-  assert.equal(R.houseAdjustSide("pepe"), "pepe", "an older bot's routed House legs (source \"pepe\") stay Pepe-local");
+  assert.equal(R.houseAdjustSide("pepe"), "pepe", "an older bot's routed House legs (source \"pepe\"): Pepe-local by the rule (econflows.js pairs them with their route's pool leg)");
   assert.equal(R.houseAdjustSide("no such flow"), "pepe");
 });
 
@@ -260,7 +260,7 @@ test("every name renamed between Pepe 1.99apo and 1.99apq: the old one and the n
     assert.deepEqual([nw.cat, nw.known, R.cpSide(nw.cp)], [cat, true, side], newName);
     if (oldName === "(none)") continue;
     const od = R.flowCat(oldName);
-    if (oldName === "pepe") assert.equal(R.houseAdjustSide(oldName), "pepe", "the old bot's routed House legs: Pepe-local, as before");
+    if (oldName === "pepe") assert.equal(R.houseAdjustSide(oldName), "pepe", "the old bot's routed House legs: Pepe-local by the rule, as before");
     else if (oldName === "turf") assert.equal(R.cpSide(od.cp), "deferred", oldName);
     else assert.ok(od.known && (oldName.startsWith("vault ") ? R.cpSide(od.cp) === "vault" : od.cat === cat), `${oldName}: ${od.cat}/${od.cp}`);
   }
