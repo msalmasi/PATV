@@ -51,11 +51,12 @@ async function claim(id, userId, amount, meta, created) {
 let cpN = 0;
 async function cryptoRow(status, cents, at, o = {}) {
   const n = ++cpN;
-  const id = o.id || `${o.chain || "sol"}:TX${n}:0`;
+  const tx = o.tx || "TX" + n;
+  const id = o.id || `${o.chain || "sol"}:${tx}:0`;
   await runQuery(`INSERT INTO crypto_payments (id, chain, token, token_addr, tx, idx, block, src_addr, dst_addr, raw_amount, usd_cents, status, user_id, pat, bonus,
-                  seen, hold_reason) VALUES (?, ?, ?, ?, ?, '0', 1, ?, 'RECEIVER', ?, ?, ?, ?, ?, ?, ?, ?)`,
-                 [id, o.chain || "sol", o.token || "USDC", USDC_SOL, "TX" + n, o.wallet || "SRC" + n, o.raw || String(cents * 10000), cents, status,
-                  o.user || null, o.pat == null ? null : o.pat, o.bonus == null ? null : o.bonus, at, o.hold || null]);
+                  seen, hold_reason, claim_id) VALUES (?, ?, ?, ?, ?, '0', 1, ?, 'RECEIVER', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 [id, o.chain || "sol", o.token || "USDC", USDC_SOL, tx, o.wallet || "SRC" + n, o.raw || String(cents * 10000), cents, status,
+                  o.user || null, o.pat == null ? null : o.pat, o.bonus == null ? null : o.bonus, at, o.hold || null, o.claim || null]);
   return id;
 }
 async function sub(id, tier, target, stripeSub, through) {
@@ -176,6 +177,14 @@ async function fill() {
   await stripeEvent("evt_ref", "charge.refunded", "ignored", NOW - 3 * day);
   await stripeEvent("evt_null", "invoice.paid", null, NOW - 4 * day);
   await stripeEvent("evt_old", "invoice.payment_failed", "failed-noted", NOW - 100 * day);
+  // routine: nothing to do, never listed
+  await stripeEvent("evt_exp", "checkout.session.expired", "ignored", NOW - 5 * day);
+  await stripeEvent("evt_renew", "customer.subscription.updated", "ignored", NOW - 5 * day);
+  await stripeEvent("evt_fw", "charge.dispute.funds_withdrawn", "ignored", NOW - 6 * day);
+  await stripeEvent("evt_unl2", "customer.subscription.deleted", "already-unlinked", NOW - 6 * day);
+  await stripeEvent("evt_cref", "charge.refunded", "card-refund", NOW - 6 * day);
+  // a dispute that matched no payment: listed, and counted under the tiles (with evt_ref)
+  await stripeEvent("evt_dsp", "charge.dispute.created", "ignored", NOW - 7 * day);
   return cr1;
 }
 const all = async (o = {}) => (await PAY.list({ status: "all", ...o })).rows;
@@ -207,6 +216,7 @@ test("every source maps onto one row shape; credited crypto, its log row and its
                    ["carol", "25.00", "USDC", "sol", "Solana", 2500, "perks"]);
   assert.match(cr.explorer, /^https:\/\/solscan\.io\/tx\/TX\d+$/);
   assert.equal(cr.ext_ref, null);
+  assert.equal(cr.wallet, null, "a named account's sending address isn't sent (only an unlinked wallet's is)");
   // subscriptions
   const s1 = await byRef("stripe:in_s1");
   assert.deepEqual([s1.kind, s1.method, s1.what, s1.account, s1.cents, s1.currency, s1.status, s1.sub_state, s1.ext_ref, s1.points],
@@ -268,6 +278,22 @@ test("accounts: a deleted one, the deleted-account tombstone, an unknown one, an
   assert.ok(!c.text.includes("gone-person") && !c.text.includes("deleted-7f3a"), "a deleted account's old or tombstone name is never shown");
 });
 
+test("a deleted account's crypto: no sending address in the row, and a search by that address never finds it", async () => {
+  await fill();
+  const GONE_WALLET = "GoneWa11etAddre55ReusedByAnother1111111xyz";
+  const id = await cryptoRow("credited", 900, D("2026-09-10T12:00:00Z"), { user: U.gone, wallet: GONE_WALLET, pat: 0, bonus: 0 });
+  const mine = await cryptoRow("credited", 800, D("2026-09-11T12:00:00Z"), { user: U.dave, wallet: GONE_WALLET, pat: 0, bonus: 0 });   // the wallet's new owner
+  try {
+    const g = await byRef(id);
+    assert.deepEqual([g.who, g.account, g.wallet], ["deleted", null, null]);
+    const found = (await PAY.list({ q: GONE_WALLET.slice(0, 10), status: "all" })).rows.map((r) => r.ref);
+    assert.deepEqual(found, [mine], "the live account's transfer only: the deleted one isn't linked to it");
+    assert.ok(!(await PAY.csv({ status: "all" })).text.includes(GONE_WALLET), "nor in the CSV");
+  } finally {
+    await runQuery("DELETE FROM crypto_payments WHERE id IN (?, ?)", [id, mine]);
+  }
+});
+
 test("totals: Today / 7 / 30 days / all time on New York days, per currency, by method and kind; crypto not counted yet; by month", async () => {
   await fill();
   const t = await PAY.totals(NOW);
@@ -299,18 +325,35 @@ test("totals: Today / 7 / 30 days / all time on New York days, per currency, by 
   assert.deepEqual(t2.ranges[0].currencies.find((c) => c.currency === "usd").total.n, 3, "bob's 23:59:59, his over-limit one and erin's invoice - not alice's at 00:00");
   assert.equal(t2.ranges[0].currencies.find((c) => c.currency === "eur"), undefined, "nor a payment after today");
   assert.ok(!/NaN|undefined/.test(JSON.stringify(t)));
+  assert.equal(t.unmatched, 2, "card refunds / disputes that matched no payment (all time): evt_ref + evt_dsp; not a routine follow-up, not a matched one");
+});
+
+test("the default list and the tiles count the same payments (a $0 trial is under Everything only)", async () => {
+  await fill();
+  const t = await PAY.totals(NOW);
+  const tiles = t.ranges.find((r) => r.key === "all").currencies.reduce((s, c) => s + c.total.n, 0);
+  const l = await PAY.list({});
+  assert.equal(l.total, tiles);
+  assert.ok(!l.rows.some((r) => r.status === "trial"));
+  assert.ok((await PAY.list({ status: "all" })).rows.some((r) => r.ref === "stripe:in_s3" && r.status === "trial"));
 });
 
 test("filters: kind, method, status groups, New York dates, paging (50 a page, clamped)", async () => {
   await fill();
-  assert.equal((await PAY.list({})).total, 18, "Counted (the default): every payment received, the $0 trial too");
+  assert.equal((await PAY.list({})).total, 17, "Counted (the default): every payment received - not the $0 trial");
   assert.equal((await PAY.list({ status: "refunds" })).total, 5);
   assert.equal((await PAY.list({ status: "pending" })).total, 6);
   assert.equal((await PAY.list({ status: "not_counted" })).total, 4);
   assert.equal((await PAY.list({ status: "all" })).total, 28);
   assert.equal((await PAY.list({ status: "bogus" })).filters.status, "counted");
-  assert.equal((await PAY.list({ kind: "subscription" })).total, 4);
+  assert.equal((await PAY.list({ kind: "subscription" })).total, 3, "the paid invoices; the trial is under Everything");
+  assert.equal((await PAY.list({ kind: "subscription", status: "all" })).total, 4);
   assert.equal((await PAY.list({ method: "crypto" })).total, 2, "counted crypto: credited + refunded off-site");
+  // what the filtered rows add up to (the counted ones), per currency
+  assert.deepEqual((await PAY.list({ q: "bob" })).sums, [{ currency: "usd", n: 3, received: 13500, refunded: 0, charged_back: 0, kept: 13500, disputes: 0, disputed: 0 }]);
+  assert.deepEqual((await PAY.list({ q: "carol", status: "all" })).sums.map((c) => [c.currency, c.n, c.received, c.refunded, c.kept]), [["usd", 2, 7500, 2000, 5500]],
+                   "carol's part-refunded card donation and her crypto one; not her open checkout");
+  assert.deepEqual((await PAY.list({ status: "pending" })).sums, [], "nothing pending counts");
   assert.equal((await PAY.list({ kind: "donation", method: "card" })).total, 12);
   // from / to are New York days
   const today = await PAY.list({ from: "2026-12-09", to: "2026-12-09" });
@@ -356,20 +399,97 @@ test("search an account: name or display name (a leading @ dropped, % and _ lite
   }
 });
 
+test("search a reference: the Stripe one the list shows (cs_ / in_), a payment_intent (pi_), a transaction hash - from 6 characters", async () => {
+  await fill();
+  const TXH = "5vGkTxHashForSearchTest9a8b7c6d5e4f3g2h1";
+  const id = await cryptoRow("credited", 600, D("2026-09-12T12:00:00Z"), { user: U.erin, pat: 0, bonus: 0, tx: TXH });
+  try {
+    const refs = async (q) => (await PAY.list({ q, status: "all" })).rows.map((r) => r.ref).sort();
+    assert.deepEqual(await refs("cs_test_b1"), ["don-evt_b1"]);
+    assert.deepEqual(await refs("in_s4x"), [], "an in_ id from its start, whole");
+    assert.deepEqual(await refs("pi_don-evt_c1"), ["don-evt_c1"], "a points donation's payment_intent (donation_credits)");
+    assert.deepEqual(await refs(TXH.slice(0, 12)), [id], "a transaction hash");
+    assert.deepEqual(await refs("cs_te"), [], "5 characters: names only");
+  } finally {
+    await runQuery("DELETE FROM crypto_payments WHERE id = ?", [id]);
+  }
+});
+
 test("needs a look: crypto held / unclaimed / suspect with their /admin/crypto anchors, flagged donations, Stripe events off the normal path", async () => {
   await fill();
   const a = await PAY.attention(NOW);
   assert.deepEqual(a.crypto.map((r) => [r.status, r.link]), [["unclaimed", "/admin/crypto#unclaimed"], ["held", "/admin/crypto#held"], ["suspect", "/admin/crypto#suspect"]]);
   assert.deepEqual(a.flagged.map((r) => [r.ref, r.over_limit, r.over_global]), [["don-evt_o1", true, false]]);
   assert.deepEqual(a.stripe.map((e) => [e.id, e.outcome]), [
-    ["evt_ref", "ignored"], ["evt_null", null], ["evt_fail", "failed-noted"], ["evt_sub2", "unknown-subscription"], ["evt_sub1", "ignored"],
-  ], "newest first; the normal outcomes (donation-perks, extended, linked) and anything over 90 days old are left out");
+    ["evt_ref", "ignored"], ["evt_null", null], ["evt_dsp", "ignored"], ["evt_fail", "failed-noted"], ["evt_sub2", "unknown-subscription"],
+  ], "newest first; the normal outcomes (donation-perks, extended, linked, card-refund, already-unlinked), routine events the site ignores " +
+     "(a new subscription, a renewal, an expired checkout, a dispute's follow-up) and anything over 90 days old are left out");
   assert.equal(a.stripe.find((e) => e.id === "evt_sub2").line, "A card subscription at Stripe that the site can't match: look it up in Stripe.");
-  assert.match(a.stripe.find((e) => e.id === "evt_ref").line, /matches no points donation/);
+  assert.match(a.stripe.find((e) => e.id === "evt_ref").line, /^A card refund: it matches no payment the site recorded \(a donation that gave no points or a subscription, paid before refund tracking began/);
+  assert.match(a.stripe.find((e) => e.id === "evt_ref").line, /isn't subtracted from Kept/);
+  assert.match(a.stripe.find((e) => e.id === "evt_dsp").line, /^A card dispute: it matches no payment/);
   assert.match(a.stripe.find((e) => e.id === "evt_fail").line, /payment failed/);
-  assert.match(a.stripe.find((e) => e.id === "evt_sub1").line, /didn't act on/);
   assert.equal(a.days, 90);
-  for (const o of ["donation-credited", "donation-perks", "donation-dup", "extended", "extended-over-cap", "already", "upgraded", "dup"]) assert.ok(PAY.OK_OUTCOMES.has(o), o);
+  for (const o of ["donation-credited", "donation-perks", "donation-dup", "extended", "extended-over-cap", "already", "upgraded", "dup", "already-unlinked",
+                   "card-refund", "card-dispute", "card-inquiry", "card-dispute-won", "card-dispute-lost"]) assert.ok(PAY.OK_OUTCOMES.has(o), o);
+  for (const t of ["customer.subscription.created", "customer.subscription.updated", "checkout.session.expired"]) assert.ok(PAY.ROUTINE_IGNORED.includes(t), t);
+  for (const t of PAY.REVERSAL_TYPES) assert.ok(!PAY.ROUTINE_IGNORED.includes(t), "an ignored refund / dispute is always listed: " + t);
+});
+
+test("needs a look: a crypto donation over a limit is flagged too - matched by its mint claim, or (perks only) by account, time and amount", async () => {
+  await fill();
+  const at1 = D("2026-12-04T12:00:00Z"), at2 = D("2026-12-03T12:00:00Z"), at3 = D("2026-12-02T12:00:00Z");
+  const a = await cryptoRow("credited", 30000, at1, { user: U.dave, pat: 100, bonus: 10, claim: "cdon-flagA" });
+  await cardLog("cdon-flagA", U.dave, 30000, at1, { via: "crypto", over_limit: 1 });
+  const b = await cryptoRow("credited", 40000, at2, { user: U.erin, pat: 0, bonus: 0 });
+  await cardLog("cdon-flagB", U.erin, 40000, at2, { via: "crypto", over_global: 1 });
+  const c = await cryptoRow("credited", 50000, at3, { user: U.frank, pat: 0, bonus: 0 });
+  await cardLog("cdon-flagC", U.frank, 50001, at3, { via: "crypto", over_limit: 1 });   // another amount: not this transfer's row
+  try {
+    const f = (await PAY.attention(NOW)).flagged.map((r) => [r.ref, r.method, r.over_limit, r.over_global]);
+    assert.deepEqual(f, [["don-evt_o1", "card", true, false], [a, "crypto", true, false], [b, "crypto", false, true]]);
+    assert.equal((await byRef(c)).over_limit, false);
+    const V = require(path.join(repo, "public", "js", "admin-payments.js"));
+    const g = V.attention(await PAY.attention(NOW)).find((x) => /over a limit/.test(x.title));
+    assert.match(g.items[1].text, /^300\.00 USDC · Solana \(~\$300\.00\) by crypto from @dave: counted, but over the member's daily limit$/);
+  } finally {
+    await runQuery("DELETE FROM crypto_payments WHERE id IN (?, ?, ?)", [a, b, c]);
+    await runQuery("DELETE FROM donation_usd_log WHERE ref IN ('cdon-flagA', 'cdon-flagB', 'cdon-flagC')");
+  }
+});
+
+test("card refunds and disputes of payments that gave no points (card_pay_refs / card_pay_disputes) are subtracted like the others", async () => {
+  await fill();
+  const T = await PAY.totals(NOW);
+  const all0 = T.ranges.find((r) => r.key === "all").currencies.find((c) => c.currency === "usd").total;
+  // alice's perks-only $5 (today): $2 refunded; erin's $9.99 invoice: a dispute lost; frank's $4.99 invoice: a dispute open
+  await runQuery("INSERT INTO card_pay_refs (pi, ref, refunded_cents, created) VALUES ('pi_test_a1', 'don-evt_a1', 200, 1), ('pi_test_s1', 'stripe:in_s1', 0, 1), ('pi_test_s2', 'stripe:in_s2', 0, 1)");
+  await runQuery("INSERT INTO card_pay_disputes (id, ref, state, cents, opened, updated) VALUES ('dp_s1', 'stripe:in_s1', 'lost', 999, 1, 2), ('dp_s2', 'stripe:in_s2', 'open', 499, 1, 1)");
+  try {
+    const st = async (ref) => { const r = await byRef(ref); return [r.status, r.refunded_cents, r.charged_back_cents, r.kept_cents, r.dispute]; };
+    assert.deepEqual(await st("don-evt_a1"), ["part_refunded", 200, 0, 300, "none"]);
+    assert.deepEqual(await st("stripe:in_s1"), ["charged_back", 0, 999, 0, "lost"]);
+    assert.deepEqual(await st("stripe:in_s2"), ["disputed", 0, 0, 499, "open"]);
+    const all1 = (await PAY.totals(NOW)).ranges.find((r) => r.key === "all").currencies.find((c) => c.currency === "usd").total;
+    assert.deepEqual([all1.n, all1.received, all1.kept, all1.disputes, all1.disputed], [all0.n, all0.received, all0.kept - 200 - 999, all0.disputes + 1, all0.disputed + 499]);
+    assert.deepEqual((await PAY.list({ q: "pi_test_s2" })).rows.map((r) => r.ref), ["stripe:in_s2"], "found by its payment_intent (card_pay_refs)");
+    assert.deepEqual((await PAY.list({ status: "refunds", kind: "subscription" })).rows.map((r) => r.ref).sort(), ["stripe:in_s1", "stripe:in_s2"]);
+  } finally {
+    await runQuery("DELETE FROM card_pay_refs");
+    await runQuery("DELETE FROM card_pay_disputes");
+  }
+});
+
+test("card time: when Stripe told the site (its stripe_events row), else when the checkout opened", async () => {
+  await fill();
+  const before = await byRef("don-evt_c1");
+  assert.equal(before.at, D("2026-12-05T12:00:00Z"), "no event row: the log's paid_at");
+  await stripeEvent("evt_c1", "checkout.session.completed", "donation-credited", D("2026-12-05T12:03:10Z"));
+  try {
+    assert.equal((await byRef("don-evt_c1")).at, D("2026-12-05T12:03:10Z"));
+  } finally {
+    await runQuery("DELETE FROM stripe_events WHERE id = 'evt_c1'");
+  }
 });
 
 test("CSV: the columns, quoting, the formula guard on every cell, the filters, newest first", async () => {
@@ -384,21 +504,25 @@ test("CSV: the columns, quoting, the formula guard on every cell, the filters, n
   try {
     const c = await PAY.csv({ status: "all" });
     const lines = c.text.replace(/^\ufeff/, "").split("\r\n");
-    assert.equal(lines[0], "when_utc,kind,method,account,what,amount,currency,coin_amount,coin,chain,status,refunded,dispute,points_to_donor,bonus_points,ref");
+    assert.equal(lines[0], "when_utc,when_ny,kind,method,account,what,amount,currency,coin_amount,coin,chain,status,refunded,charged_back,kept,dispute," +
+                           "points_to_donor,bonus_points,stripe_ref,ref");
     assert.equal(c.rows, 29);
     assert.equal(lines.length, 31, "a header, 29 rows, the final line break");
-    assert.ok(lines.includes("2026-12-09T05:00:00Z,donation,card,alice,Support PATV,5.00,usd,,,,paid,0.00,none,0,0,don-evt_a1"));
-    assert.ok(lines.includes("2026-12-09T04:59:59Z,donation,card,bob,Support PATV,25.00,usd,,,,paid,0.00,none,12000,2000,don-evt_b1"));
-    assert.ok(lines.includes("2026-11-15T12:00:00Z,donation,card,frank,Support PATV,40.00,usd,,,,charged back,40.00,lost,20000,0,don-evt_f1"));
-    assert.ok(lines.includes("2026-12-08T12:00:00Z,subscription,card,erin,Prime Time · Test Pad,9.99,usd,,,,paid,0.00,none,,,stripe:in_s1"));
-    assert.ok(lines.some((l) => /^2026-12-07T12:00:00Z,donation,crypto,carol,Support PATV,25\.00,usd,25\.00,USDC,Solana,paid,0\.00,none,0,0,sol:TX\d+:0$/.test(l)));
-    assert.ok(lines.some((l) => /,not counted \(dust\),/.test(l)));
-    assert.ok(lines.includes("2026-09-20T12:00:00Z,donation,card,\"'=HYPERLINK(\"\"x\"\",\"\"y\"\")\",Support PATV,1.00,usd,,,,paid,0.00,none,0,0,don-evt_evil"));
+    // New York time too (the From / To filters are New York days): alice's is 00:00 on Dec 9 there, bob's 23:59:59 on Dec 8
+    assert.ok(lines.includes("2026-12-09T05:00:00Z,2026-12-09 00:00:00,donation,card,alice,Support PATV,5.00,usd,,,,paid,0.00,0.00,5.00,none,0,0,cs_test_a1,don-evt_a1"));
+    assert.ok(lines.includes("2026-12-09T04:59:59Z,2026-12-08 23:59:59,donation,card,bob,Support PATV,25.00,usd,,,,paid,0.00,0.00,25.00,none,12000,2000,cs_test_b1,don-evt_b1"));
+    // a chargeback is its own column, not "refunded"
+    assert.ok(lines.includes("2026-11-15T12:00:00Z,2026-11-15 07:00:00,donation,card,frank,Support PATV,40.00,usd,,,,charged back,0.00,40.00,0.00,lost,20000,0,,don-evt_f1"));
+    assert.ok(lines.includes("2026-12-05T12:00:00Z,2026-12-05 07:00:00,donation,card,carol,Support PATV,50.00,usd,,,,part refunded,20.00,0.00,30.00,none,24000,0,,don-evt_c1"));
+    assert.ok(lines.includes("2026-12-08T12:00:00Z,2026-12-08 07:00:00,subscription,card,erin,Prime Time · Test Pad,9.99,usd,,,,paid,0.00,0.00,9.99,none,,,in_s1,stripe:in_s1"));
+    assert.ok(lines.some((l) => /^2026-12-07T12:00:00Z,2026-12-07 07:00:00,donation,crypto,carol,Support PATV,25\.00,usd,25\.00,USDC,Solana,paid,0\.00,0\.00,25\.00,none,0,0,,sol:TX\d+:0$/.test(l)));
+    assert.ok(lines.some((l) => /,not counted \(dust\),0\.00,0\.00,,none,/.test(l)), "kept is empty for a row that doesn't count");
+    assert.ok(lines.includes("2026-09-20T12:00:00Z,2026-09-20 08:00:00,donation,card,\"'=HYPERLINK(\"\"x\"\",\"\"y\"\")\",Support PATV,1.00,usd,,,,paid,0.00,0.00,1.00,none,0,0,,don-evt_evil"));
     for (const l of lines.slice(1)) for (const cellText of l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []) assert.ok(!/^"?[=+\-@]/.test(cellText), l);
     const dates = lines.slice(1, -1).map((l) => l.slice(0, 20));
     assert.deepEqual(dates, [...dates].sort().reverse(), "newest first");
-    const card = await PAY.csv({ method: "card", kind: "subscription" });
-    assert.equal(card.rows, 4);
+    assert.equal((await PAY.csv({ method: "card", kind: "subscription" })).rows, 3, "the paid invoices (Counted)");
+    assert.equal((await PAY.csv({ method: "card", kind: "subscription", status: "all" })).rows, 4, "and the $0 trial under Everything");
   } finally {
     await runQuery("DELETE FROM donation_usd_log WHERE ref = 'don-evt_evil'");
   }
@@ -406,12 +530,12 @@ test("CSV: the columns, quoting, the formula guard on every cell, the filters, n
 
 test("the alert switch: off by default, only off / inbox / inbox_telegram, every change audited", async () => {
   await fill();
-  assert.deepEqual(await PAY.getSettings(), { alerts: "off", updated: null, actor: null });
+  assert.deepEqual(await PAY.getSettings(), { alerts: "off", updated: null, actor: null, when: null });
   await assert.rejects(PAY.setSettings({ userId: U.alice, username: "alice" }, { alerts: "everyone" }), /Pick off, inbox or inbox \+ Telegram/);
   await assert.rejects(PAY.setSettings({ userId: U.alice, username: "alice" }, {}), (e) => e.refuse === true);
   assert.equal((await PAY.getSettings()).alerts, "off");
   const s = await PAY.setSettings({ userId: U.alice, username: "alice" }, { alerts: "inbox" });
-  assert.deepEqual(s, { alerts: "inbox", updated: NOW, actor: "alice" });
+  assert.deepEqual(s, { alerts: "inbox", updated: NOW, actor: "alice", when: "Dec 9, 2026, 10:00 AM ET" }, "the time in New York, like the rest of the page");
   const aud = await getQuery("SELECT admin_id, action, detail FROM admin_audit WHERE action = 'payments_alerts'");
   assert.deepEqual(aud.map((r) => [r.admin_id, r.action, JSON.parse(r.detail)]), [[U.alice, "payments_alerts", { before: "off", after: "inbox" }]]);
   await PAY.setSettings({ userId: U.alice, username: "alice" }, { alerts: "off" });
@@ -421,6 +545,14 @@ test("the alert switch: off by default, only off / inbox / inbox_telegram, every
   await runQuery("UPDATE payments_settings SET value = 'not json' WHERE key = 'alerts'");
   assert.equal((await PAY.getSettings()).alerts, "off");
   await runQuery("DELETE FROM payments_settings");
+  // "before" is read inside the transaction: two flips at once each audit what they really replaced
+  await Promise.all([PAY.setSettings({ userId: U.alice, username: "alice" }, { alerts: "inbox" }), PAY.setSettings({ userId: U.bob, username: "bob" }, { alerts: "inbox_telegram" })]);
+  const two = (await getQuery("SELECT detail FROM admin_audit WHERE action = 'payments_alerts' ORDER BY rowid DESC LIMIT 2")).map((r) => JSON.parse(r.detail)).reverse();
+  assert.equal(two[0].before, "off");
+  assert.equal(two[1].before, two[0].after, "the second saw the first's value, not a stale one");
+  await runQuery("DELETE FROM payments_settings");
+  // the admin's name goes with their account when it's deleted (pseudonymised like every other kept name)
+  assert.ok(require(path.join(repo, "accountdelete")).NAME_COLUMNS.includes("payments_settings.actor"));
 });
 
 test("helpers: the coin amount from 6 decimals, the tier names match premium.js, the chains match cryptopay.js", () => {
@@ -443,7 +575,8 @@ test("reads only: no Stripe call, no network, no write to any payment table", as
   SB._setFetch(() => { stripeCalls++; throw new Error("no Stripe in tests"); });
   const snap = async () => {
     const out = {};
-    for (const t of ["donation_usd_log", "donation_credits", "donation_disputes", "reserve_claims", "crypto_payments", "premium_ledger", "premium_subs", "stripe_events"]) {
+    for (const t of ["donation_usd_log", "donation_credits", "donation_disputes", "reserve_claims", "crypto_payments", "premium_ledger", "premium_subs", "stripe_events",
+                     "card_pay_refs", "card_pay_disputes"]) {
       out[t] = JSON.stringify(await getQuery(`SELECT * FROM ${t} ORDER BY rowid`));
     }
     return out;

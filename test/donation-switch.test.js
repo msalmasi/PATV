@@ -445,14 +445,17 @@ test("a dispute takes the PAT while open; won gives it back, lost keeps it; a pe
   await SB.handleEvent(disputeEvent(s, 500, "evt_d3"));
   assert.equal((await SB.handleEvent(disputeEvent(s, 500, "evt_d4", "charge.dispute.closed", "lost"))).outcome, "donation-dispute-lost");
   assert.equal(await bal("bob"), b0 - 5 * RATE, "lost: it stays taken");
-  // perks donation: the same events are ignored, as today
+  // perks donation: nothing to take back - the refund / dispute is only recorded on the payment (/admin/payments: card_pay_refs)
   await setMode("perks");
   const p = await checkout("bob", 5);
   await pay(p);
   const b1 = await bal("bob");
-  assert.equal((await SB.handleEvent(refundEvent(p, 500, "evt_pref"))).outcome, "ignored");
-  assert.equal((await SB.handleEvent(disputeEvent(p, 500, "evt_pdisp"))).outcome, "ignored");
+  assert.equal((await SB.handleEvent(refundEvent(p, 500, "evt_pref"))).outcome, "card-refund");
+  assert.equal((await SB.handleEvent(disputeEvent(p, 500, "evt_pdisp"))).outcome, "card-dispute");
   assert.equal(await bal("bob"), b1);
+  assert.equal((await getQuery("SELECT COUNT(*) AS n FROM donation_reversals WHERE event_id IN ('evt_pref', 'evt_pdisp')"))[0].n, 0, "no points reversal");
+  // a charge the site never recorded: still ignored
+  assert.equal((await SB.handleEvent(refundEvent({ id: "cs_elsewhere", cents: 500 }, 500, "evt_unknown_ref"))).outcome, "ignored");
 });
 
 test("a refund that reaches us before the payment is retried, not lost", async () => {
@@ -1025,7 +1028,7 @@ test("the admin card agrees with the switch", async () => {
   const quote = /for material changes we'll give notice on the site — the next time you post, you'll be asked to accept the new version\./;
   assert.match(h, quote, "the card quotes the Terms' promise");
   assert.match(await page("/terms"), quote, "...word for word");
-  assert.match(h, /href="#donations"[^>]*>[^<]*Donations/, "the sidebar has an entry");
+  assert.match(h, /href="#donations"[^>]*>[^<]*Donation settings/, "the sidebar has an entry (not 'Donations': /admin/payments' entry sits right below it)");
   assert.match(h, /id="dmRate"/);
   await assert.rejects(DP.create(OWNER, { mode: "rate", rate: RATE * 2, cap_usd: 10, today: true }), (e) => e.status === 410 && /need donations set to On/.test(e.message) && !/retired/.test(e.message));
   const css = fs.readFileSync(path.join(repo, "public/css/admin.css"), "utf8");

@@ -520,6 +520,8 @@ const NAME_COLUMNS = [
   "voices.owner_login", "ach_events.login", "ach_metrics.login", "ach_progress.login", "stale_notice.login", "stale_notice.username",
   "inbox_pending.camfrog", "gang_rep_events.member_key", "gang_members.member_key",
   "adult_gate_cfg.by",                 // adultgate site: who last flipped the 18+ pad gate (the /pads/admin card shows it)
+  "payments_settings.actor",           // /admin/payments: who last set the new-payment alert switch ("Last changed ... by")
+  "donation_promo_settings.actor",     // /admin/economy#donations: who last changed a donation setting
   // (CL13 fix-up: NOT dm_relays.from_login / to_login - they hold Camfrog logins only, never a PATV username, and matching
   //  them by username rewrote ANOTHER person's login whenever it equalled the deleted username. The person's own Camfrog
   //  logins - the current one and earlier ones - are replaced there by messages.cfLoginForget, step 6.)

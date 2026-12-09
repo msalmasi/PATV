@@ -137,23 +137,42 @@ test("route: Admins get the page - the shell, its nav entry as the current page,
   }
   assert.match(h, /id="list" aria-labelledby="pmListT" data-today="2026-12-09"/);
   assert.equal(count(h, /<table data-nofilter/g), 2, "the list and the by-month table are paged / drawn by the script: no row filter");
-  assert.match(h, /<script src="\/public\/js\/admin-payments\.js\?v=1" defer><\/script>/);
+  assert.match(h, /<script src="\/public\/js\/admin-payments\.js\?v=2" defer><\/script>/);
   assert.match(h, /id="pmStripeOff">Card payments are switched off \(STRIPE_ENABLED\)\.<\/p>/, "Stripe is off here");
-  assert.match(h, /Amounts are gross\. Stripe fees aren't stored; see Stripe for net\. Card time = when checkout opened\./);
+  assert.match(h, /Amounts are gross: Stripe fees aren't stored; see Stripe for net\./);
+  assert.match(h, /Kept = received less the refunds and chargebacks the site knows about: those of card donations that gave points, and of every card payment made since refund tracking began/);
+  assert.match(h, /isn't subtracted: "Needs a look" lists it and the line under the tiles counts it\./);
+  assert.ok(!h.includes("Card time = when checkout opened"), "card time is when Stripe told the site now");
+  assert.match(h, /<p class="adm-help" id="pmPending">Loading…<\/p>/, "no blank line while loading");
+  assert.match(h, /<p class="adm-help" id="pmGap" hidden><\/p>/);
   for (const [v, label] of [["", "All"], ["donation", "Donations"], ["subscription", "Subscriptions"], ["card", "Card"], ["crypto", "Crypto"], ["counted", "Counted"],
                             ["refunds", "Refunded &amp; disputed"], ["pending", "Pending"], ["not_counted", "Not counted"], ["all", "Everything"]]) {
     assert.ok(h.includes(`data-v="${v}" aria-pressed="${v === "" || v === "counted" ? "true" : "false"}">${label}<`), label);
   }
   for (const n of [7, 30, 90, "all"]) assert.ok(h.includes(`data-days="${n}"`), n + " days");
-  assert.match(h, /Search an account/);
+  assert.match(h, /<label for="pmQ">Search<input type="search" id="pmQ"[^>]*placeholder="name, wallet or reference">/);
+  assert.match(h, /Search finds an account by name, a sending wallet or a reference \(a Stripe cs_ \/ in_ \/ pi_ id, a transaction hash\) from its first 6 characters\./);
+  // every chip group has a visible label (its group is named by it)
+  for (const [id, label, f] of [["pmKindL", "Kind", 'data-f="kind"'], ["pmMethL", "Paid by", 'data-f="method"'], ["pmStL", "Status", 'data-f="status"'], ["pmDaysL", "Dates", ""]]) {
+    assert.match(h, new RegExp(`<span class="pm-flab" id="${id}">${label}</span>\\s*<div class="ef-seg" role="group" aria-labelledby="${id}"${f ? " " + f : ""}>`), label);
+  }
+  // the filters fold into "Filters" on a phone (open in the HTML; the script closes it there unless a filter is set)
+  assert.match(h, /<details class="pm-fbox" id="pmFilters" open>\s*<summary>Filters<\/summary>/);
+  assert.match(h, /@media \(min-width: 641px\) \{\s*\.pm-fbox > summary \{ display: none; \}/);
+  assert.match(h, /<th scope="col">Reference<\/th><\/tr><\/thead>/);
+  assert.match(h, /crypto from a wallet nobody linked\)\.<\/legend>/);
   assert.match(h, /name="pmAlerts" value="off" checked>/, "the alerts are off by default");
   assert.match(h, /The account name and the amount go to Telegram\./);
   assert.match(h, /href="\/admin\/comps#gifts"/);
   assert.match(h, /href="\/shop\/admin"/);
   // the phone layout: stacked cards under 640 px, by the cells' data-label; no color-mix (older WebKit)
   assert.match(h, /@media \(max-width: 640px\)/);
-  assert.match(h, /td\[data-label\]::before \{ content: attr\(data-label\)/);
-  assert.match(h, /grid-template-areas: "amt st" "who who" "what what" "when when" "meth meth" "pts pts" "link link"/);
+  assert.match(h, /grid-template-areas: "amt st" "who when" "what what" "link link"/, "a two-line card: amount + status, who + when");
+  assert.match(h, /td\.pm-amt\[data-meth\]::after \{ content: " · " attr\(data-meth\)/, "the method folded into the amount");
+  assert.match(h, /td\.pm-meth, \.pm-tbl tr\.pm-row td\.pm-pts, \.pm-tbl tr\.pm-row td\.pm-what\.pm-don, \.pm-tbl tr\.pm-row td\.pm-link\.pm-copyref,/,
+               "the method, points, a donation's 'What' and the Stripe reference stay off the phone card");
+  assert.match(h, /\.pm-tbl \.pm-prof \{ display: none; \}/, "no 10 px profile arrow to tap on a phone");
+  assert.ok(!/td\[data-label\]::before/.test(h), "no 'When:' labels on the compact card");
   assert.match(h, /\.pm-tiles \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \}/);
   assert.ok(!/color-mix/.test(h));
   const mainHtml = h.replace(/<script[\s\S]*?<\/script>/g, "").split('id="admMain"')[1];
@@ -186,18 +205,34 @@ test("API: 401 signed out, 403 Staff and members, the list + totals + needs a lo
   assert.deepEqual(r.json.list.filters, { kind: "", method: "crypto", status: "all", from: "", to: "", q: "dave", page: 1 });
 });
 
-test("API: past page 1 the totals aren't sent again", async () => {
+test("API: past page 1 the totals come only when the page asks (totals=1: it opened on a later page and has none)", async () => {
   for (let i = 0; i < 52; i++) {
     await runQuery(`INSERT INTO donation_usd_log (ref, user_id, via, paid_at, usd_cents, status, created) VALUES (?, 'u-dave', 'card', ?, 100, 'credited', 1)`,
                    ["don-evt_pg" + i, D("2026-09-01T12:00:00Z") + i]);
   }
   try {
-    const r = await req("GET", "/api/admin/payments?page=2", { who: U.admin });
+    let r = await req("GET", "/api/admin/payments?page=2", { who: U.admin });
     assert.equal(r.json.list.page, 2);
     assert.equal(r.json.totals, undefined);
     assert.ok(Array.isArray(r.json.attention.crypto));
+    r = await req("GET", "/api/admin/payments?page=2&totals=1", { who: U.admin });
+    assert.equal(r.json.list.page, 2);
+    assert.ok(r.json.totals && r.json.totals.ranges.length === 4, "a deep link to page 2 gets its totals");
+    assert.equal(r.json.totals.ranges.find((x) => x.key === "all").currencies[0].total.n, r.json.list.total, "the same payments as the default list");
   } finally {
     await runQuery("DELETE FROM donation_usd_log WHERE ref LIKE 'don-evt_pg%'");
+  }
+});
+
+test("API: a load that fails says so in words (never 'failed'), and nothing else", async () => {
+  await runQuery("ALTER TABLE donation_disputes RENAME COLUMN cents TO cents_moved");
+  try {
+    const r = await req("GET", "/api/admin/payments", { who: U.admin });
+    assert.equal(r.status, 500);
+    assert.deepEqual(r.json, { ok: false, error: "Couldn't load the payments - try again." });
+    assert.equal(r.json.error, V.LOAD_FAILED, "the page says the same");
+  } finally {
+    await runQuery("ALTER TABLE donation_disputes RENAME COLUMN cents_moved TO cents");
   }
 });
 
@@ -211,7 +246,7 @@ test("CSV: Admins only, a text/csv attachment with today's date, not cached, the
   assert.equal(r.headers["cache-control"], "no-store");
   const lines = r.text.replace(/^\ufeff/, "").trim().split("\r\n");
   assert.equal(lines[0], PAY.CSV_COLS.join(","));
-  assert.deepEqual(lines.slice(1), ["2026-12-08T13:00:00Z,donation,card,erin,Support PATV,100.00,usd,,,,paid,0.00,none,12000,2000,don-evt_p2"]);
+  assert.deepEqual(lines.slice(1), ["2026-12-08T13:00:00Z,2026-12-08 08:00:00,donation,card,erin,Support PATV,100.00,usd,,,,paid,0.00,0.00,100.00,none,12000,2000,cs_test_p2,don-evt_p2"]);
   const a = await getQuery("SELECT admin_id, admin_name, action, target_id, detail FROM admin_audit WHERE action = 'payments_export'");
   assert.equal(a.length, 1);
   assert.deepEqual([a[0].admin_id, a[0].admin_name, a[0].target_id], ["u-alice", "alice", null]);
@@ -232,23 +267,27 @@ test("settings: Admins only, same site, JSON, a valid value - and audited", asyn
   assert.equal((await PAY.getSettings()).alerts, "off", "nothing changed");
   r = await post({ alerts: "inbox_telegram" });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json, { ok: true, settings: { alerts: "inbox_telegram", updated: NOW, actor: "alice" } });
+  assert.deepEqual(r.json, { ok: true, settings: { alerts: "inbox_telegram", updated: NOW, actor: "alice", when: "Dec 9, 2026, 10:00 AM ET" } });
+  assert.equal(V.lastChanged(r.json.settings), "Last changed Dec 9, 2026, 10:00 AM ET by alice.", "what the page redraws after a save");
   const a = await getQuery("SELECT admin_id, detail FROM admin_audit WHERE action = 'payments_alerts'");
   assert.deepEqual(a.map((x) => [x.admin_id, JSON.parse(x.detail)]), [["u-alice", { before: "off", after: "inbox_telegram" }]]);
   const h = (await page(U.admin)).text;
   assert.match(h, /name="pmAlerts" value="inbox_telegram" checked>/);
-  assert.match(h, /Last changed 2026-12-09 15:00 UTC by alice\./);
+  assert.match(h, /<span id="pmAlertsLast">Last changed Dec 9, 2026, 10:00 AM ET by alice\.<\/span>/, "New York time, like the rest of the page");
   await post({ alerts: "off" });
 });
 
-test("view functions: each column from the API's rows - who, what, amount, method, status, points, link; the phone labels", async () => {
+test("view functions: each column from the API's rows - who, what, amount, method, status, points, reference; the phone card", async () => {
   const rows = (await PAY.list({ status: "all" })).rows;
   const by = (ref) => rows.find((r) => r.ref === ref);
   assert.deepEqual(V.STATUS_WORDS, PAY.STATUS_WORDS, "the page and the server say the same words");
-  assert.deepEqual(V.COLS.map((c) => c[1]), ["When", "Who", "What", "Amount", "Method", "Status", "Points", "Link"]);
+  assert.deepEqual(V.COLS.map((c) => c[1]), ["When", "Who", "What", "Amount", "Method", "Status", "Points", "Reference"]);
   // a card donation with points, listed on /support
   const p2 = V.rowView(by("don-evt_p2"));
-  assert.deepEqual(p2.map((c) => c.label), ["When", "Who", "What", "Amount", "Method", "Status", "Points", "Link"], "every cell carries its phone label");
+  assert.deepEqual(p2.map((c) => c.label), ["When", "Who", "What", "Amount", "Method", "Status", "Points", "Reference"], "every cell carries its column's name");
+  // the phone card: a donation's "What" (always Support PATV) and a Stripe reference hidden there; a card amount says "· card"
+  assert.deepEqual(p2.map((c) => c.cls), ["pm-when", "pm-who", "pm-what pm-don", "pm-amt num", "pm-meth", "pm-st", "pm-pts", "pm-link pm-copyref"]);
+  assert.equal(p2[3].meth, "card");
   assert.deepEqual(p2[0], { cls: "pm-when", label: "When", text: "Dec 8, 2026, 8:00 AM ET", title: "2026-12-08 13:00 UTC" });
   assert.deepEqual(p2[1].who, { text: "@erin", href: "/admin/accounts?u=erin#lookup", title: "Account security: sessions, deletion", prof: "/u/erin", chip: "listed on /support" });
   assert.equal(p2[2].text, "Support PATV");
@@ -262,7 +301,9 @@ test("view functions: each column from the API's rows - who, what, amount, metho
   // crypto: the coin, the chain, about how many dollars, the explorer
   const c1 = V.rowView(by("c1"));
   assert.equal(c1[3].text, "25.00 USDC · Solana (~$25.00)");
-  assert.equal(c1[4].text, "🪙 coin");
+  assert.equal(c1[4].text, "🪙 crypto", "the same word as the filter, the tiles and the CSV");
+  assert.equal(c1[3].meth, "", "a crypto amount already names its coin");
+  assert.equal(c1[7].cls, "pm-link", "an explorer link stays on the phone card");
   assert.deepEqual(c1[7].link, { href: "https://solscan.io/tx/TXc1", text: "explorer ↗" });
   const c2 = V.rowView(by("c2"));
   assert.deepEqual(c2[1].who, { text: "unlinked wallet 9QwE…zAb", title: WALLET });
@@ -276,11 +317,15 @@ test("view functions: each column from the API's rows - who, what, amount, metho
   assert.equal(s1[2].text, "Prime Time · Page Pad");
   assert.deepEqual(s1[5].chips, [{ text: "paid", cls: "ok" }, { text: "active", cls: "ok" }]);
   assert.deepEqual(s1[7].link, { copy: "in_p1", text: "in_p1" });
+  assert.equal(s1[2].cls, "pm-what", "a subscription's 'What' stays on the phone card");
   // the other accounts and states
   assert.deepEqual(V.who({ who: "deleted" }), { text: "deleted account" });
   assert.deepEqual(V.who({ who: "unknown" }), { text: "unknown account" });
   assert.deepEqual(V.status({ status: "part_refunded", refunded_cents: 1500, currency: "usd", kind: "donation" }), [{ text: "part refunded", cls: "bad", title: "$15.00 refunded" }]);
   assert.deepEqual(V.status({ status: "charged_back", kind: "donation" }), [{ text: "charged back", cls: "bad" }]);
+  assert.deepEqual(V.status({ status: "disputed", dispute: "open", dispute_open_cents: 2500, currency: "usd", kind: "donation" }),
+                   [{ text: "disputed", cls: "admin", title: "$25.00 on hold until the dispute is decided" }]);
+  assert.equal(V.who({ who: "account", account: "dave", anon: true }).chip, "gave anonymously");
   assert.deepEqual(V.status({ status: "not_counted", raw_status: "dust", kind: "donation" }), [{ text: "not counted · dust", cls: "" }]);
   assert.deepEqual(V.status({ status: "trial", kind: "subscription", sub_state: "cancelled" }), [{ text: "trial", cls: "" }, { text: "cancelled", cls: "" }]);
   assert.equal(V.money(123456, "eur"), "EUR 1,234.56");
@@ -307,7 +352,13 @@ test("view functions: tiles, the not-counted-yet line, months, needs a look, emp
     { currency: "usd", total: { n: 2, received: 3000, refunded: 500, charged_back: 1000, kept: 1500, disputes: 1, disputed: 700 },
       card: { kept: 1500 }, crypto: { kept: 0 }, donation: { kept: 1500 }, subscription: { kept: 0 } },
     { currency: "eur", total: { n: 1, received: 500, refunded: 0, charged_back: 0, kept: 500, disputes: 0, disputed: 0 } }] });
-  assert.equal(withEur.sub, "$30.00 received · $15.00 refunded or charged back · 1 open dispute");
+  assert.equal(withEur.sub, "$30.00 received · $15.00 refunded or charged back · 1 open dispute: $7.00 on hold", "what an open dispute holds back");
+  assert.equal(V.tile({ key: "all", label: "All time", currencies: [{ currency: "usd", total: { n: 1, received: 100, refunded: 0, charged_back: 0, kept: 100, disputes: 2, disputed: 0 },
+    card: { kept: 100 }, crypto: { kept: 0 }, donation: { kept: 100 }, subscription: { kept: 0 } }] }).sub, "$1.00 received · $0.00 refunded · 2 open disputes", "inquiries hold nothing");
+  assert.equal(V.gapLine({ unmatched: 0 }), "");
+  assert.equal(V.gapLine({ unmatched: 1 }), "1 card refund or dispute event from Stripe matched no payment the site recorded, so Kept doesn't subtract it: " +
+                                            "see \"Needs a look\" (last 90 days) and Stripe.");
+  assert.match(V.gapLine({ unmatched: 3 }), /^3 card refund or dispute events from Stripe matched no payment .* subtract them:/);
   assert.deepEqual(withEur.extra, ["EUR 5.00 kept (1)"]);
   assert.equal(V.pendingLine(t), "Received, not counted yet (crypto): 2 transfers, $2,010.00 - confirming, held for review or from a wallet nobody linked.");
   assert.equal(V.pendingLine({ pending: { n: 0, cents: 0 } }), "Received, not counted yet (crypto): none.");
@@ -322,9 +373,18 @@ test("view functions: tiles, the not-counted-yet line, months, needs a look, emp
   // empty states
   assert.equal(V.emptyText({ total: 0 }, V.fromSearch("")), "No payments yet. Card and crypto donations and card subscriptions show here as they arrive.");
   assert.equal(V.emptyText({ total: 0 }, V.fromSearch("?pm=crypto")), "Nothing matches these filters.");
+  assert.equal(V.emptyText({ total: 0 }, V.fromSearch(""), { n: 2, cents: 1200 }), "No counted payments yet. 2 crypto transfers arrived and aren't counted yet: see Pending.",
+               "only crypto waiting: never 'No payments yet'");
+  assert.equal(V.emptyText({ total: 0 }, V.fromSearch(""), { n: 1, cents: 100 }), "No counted payments yet. 1 crypto transfer arrived and isn't counted yet: see Pending.");
   assert.equal(V.STRIPE_OFF, "Card payments are switched off (STRIPE_ENABLED).");
   assert.equal(V.pageLine({ total: 73, page: 2, pages: 2, per: 50 }), "51–73 of 73 · page 2 of 2");
   assert.equal(V.pageLine({ total: 0 }), "");
+  // what the filtered rows add up to (next to the page line)
+  const l = await PAY.list({ q: "dave" });
+  assert.equal(V.sumsLine(l), "$59.99 received · $59.99 kept", "dave's $25 card donation, his $25 crypto one and his $9.99 invoice");
+  assert.equal(V.sumsLine({ sums: [] }), "");
+  assert.equal(V.sumsLine({ sums: [{ currency: "usd", received: 1000, kept: 900 }, { currency: "eur", received: 500, kept: 500 }] }),
+               "$10.00 received · $9.00 kept · EUR 5.00 received · EUR 5.00 kept");
 });
 
 test("view functions: the address keeps the filters (?pk &pm &ps &pf &pt &pq &pp); the API and the CSV get the same ones", () => {
@@ -339,4 +399,10 @@ test("view functions: the address keeps the filters (?pk &pm &ps &pf &pt &pq &pp
   assert.equal(V.apiUrl(d), "/api/admin/payments");
   assert.equal(V.filtered(d), false);
   assert.equal(V.addDays("2026-12-09", -29), "2026-11-10");
+  // a hand-edited address that isn't valid percent-encoding: that part is skipped, the page still starts
+  assert.deepEqual(V.fromSearch("?pq=100%&pk=donation&pp=2%E0%A4%A"), { kind: "donation", method: "", status: "counted", from: "", to: "", q: "", page: 1 });
+  // the totals on a later page only when asked (the page has none yet)
+  assert.equal(V.apiUrl({ page: 2 }, { totals: true }), "/api/admin/payments?page=2&totals=1");
+  assert.equal(V.apiUrl({ page: 1 }, { totals: true }), "/api/admin/payments", "page 1 always has them");
+  assert.equal(V.apiUrl({ page: 2 }, { totals: false }), "/api/admin/payments?page=2");
 });

@@ -8,20 +8,24 @@
 // SOURCES - one UNION ALL, each row the same shape (COLS below):
 //   a  donation_usd_log   card donations (via 'card', status 'credited'); donation_credits gives the refunds and the points,
 //                         donation_disputes the latest dispute state; a donation that gave points before donation_credits existed
-//                         has them on its reserve_claims "mint:donation" row (amount, meta.bonus); none = perks only
+//                         has them on its reserve_claims "mint:donation" row (amount, meta.bonus); none = perks only. The time is
+//                         when Stripe told the site it was paid (its stripe_events row), else when the checkout opened
 //   b  reserve_claims     card donations from before donation_usd_log existed ("don-..." mint:donation claims with a dollar
 //                         amount and no log row); "promofix-..." corrections and $0 claims are never donations
 //   c  crypto_payments    every stablecoin transfer, whatever its status (a credited one ALSO has a donation_usd_log row, via
-//                         'crypto' - that's why (a) reads 'card' only: nothing is counted twice). Coin amount = raw_amount / 1e6
-//                         (every accepted token has 6 decimals, cryptopay.js TOKENS)
+//                         'crypto' - that's why (a) reads 'card' only: nothing is counted twice; that row's over-a-limit flags are
+//                         read here, matched by the mint claim id, else by account + seen time + amount). Coin amount = raw_amount /
+//                         1e6 (every accepted token has 6 decimals, cryptopay.js TOKENS)
 //   d  premium_ledger     card subscriptions (via 'stripe', kind 'stripe' = one paid invoice): the amount and currency Stripe sent
 //                         (routing JSON), the tier and its pad / account, the subscription's state now (premium_subs)
+// Card refunds and disputes: donation_credits / donation_disputes for a donation that gave points (donationpromo.reverseDonation),
+// card_pay_refs / card_pay_disputes for every other card payment recorded since refund tracking began (stripebilling.js).
 // Every row then joins users: the account's name, "deleted account" (a finished deletion, or the deleted-account tombstone) or
 // "unknown account" (no users row); a crypto transfer from a wallet nobody linked shows its sending address instead.
 //
 // WHAT IT CAN'T SHOW (nothing stores it): Stripe's fees (amounts are gross), the payer's email / name / card country, refunds and
-// disputes of card donations that gave no points and of card subscriptions (they match no record), the exact time a card was
-// charged (card time = when the checkout opened), started-but-unpaid checkouts.
+// disputes of card payments that gave no points and were paid before refund tracking began (they match no record: "Needs a look"
+// lists them, and the totals count how many), started-but-unpaid checkouts.
 "use strict";
 const { getQuery, runQuery } = require("./dbUtils");
 const JF = require("./jackpotflows");
@@ -39,23 +43,31 @@ const STATUS_WORDS = Object.freeze({
   confirming: "confirming", held: "held for review", unclaimed: "received, no account", suspect: "needs a look",
   refunded_offsite: "refunded (off-site)", not_counted: "not counted",
 });
-// the status filter's groups (null = everything)
+// the status filter's groups (null = everything). A $0 trial invoice isn't a payment: it's under Everything only, like the totals
 const GROUPS = Object.freeze({
-  counted: ["paid", "trial", "refunded", "part_refunded", "disputed", "charged_back", "refunded_offsite"],
+  counted: ["paid", "refunded", "part_refunded", "disputed", "charged_back", "refunded_offsite"],
   refunds: ["refunded", "part_refunded", "disputed", "charged_back", "refunded_offsite"],
   pending: ["confirming", "held", "unclaimed", "suspect"],
   not_counted: ["not_counted"],
   all: null,
 });
-// in the totals: received (and counted); trial invoices are $0 and aren't payments
-const IN_TOTALS = new Set(["paid", "refunded", "part_refunded", "disputed", "charged_back", "refunded_offsite"]);
+// in the totals: received (and counted) - the same set as the default "Counted" list
+const IN_TOTALS = new Set(GROUPS.counted);
 const NOT_YET = new Set(["confirming", "held", "unclaimed"]);    // crypto that arrived but isn't counted yet
 const HOLD_WORDS = Object.freeze({ max: "over the per-transfer maximum", daily_limit: "over the member's daily limit",
                                    global_daily_limit: "over today's global donation cap" });
 const TIER_NAMES = Object.freeze({ prime_time: "Prime Time", prime_plus: "Prime Time Plus", season_pass: "Season Pass" });
 // Stripe event outcomes that are the normal path (stripebilling.js handleEvent); anything else is listed under "Needs a look"
 const OK_OUTCOMES = new Set(["donation-credited", "donation-perks", "donation-dup", "extended", "extended-over-cap", "already", "upgraded", "dup",
-                             "linked", "hold-released"]);
+                             "linked", "hold-released", "already-unlinked", "card-refund", "card-dispute", "card-inquiry", "card-dispute-won",
+                             "card-dispute-lost"]);
+// events the site gets as a matter of course and has nothing to do with ("ignored"): a new subscription (its invoice is what
+// counts), a renewal or a trial ending, an unpaid checkout timing out, and a dispute's follow-ups (its created / closed events are
+// what the site applies - or lists here when they match no payment). An ignored refund, dispute or unknown type IS listed.
+const ROUTINE_IGNORED = Object.freeze(["customer.subscription.created", "customer.subscription.updated", "checkout.session.expired",
+                                       "charge.dispute.updated", "charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated"]);
+// a card refund or dispute the site couldn't match to any payment (stripebilling.js leaves those "ignored")
+const REVERSAL_TYPES = Object.freeze(["charge.refunded", "charge.dispute.created", "charge.dispute.closed"]);
 const ALERT_MODES = ["off", "inbox", "inbox_telegram"];
 const ALERT_MAX = 12;                          // alerts an hour (inbox mode here; opsalerts has the same limit for Telegram)
 
@@ -64,13 +76,13 @@ async function schema() {
   const tables = new Set((await getQuery("SELECT name FROM sqlite_master WHERE type = 'table'")).map((r) => r.name));
   const cols = async (t) => (tables.has(t) ? new Set((await getQuery(`SELECT name FROM pragma_table_info('${t}')`)).map((r) => r.name)) : new Set());
   return { tables, users: await cols("users"), claims: await cols("reserve_claims"), crypto: await cols("crypto_payments"),
-           log: await cols("donation_usd_log") };
+           log: await cols("donation_usd_log"), ledger: await cols("premium_ledger") };
 }
 
 // every source selects these, in this order (UNION ALL takes the first SELECT's names)
 const COLS = ["ref", "at_ms", "kind", "method", "user_id", "wallet", "tier", "target", "target_label", "target_gone", "cents", "currency",
-              "coin_raw", "coin", "chain", "tx", "ext_ref", "refunded_cents", "lost_cents", "dispute", "open_dispute_cents", "pts_donor",
-              "pts_bonus", "raw_status", "hold_reason", "over_limit", "over_global", "sub_state", "sub_through"];
+              "coin_raw", "coin", "chain", "tx", "ext_ref", "pi", "refunded_cents", "lost_cents", "dispute", "open_dispute_cents", "pts_donor",
+              "pts_bonus", "raw_status", "hold_reason", "over_limit", "over_global", "sub_state", "sub_through", "anon"];
 const select = (map, from) => "SELECT " + COLS.map((c) => `${map[c] === undefined ? "NULL" : map[c]} AS ${c}`).join(", ") + " " + from;
 const jx = (col, path) => `(CASE WHEN json_valid(${col}) THEN json_extract(${col}, '${path}') END)`;
 
@@ -80,52 +92,78 @@ function goneSql(H, a) {
   const tomb = H.users.has("archived_at") && H.users.has("displayname") ? `(${a}.archived_at IS NOT NULL AND ${a}.displayname = 'Deleted user')` : "0";
   return `(CASE WHEN ${a}.userId IS NULL THEN 0 WHEN ${done} OR ${tomb} THEN 1 ELSE 0 END)`;
 }
-/** the dispute columns of a card donation's ref */
-function disputeCols(H, ref) {
-  if (!H.tables.has("donation_disputes")) return { lost_cents: "0", dispute: "NULL", open_dispute_cents: "0" };
+/**
+ * The refund and dispute columns of a card payment by its ref: donation_credits / donation_disputes (a donation that gave points)
+ * and card_pay_refs / card_pay_disputes (stripebilling.js: any other card payment recorded since refund tracking began). Refunds are
+ * Stripe's cumulative figure (the larger of the two records); disputes one list from both tables. dcRefunded = the donation_credits
+ * column when the source joins it.
+ */
+function reversalCols(H, ref, dcRefunded) {
+  const cpr = H.tables.has("card_pay_refs");
+  const refunded = `MAX(${dcRefunded || "0"}, ${cpr ? `COALESCE((SELECT MAX(cr.refunded_cents) FROM card_pay_refs cr WHERE cr.ref = ${ref}), 0)` : "0"})`;
+  const parts = [["donation_disputes", "dd"], ["card_pay_disputes", "cd"]].filter(([t]) => H.tables.has(t))
+    .map(([t, a]) => `SELECT ${a}.id AS id, ${a}.state AS state, ${a}.cents AS cents, COALESCE(${a}.updated, ${a}.opened, 0) AS at FROM ${t} ${a} WHERE ${a}.ref = ${ref}`);
+  if (!parts.length) return { refunded_cents: refunded, lost_cents: "0", dispute: "NULL", open_dispute_cents: "0" };
+  const D = `(${parts.join(" UNION ALL ")})`;
   return {
-    lost_cents: `COALESCE((SELECT SUM(dd.cents) FROM donation_disputes dd WHERE dd.ref = ${ref} AND dd.state = 'lost'), 0)`,
-    dispute: `(SELECT dd.state FROM donation_disputes dd WHERE dd.ref = ${ref} ORDER BY COALESCE(dd.updated, dd.opened, 0) DESC, dd.rowid DESC LIMIT 1)`,
-    open_dispute_cents: `COALESCE((SELECT SUM(dd.cents) FROM donation_disputes dd WHERE dd.ref = ${ref} AND dd.state IN ('open', 'inquiry')), 0)`,
+    refunded_cents: refunded,
+    lost_cents: `COALESCE((SELECT SUM(d.cents) FROM ${D} d WHERE d.state = 'lost'), 0)`,
+    dispute: `(SELECT d.state FROM ${D} d ORDER BY d.at DESC, d.id DESC LIMIT 1)`,
+    // an open dispute: Stripe has taken the funds back until it's decided (an inquiry moves none)
+    open_dispute_cents: `COALESCE((SELECT SUM(d.cents) FROM ${D} d WHERE d.state = 'open'), 0)`,
   };
 }
+/** the payment_intent of a card payment by its ref (to find it by a pi_ id) */
+const piOf = (H, ref, dcPi) => `COALESCE(${dcPi || "NULL"}, ${H.tables.has("card_pay_refs") ? `(SELECT cr.pi FROM card_pay_refs cr WHERE cr.ref = ${ref} LIMIT 1)` : "NULL"})`;
 
 function sources(H) {
   const out = [];
   const hasCredits = H.tables.has("donation_credits");
   const hasClaims = H.tables.has("reserve_claims");
   const meta = H.claims.has("meta");
+  const hasLog = H.tables.has("donation_usd_log");
   // a) card donations
-  if (H.tables.has("donation_usd_log")) {
+  if (hasLog) {
     const joins = (hasCredits ? " LEFT JOIN donation_credits dc ON dc.ref = l.ref" : "") +
                   (hasClaims ? " LEFT JOIN reserve_claims rc ON rc.claimId = l.ref AND rc.flow = 'mint:donation'" : "");
+    // when Stripe told the site (the webhook's event: ref "don-<event id>"); the log's paid_at is when the checkout opened
+    const at = H.tables.has("stripe_events")
+      ? "COALESCE((SELECT se.received FROM stripe_events se WHERE l.ref LIKE 'don-%' AND se.id = substr(l.ref, 5)), l.paid_at)" : "l.paid_at";
     out.push(select({
-      ref: "l.ref", at_ms: "l.paid_at", kind: "'donation'", method: "'card'", user_id: "l.user_id", cents: "l.usd_cents", currency: "'usd'",
-      ext_ref: "l.session", refunded_cents: hasCredits ? "COALESCE(dc.refunded_cents, 0)" : "0", ...disputeCols(H, "l.ref"),
+      ref: "l.ref", at_ms: at, kind: "'donation'", method: "'card'", user_id: "l.user_id", cents: "l.usd_cents", currency: "'usd'",
+      ext_ref: "l.session", pi: piOf(H, "l.ref", hasCredits ? "dc.payment_intent" : null),
+      ...reversalCols(H, "l.ref", hasCredits ? "COALESCE(dc.refunded_cents, 0)" : null),
       pts_donor: `COALESCE(${hasCredits ? "dc.pat" : "NULL"}, ${hasClaims ? "rc.amount" : "NULL"}, 0)`,
       pts_bonus: `COALESCE(${hasCredits ? "dc.bonus" : "NULL"}, ${hasClaims && meta ? jx("rc.meta", "$.bonus") : "NULL"}, 0)`,
-      over_limit: H.log.has("over_limit") ? "l.over_limit" : "0", over_global: H.log.has("over_global") ? "l.over_global" : "0",
+      over_limit: H.log.has("over_limit") ? "l.over_limit" : "0", over_global: H.log.has("over_global") ? "l.over_global" : "0", anon: "0",
     }, `FROM donation_usd_log l${joins} WHERE l.via = 'card' AND l.status = 'credited'`));
   }
   // b) card donations from before the log: "don-" claims with dollars and no log row
   if (hasClaims && meta) {
     const usd = `CAST(${jx("c.meta", "$.usd_cents")} AS INTEGER)`;
-    const noLog = H.tables.has("donation_usd_log") ? " AND NOT EXISTS (SELECT 1 FROM donation_usd_log l2 WHERE l2.ref = c.claimId)" : "";
+    const noLog = hasLog ? " AND NOT EXISTS (SELECT 1 FROM donation_usd_log l2 WHERE l2.ref = c.claimId)" : "";
     out.push(select({
       ref: "c.claimId", at_ms: "CAST(strftime('%s', c.created) AS INTEGER) * 1000", kind: "'donation'", method: "'card'", user_id: "c.userId",
-      cents: usd, currency: "'usd'", refunded_cents: hasCredits ? "COALESCE(dc.refunded_cents, 0)" : "0", ...disputeCols(H, "c.claimId"),
-      pts_donor: "COALESCE(c.amount, 0)", pts_bonus: `COALESCE(${jx("c.meta", "$.bonus")}, 0)`, over_limit: "0", over_global: "0",
+      cents: usd, currency: "'usd'", pi: piOf(H, "c.claimId", hasCredits ? "dc.payment_intent" : null),
+      ...reversalCols(H, "c.claimId", hasCredits ? "COALESCE(dc.refunded_cents, 0)" : null),
+      pts_donor: "COALESCE(c.amount, 0)", pts_bonus: `COALESCE(${jx("c.meta", "$.bonus")}, 0)`, over_limit: "0", over_global: "0", anon: "0",
     }, `FROM reserve_claims c${hasCredits ? " LEFT JOIN donation_credits dc ON dc.ref = c.claimId" : ""}
         WHERE c.flow = 'mint:donation' AND c.claimId LIKE 'don-%' AND COALESCE(${usd}, 0) > 0${noLog}`));
   }
-  // c) crypto: every transfer seen
+  // c) crypto: every transfer seen. A counted one's over-a-limit flags are on its donation_usd_log row (via 'crypto', ref = the
+  // mint claim id "cdon-<sha256 of the transfer id>"): matched by crypto_payments.claim_id, or - a perks-only one has no claim
+  // id - by the same account, seen time and amount, which settle() writes to both rows from the same transfer
   if (H.tables.has("crypto_payments")) {
+    const flag = (col) => (hasLog && H.log.has(col) && H.crypto.has("claim_id")
+      ? `(CASE WHEN p.status = 'credited' THEN COALESCE((SELECT MAX(lf.${col}) FROM donation_usd_log lf WHERE lf.via = 'crypto' AND lf.status = 'credited'
+           AND (lf.ref = p.claim_id OR (p.claim_id IS NULL AND lf.user_id = p.user_id AND lf.paid_at = p.seen AND lf.usd_cents = p.usd_cents))), 0) ELSE 0 END)`
+      : "0");
     out.push(select({
       ref: "p.id", at_ms: "p.seen", kind: "'donation'", method: "'crypto'", user_id: "p.user_id", wallet: "p.src_addr", cents: "p.usd_cents",
       currency: "'usd'", coin_raw: "p.raw_amount", coin: "p.token", chain: "p.chain", tx: "p.tx",
       refunded_cents: "CASE WHEN p.status = 'refunded' THEN p.usd_cents ELSE 0 END", lost_cents: "0", open_dispute_cents: "0",
       pts_donor: "p.pat", pts_bonus: "p.bonus", raw_status: "p.status", hold_reason: H.crypto.has("hold_reason") ? "p.hold_reason" : "NULL",
-      over_limit: "0", over_global: "0",
+      over_limit: flag("over_limit"), over_global: flag("over_global"), anon: "0",
     }, "FROM crypto_payments p"));
   }
   // d) card subscriptions: one paid invoice each
@@ -139,10 +177,11 @@ function sources(H) {
       target_gone: users ? goneSql(H, "tu") : "0",
       cents: `CAST(COALESCE(${jx("g.routing", "$.amount_paid")}, 0) AS INTEGER)`,
       currency: `LOWER(COALESCE(${jx("g.routing", "$.currency")}, 'usd'))`,
-      ext_ref: "CASE WHEN g.ref LIKE 'stripe:%' THEN substr(g.ref, 8) ELSE g.ref END",
-      refunded_cents: "0", lost_cents: "0", open_dispute_cents: "0", over_limit: "0", over_global: "0",
+      ext_ref: "CASE WHEN g.ref LIKE 'stripe:%' THEN substr(g.ref, 8) ELSE g.ref END", pi: piOf(H, "g.ref", null),
+      ...reversalCols(H, "g.ref", null), over_limit: "0", over_global: "0",
       sub_state: subs ? "CASE WHEN ps.id IS NULL THEN NULL WHEN ps.stripe_sub IS NULL THEN 'cancelled' ELSE 'active' END" : "NULL",
       sub_through: subs ? "ps.stripe_through" : "NULL",
+      anon: H.ledger.has("anon") ? "COALESCE(g.anon, 0)" : "0",     // only points rows set it today; carried in case a card one ever does
     }, `FROM premium_ledger g${subs ? " LEFT JOIN premium_subs ps ON ps.id = g.sub_id" : ""}
         ${pads ? `LEFT JOIN rooms_registry rr ON g.tier IN ('prime_time', 'prime_plus') AND rr.room_id = g.target` : ""}
         ${users ? "LEFT JOIN users tu ON g.tier = 'season_pass' AND tu.userId = g.target" : ""}
@@ -151,12 +190,12 @@ function sources(H) {
   return out;
 }
 
-// the status code from a row's stored state (crypto: its status; card: refunds and the latest dispute; subscriptions: paid / trial)
+// the status code from a row's stored state (crypto: its status; a $0 subscription invoice: a trial; card: refunds and the latest dispute)
 const STATUS_SQL = `(CASE
   WHEN s.method = 'crypto' THEN (CASE s.raw_status WHEN 'credited' THEN 'paid' WHEN 'pending' THEN 'confirming' WHEN 'verifying' THEN 'confirming'
     WHEN 'final' THEN 'confirming' WHEN 'held' THEN 'held' WHEN 'unclaimed' THEN 'unclaimed' WHEN 'suspect' THEN 'suspect'
     WHEN 'refunded' THEN 'refunded_offsite' ELSE 'not_counted' END)
-  WHEN s.kind = 'subscription' THEN (CASE WHEN COALESCE(s.cents, 0) > 0 THEN 'paid' ELSE 'trial' END)
+  WHEN s.kind = 'subscription' AND COALESCE(s.cents, 0) <= 0 THEN 'trial'
   WHEN s.dispute = 'lost' THEN 'charged_back'
   WHEN s.cents > 0 AND s.refunded_cents >= s.cents THEN 'refunded'
   WHEN s.dispute IN ('open', 'inquiry') THEN 'disputed'
@@ -200,10 +239,15 @@ function whereOf(o) {
   if (o.from) { w.push("x.at_ms >= ?"); a.push(JF.nyMidnight(o.from)); }
   if (o.to) { w.push("x.at_ms < ?"); a.push(JF.nyMidnight(JF.nextDay(o.to))); }
   if (o.q) {
-    const like = "%" + likeEsc(o.q) + "%";
+    const like = "%" + likeEsc(o.q) + "%", start = likeEsc(o.q) + "%";
     const or = ["(x.gone = 0 AND (x.username LIKE ? ESCAPE '\\' OR x.displayname LIKE ? ESCAPE '\\'))"];
     a.push(like, like);
-    if (o.q.length >= 6) { or.push("x.wallet LIKE ? ESCAPE '\\'"); a.push(likeEsc(o.q) + "%"); }   // a sending address, from its start
+    if (o.q.length >= 6) {
+      // a sending address from its start - never a deleted account's (its wallet may be someone else's now); a reference from its
+      // start: the Stripe one the list shows (cs_ / in_), the payment_intent (pi_), a transaction hash
+      or.push("(x.gone = 0 AND x.wallet LIKE ? ESCAPE '\\')", "x.ext_ref LIKE ? ESCAPE '\\'", "x.pi LIKE ? ESCAPE '\\'", "x.tx LIKE ? ESCAPE '\\'");
+      a.push(start, start, start, start);
+    }
     w.push("(" + or.join(" OR ") + ")");
   }
   return { sql: w.length ? "WHERE " + w.join(" AND ") : "", args: a };
@@ -234,8 +278,15 @@ function whatOf(r) {
   return target ? tier + " · " + target : tier;
 }
 const n0 = (v) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : 0; };
-function present(r) {
+/** a row's received / refunded / charged back / kept cents (refunds first, a chargeback on what's left: never below 0) */
+function split(r) {
   const cents = n0(r.cents);
+  const ref = Math.max(0, Math.min(cents, n0(r.refunded_cents)));
+  const cb = Math.max(0, Math.min(cents - ref, n0(r.lost_cents)));
+  return { cents, ref, cb, kept: cents - ref - cb };
+}
+function present(r) {
+  const S = split(r);
   const who = r.user_id == null || r.user_id === ""
     ? (r.method === "crypto" && r.wallet ? "wallet" : "unknown")
     : !r.u_found ? "unknown" : Number(r.gone) ? "deleted" : "account";
@@ -245,13 +296,14 @@ function present(r) {
   return {
     ref: String(r.ref), at: n0(r.at_ms), kind: r.kind, method: r.method, status: r.status, status_word: STATUS_WORDS[r.status] || String(r.status),
     raw_status: r.method === "crypto" ? r.raw_status : null, hold_reason: r.hold_reason || null,
-    who, account: who === "account" ? r.username : null, wallet: r.method === "crypto" ? r.wallet || null : null,
-    listed: who === "account" && Number(r.listed) === 1,
+    // the sending address only where it's the payer's only name (a wallet nobody linked): never a named or deleted account's
+    who, account: who === "account" ? r.username : null, wallet: who === "wallet" ? r.wallet || null : null,
+    listed: who === "account" && Number(r.listed) === 1, anon: Number(r.anon) === 1,
     what: whatOf(r), tier: r.tier || null,
-    cents, currency: String(r.currency || "usd").toLowerCase(),
+    cents: S.cents, currency: String(r.currency || "usd").toLowerCase(),
     coin_amount: r.method === "crypto" ? coinAmount(r.coin_raw) : null, coin: r.coin || null, chain: r.chain || null,
     chain_name: ch ? ch.name : null, explorer: ch && ch.explorer && r.tx ? ch.explorer + r.tx : null,
-    refunded_cents: Math.min(cents, n0(r.refunded_cents)), charged_back_cents: Math.min(cents, n0(r.lost_cents)),
+    refunded_cents: S.ref, charged_back_cents: Math.min(S.cents, n0(r.lost_cents)), kept_cents: IN_TOTALS.has(r.status) ? S.kept : null,
     dispute: r.dispute || "none", dispute_open_cents: n0(r.open_dispute_cents),
     points: counted ? ((donor || 0) > 0 || (bonus || 0) > 0 ? "points" : "perks") : null,
     pts_donor: counted ? donor || 0 : null, pts_bonus: counted ? bonus || 0 : null,
@@ -268,35 +320,47 @@ async function rowsWhere(where, args, tail = "", targs = []) {
   if (!base) return [];
   return getQuery(`SELECT * FROM (${base}) x ${where} ${tail}`, [...args, ...targs]);
 }
-/** One page of payments, newest first. -> {rows, page, pages, total, per} */
+const cell = () => ({ n: 0, received: 0, refunded: 0, charged_back: 0, kept: 0, disputes: 0, disputed: 0 });
+function addTo(c, r) {
+  const S = split(r);
+  c.n += 1; c.received += S.cents; c.refunded += S.ref; c.charged_back += S.cb; c.kept += S.kept;
+  if (r.dispute === "open" || r.dispute === "inquiry") { c.disputes += 1; c.disputed += n0(r.open_dispute_cents); }
+}
+const byCur = (a, b) => (a.currency === "usd" ? -1 : b.currency === "usd" ? 1 : a.currency < b.currency ? -1 : 1);
+/**
+ * One page of payments, newest first. -> {rows, page, pages, total, per, filters, sums}; sums = what the filtered rows that count
+ * (the totals' set) add up to, per currency: [{currency, n, received, refunded, charged_back, kept, ...}]
+ */
 async function list(opts = {}) {
   const o = options(opts);
   const H = await schema();
   const base = baseSql(H);
-  if (!base) return { rows: [], page: 1, pages: 1, total: 0, per: PER, filters: o };
+  if (!base) return { rows: [], page: 1, pages: 1, total: 0, per: PER, filters: o, sums: [] };
   const W = whereOf(o);
   const total = n0(((await getQuery(`SELECT COUNT(*) AS n FROM (${base}) x ${W.sql}`, W.args))[0] || {}).n);
   const pages = Math.max(1, Math.ceil(total / PER));
   const page = Math.min(o.page, pages);
   const rows = await getQuery(`SELECT * FROM (${base}) x ${W.sql} ORDER BY x.at_ms DESC, x.ref DESC LIMIT ? OFFSET ?`, [...W.args, PER, (page - 1) * PER]);
-  return { rows: rows.map(present), page, pages, total, per: PER, filters: { ...o, page } };
+  const inT = [...IN_TOTALS];
+  const counted = await getQuery(`SELECT x.currency, x.cents, x.refunded_cents, x.lost_cents, x.dispute, x.open_dispute_cents FROM (${base}) x
+                                  ${W.sql ? W.sql + " AND" : "WHERE"} x.status IN (${inT.map(() => "?").join(", ")})`, [...W.args, ...inT]);
+  const cur = new Map();
+  for (const r of counted) {
+    const k = String(r.currency || "usd").toLowerCase();
+    if (!cur.has(k)) cur.set(k, { currency: k, ...cell() });
+    addTo(cur.get(k), r);
+  }
+  return { rows: rows.map(present), page, pages, total, per: PER, filters: { ...o, page }, sums: [...cur.values()].sort(byCur) };
 }
 
-const cell = () => ({ n: 0, received: 0, refunded: 0, charged_back: 0, kept: 0, disputes: 0, disputed: 0 });
-function addTo(c, r) {
-  const cents = n0(r.cents);
-  const ref = Math.min(cents, n0(r.refunded_cents));
-  const cb = Math.min(cents - ref, n0(r.lost_cents));
-  c.n += 1; c.received += cents; c.refunded += ref; c.charged_back += cb; c.kept += cents - ref - cb;
-  if (r.dispute === "open" || r.dispute === "inquiry") { c.disputes += 1; c.disputed += n0(r.open_dispute_cents); }
-}
 const daysBack = (day, n) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10); };
-const byCur = (a, b) => (a.currency === "usd" ? -1 : b.currency === "usd" ? 1 : a.currency < b.currency ? -1 : 1);
 /**
  * Totals for Today / 7 days / 30 days / All time (New York days, like the econ flows page), each per currency, then by method and
- * by kind; crypto that arrived but isn't counted yet; and a by-month table (New York months).
+ * by kind; crypto that arrived but isn't counted yet; how many card refunds / disputes matched no payment (not subtracted); and a
+ * by-month table (New York months).
  */
 async function totals(now = clock()) {
+  const H = await schema();
   const today = JF.nyDay(now);
   const RANGES = [["today", "Today", today], ["d7", "7 days", daysBack(today, 6)], ["d30", "30 days", daysBack(today, 29)], ["all", "All time", null]];
   const rows = await rowsWhere("", [], "", []);
@@ -319,10 +383,16 @@ async function totals(now = clock()) {
     if (!months.has(mk)) months.set(mk, { month, currency: cur, ...cell() });
     addTo(months.get(mk), r);
   }
+  let unmatched = 0;
+  if (H.tables.has("stripe_events")) {
+    unmatched = n0(((await getQuery(`SELECT COUNT(*) AS n FROM stripe_events WHERE outcome = 'ignored' AND type IN (${REVERSAL_TYPES.map(() => "?").join(", ")})`,
+                                    [...REVERSAL_TYPES]))[0] || {}).n);
+  }
   return {
     today,
     ranges: ranges.map((R) => ({ key: R.key, label: R.label, from_day: R.from_day, currencies: [...R.cur.values()].sort(byCur) })),
     pending,
+    unmatched,
     months: [...months.values()].sort((a, b) => (a.month === b.month ? byCur(a, b) : a.month < b.month ? 1 : -1)),
   };
 }
@@ -330,6 +400,8 @@ async function totals(now = clock()) {
 /** A Stripe event outcome -> a plain-English line for the admin. */
 function eventLine(type, outcome) {
   const t = String(type || ""), o = String(outcome || "");
+  const noMatch = "it matches no payment the site recorded (a donation that gave no points or a subscription, paid before refund tracking began, " +
+                  "or a payment made outside the site), so it isn't subtracted from Kept: look it up in Stripe.";
   if (o === "unknown-subscription") return "A card subscription at Stripe that the site can't match: look it up in Stripe.";
   if (o === "failed-noted") return "A card subscription payment failed. Stripe tries again over the next days; the member was told if the site knows who it is.";
   if (o === "unlinked") return "A card subscription ended at Stripe (cancelled or unpaid). Its paid time runs out; nothing else changes.";
@@ -340,8 +412,8 @@ function eventLine(type, outcome) {
   if (o === "donation-zero") return "A $0 card donation: nothing was counted.";
   if (o === "donation-refund") return "A card donation that gave points was refunded: the list shows it as refunded.";
   if (/^donation-(dispute|inquiry)/.test(o)) return "A card donation that gave points was disputed (or a dispute closed): the list shows its state.";
-  if (o === "ignored" && /^charge\.refunded$/.test(t)) return "A card refund that matches no points donation (a perks-only donation or a subscription): the page can't tell which payment; look it up in Stripe.";
-  if (o === "ignored" && /^charge\.dispute\./.test(t)) return "A card dispute that matches no points donation (a perks-only donation or a subscription): the page can't tell which payment; look it up in Stripe.";
+  if (o === "ignored" && /^charge\.refunded$/.test(t)) return "A card refund: " + noMatch;
+  if (o === "ignored" && /^charge\.dispute\./.test(t)) return "A card dispute: " + noMatch;
   if (o === "ignored" && /^customer\.subscription\./.test(t)) return "A card subscription change at Stripe that the site didn't act on: look it up in Stripe.";
   if (o === "ignored") return "A Stripe event the site didn't act on.";
   if (!o) return "A Stripe event the site hasn't finished handling (it may have failed): look it up in Stripe.";
@@ -358,16 +430,36 @@ async function attention(now = clock()) {
   let stripe = [];
   if (H.tables.has("stripe_events")) {
     const ok = [...OK_OUTCOMES];
-    stripe = (await getQuery(`SELECT id, type, outcome, received FROM stripe_events WHERE received >= ? AND (outcome IS NULL OR outcome NOT IN (${ok.map(() => "?").join(", ")}))
-                              ORDER BY received DESC LIMIT 100`, [since, ...ok]))
+    const q = (list) => list.map(() => "?").join(", ");
+    stripe = (await getQuery(`SELECT id, type, outcome, received FROM stripe_events WHERE received >= ?
+                                AND (outcome IS NULL OR (outcome NOT IN (${q(ok)}) AND NOT (outcome = 'ignored' AND type IN (${q(ROUTINE_IGNORED)}))))
+                              ORDER BY received DESC LIMIT 100`, [since, ...ok, ...ROUTINE_IGNORED]))
       .map((e) => ({ id: e.id, type: e.type, outcome: e.outcome || null, at: n0(e.received), line: eventLine(e.type, e.outcome) }));
   }
   return { crypto, flagged, stripe, days: ATTN_DAYS };
 }
 
+// ── times ──
+const TZ = "America/New_York";
+const etFmt = new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const nyParts = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+                                                    second: "2-digit", hourCycle: "h23" });
+/** ms -> "Dec 9, 2026, 10:00 AM ET" (the page's own format: public/js/admin-payments.js when()) */
+function etText(ms) {
+  const d = new Date(n0(ms));
+  if (!n0(ms) || Number.isNaN(d.getTime())) return "";
+  return etFmt.format(d).replace(/[\u202f\u00a0]/g, " ") + " ET";
+}
+/** ms -> "2026-12-09 10:00:00" in New York (the CSV's when_ny) */
+function nyStamp(ms) {
+  const p = {};
+  for (const x of nyParts.formatToParts(new Date(n0(ms)))) p[x.type] = x.value;
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
+
 // ── CSV ──
-const CSV_COLS = ["when_utc", "kind", "method", "account", "what", "amount", "currency", "coin_amount", "coin", "chain", "status", "refunded",
-                  "dispute", "points_to_donor", "bonus_points", "ref"];
+const CSV_COLS = ["when_utc", "when_ny", "kind", "method", "account", "what", "amount", "currency", "coin_amount", "coin", "chain", "status", "refunded",
+                  "charged_back", "kept", "dispute", "points_to_donor", "bonus_points", "stripe_ref", "ref"];
 /** one cell: a spreadsheet never runs it as a formula (a leading = + - @ tab or CR gets a '), then quoted if it needs to be */
 function csvCell(v) {
   let s = v == null ? "" : String(v);
@@ -391,10 +483,11 @@ async function csv(opts = {}) {
   const lines = [CSV_COLS.join(",")];
   for (const p of rows) {
     const status = p.status_word + (p.status === "not_counted" && p.raw_status ? " (" + p.raw_status + ")" : "");
+    const cb = Math.min(p.cents - p.refunded_cents, p.charged_back_cents);
     lines.push([
-      new Date(p.at).toISOString().replace(/\.\d{3}Z$/, "Z"), p.kind, p.method, accountLabel(p), p.what, dollars(p.cents), p.currency,
-      p.coin_amount || "", p.coin || "", p.chain_name || "", status, dollars(p.refunded_cents + p.charged_back_cents),
-      p.dispute, p.pts_donor == null ? "" : p.pts_donor, p.pts_bonus == null ? "" : p.pts_bonus, p.ref,
+      new Date(p.at).toISOString().replace(/\.\d{3}Z$/, "Z"), nyStamp(p.at), p.kind, p.method, accountLabel(p), p.what, dollars(p.cents), p.currency,
+      p.coin_amount || "", p.coin || "", p.chain_name || "", status, dollars(p.refunded_cents), dollars(cb), p.kept_cents == null ? "" : dollars(p.kept_cents),
+      p.dispute, p.pts_donor == null ? "" : p.pts_donor, p.pts_bonus == null ? "" : p.pts_bonus, p.ext_ref || "", p.ref,
     ].map(csvCell).join(","));
   }
   return { text: "\ufeff" + lines.join("\r\n") + "\r\n", rows: rows.length, capped };
@@ -409,13 +502,16 @@ function init() {
   }
   return ready;
 }
-/** -> {alerts: "off" | "inbox" | "inbox_telegram", updated, actor}; off unless an admin turned it on */
-async function getSettings() {
-  await init();
-  const r = (await getQuery("SELECT value, updated, actor FROM payments_settings WHERE key = 'alerts'"))[0];
+function readSettings(r) {
   let v = "off";
   try { v = r ? JSON.parse(r.value) : "off"; } catch (e) { v = "off"; }
-  return { alerts: ALERT_MODES.includes(v) ? v : "off", updated: r ? n0(r.updated) || null : null, actor: r ? r.actor || null : null };
+  const updated = r ? n0(r.updated) || null : null;
+  return { alerts: ALERT_MODES.includes(v) ? v : "off", updated, actor: r ? r.actor || null : null, when: updated ? etText(updated) : null };
+}
+/** -> {alerts: "off" | "inbox" | "inbox_telegram", updated, actor, when (New York time)}; off unless an admin turned it on */
+async function getSettings() {
+  await init();
+  return readSettings((await getQuery("SELECT value, updated, actor FROM payments_settings WHERE key = 'alerts'"))[0]);
 }
 /** Admin: set the alert switch (audited). admin = {userId, username}. Throws {refuse} on a bad value. */
 async function setSettings(admin, b = {}) {
@@ -424,8 +520,9 @@ async function setSettings(admin, b = {}) {
   await init();
   const AA = require("./adminaudit");
   await AA.init();                             // before the transaction (never a memoized init inside one)
-  const before = (await getSettings()).alerts;
   await require("./dbUtils").tx(async () => {
+    // "before" read inside the transaction: two flips at once audit what each really replaced
+    const before = readSettings((await getQuery("SELECT value, updated, actor FROM payments_settings WHERE key = 'alerts'"))[0]).alerts;
     await runQuery(`INSERT INTO payments_settings (key, value, updated, actor) VALUES ('alerts', ?, ?, ?)
                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated = excluded.updated, actor = excluded.actor`,
                    [JSON.stringify(v), clock(), admin.username || admin.userId || null]);
@@ -442,7 +539,7 @@ const shortAddr = (a) => (a && a.length > 12 ? a.slice(0, 4) + "…" + a.slice(-
 /**
  * A payment just landed: tell the admins, if the switch says so. Fire and forget from the rails AFTER their transaction committed
  * (never awaited by a webhook). p = {ref, kind: donation|subscription, method: card|crypto, cents, currency, userId | wallet,
- * held?, coin_amount?, coin?, chain?, tier?}. -> {sent, mode}
+ * held?, unclaimed? (crypto from a wallet nobody linked), coin_amount?, coin?, chain?, tier?}. -> {sent, mode}
  */
 async function alertNew(p = {}) {
   const mode = (await getSettings()).alerts;
@@ -457,7 +554,8 @@ async function alertNew(p = {}) {
   const amt = p.method === "crypto" && p.coin_amount && p.coin
     ? `${p.coin_amount} ${p.coin}${p.chain ? " (" + (chainInfo(p.chain).name || p.chain) + ")" : ""}` : money(p.cents, p.currency);
   const what = p.kind === "subscription" ? "subscription" + (TIER_NAMES[p.tier] ? " (" + TIER_NAMES[p.tier] + ")" : "") : "donation";
-  const title = p.held ? `💵 Crypto donation held for review: ${amt}` : `💵 New ${what}: ${amt}${p.method === "card" ? " by card" : ""}`;
+  const title = p.unclaimed ? `💵 Crypto received from an unlinked wallet: ${amt}`
+    : p.held ? `💵 Crypto donation held for review: ${amt}` : `💵 New ${what}: ${amt}${p.method === "card" ? " by card" : ""}`;
   const body = (who ? who + " · " : "") + "/admin/payments";
   if (mode === "inbox_telegram") {
     const r = await require("./opsalerts").alert({ source: "payments", ref, title, body });
@@ -489,17 +587,19 @@ function register(app, { addUser }) {
     if (!SP.can(me, "payments.view")) { res.status(403).json({ ok: false, error: "Admins only." }); return null; }
     return { userId: me.userId, username: me.username };
   }
+  // the totals come with page 1, and whenever the page asks (totals=1: it opened on a later page and has none yet)
   app.get("/api/admin/payments", addUser, async (req, res) => {
     head(res);
     try {
       if (!(await viewer(req, res))) return;
-      const o = options(req.query || {});
+      const q = req.query || {};
+      const o = options(q);
       const out = { ok: true, list: await list(o), attention: await attention(), stripe: stripeOn() };
-      if (out.list.page === 1) out.totals = await totals();
+      if (out.list.page === 1 || q.totals === "1") out.totals = await totals();
       res.json(out);
     } catch (e) {
       console.error("[payments]", e.message);
-      res.status(500).json({ ok: false, error: "failed" });
+      res.status(500).json({ ok: false, error: "Couldn't load the payments - try again." });
     }
   });
   app.get("/api/admin/payments.csv", addUser, async (req, res) => {
@@ -516,7 +616,7 @@ function register(app, { addUser }) {
       res.send(c.text);
     } catch (e) {
       console.error("[payments] csv:", e.message);
-      res.status(500).json({ ok: false, error: "failed" });
+      res.status(500).json({ ok: false, error: "Couldn't make the CSV - try again." });
     }
   });
   app.post("/api/admin/payments/settings", addUser, async (req, res) => {
@@ -552,7 +652,7 @@ function register(app, { addUser }) {
 }
 
 module.exports = {
-  init, register, list, totals, attention, csv, csvCell, options, present, coinAmount, eventLine, getSettings, setSettings, alertNew,
-  STATUS_WORDS, GROUPS, HOLD_WORDS, TIER_NAMES, OK_OUTCOMES, ALERT_MODES, CSV_COLS, PER, CSV_MAX,
+  init, register, list, totals, attention, csv, csvCell, options, present, coinAmount, eventLine, etText, nyStamp, getSettings, setSettings, alertNew,
+  STATUS_WORDS, GROUPS, HOLD_WORDS, TIER_NAMES, OK_OUTCOMES, ROUTINE_IGNORED, REVERSAL_TYPES, ALERT_MODES, CSV_COLS, PER, CSV_MAX,
   _setClock: (fn) => { clock = fn || (() => Date.now()); }, _resetAlerts: () => { sent.length = 0; },
 };

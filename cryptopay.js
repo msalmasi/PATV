@@ -488,6 +488,7 @@ async function settle(id, { force = false, actor = null } = {}) {
     if (pre) await require("./donationpromo").prepare(Number(pre.seen)).catch((e) => console.error("[crypto] donation prepare:", e.message));
   }
   let notice = null;
+  let unclaimed = null;                        // /admin/payments: a transfer that just arrived from a wallet nobody linked
   const status = await tx(async () => {
     const p = (await getQuery("SELECT * FROM crypto_payments WHERE id = ?", [id]))[0];
     if (!p) return null;
@@ -501,6 +502,7 @@ async function settle(id, { force = false, actor = null } = {}) {
     if (c !== "credit") {
       await runQuery("UPDATE crypto_payments SET status = ?, user_id = ?, hold_reason = ? WHERE id = ?", [c, owner || null, c === "held" ? "max" : null, id]);
       if (c === "held" && p.status !== "held") notice = { kind: "held", userId: owner, p };
+      if (c === "unclaimed" && p.status === "final") unclaimed = p;   // once: deciding it again (still unclaimed) isn't news
       return c;
     }
     // 1.99aor: the terms this transfer was quoted (never the switch's state now); none = perks only
@@ -549,6 +551,15 @@ async function settle(id, { force = false, actor = null } = {}) {
       Promise.resolve(PAY.alertNew({ ref: held ? claimIdOf(id).replace(/^cdon-/, "cheld-") : claimIdOf(id), kind: "donation", method: "crypto", held, cents: p.usd_cents,
                                      currency: "usd", userId: notice.userId || null, wallet: notice.userId ? null : p.src_addr, coin_amount: PAY.coinAmount(p.raw_amount),
                                      coin: p.token, chain: p.chain }))
+        .catch((e) => console.error("[crypto] payment alert:", e.message));
+    } catch (e) { /* never blocks */ }
+  }
+  // ...and a transfer from a wallet nobody linked (it's in the wallet, but no account is credited until someone links it)
+  if (unclaimed) {
+    try {
+      const PAY = require("./payments"), p = unclaimed;
+      Promise.resolve(PAY.alertNew({ ref: claimIdOf(id).replace(/^cdon-/, "cunc-"), kind: "donation", method: "crypto", unclaimed: true, cents: p.usd_cents,
+                                     currency: "usd", userId: null, wallet: p.src_addr, coin_amount: PAY.coinAmount(p.raw_amount), coin: p.token, chain: p.chain }))
         .catch((e) => console.error("[crypto] payment alert:", e.message));
     } catch (e) { /* never blocks */ }
   }
