@@ -2,7 +2,8 @@
 // then a few rows of each on days after its window):
 //   * an UNKEYED routed charge (before Pepe 1.99apq): its House leg's jackpot-adjust source is "pepe", its pad leg
 //     ("rv-<pad>-<seq>:in", via pepe) names the flow. A Camfrog blackjack loss routed House / pad reconciles (R = 0); a "pepe" House
-//     credit with no sibling (or one more than 1 s away) stays Pepe-local
+//     credit with no sibling (or one more than 1 s away) stays Pepe-local, and so does one beside a paid command's pad leg (only a
+//     key-family route's leg is a sibling) or beside a route that named its own House leg (a 1.99apq route keeps its leg)
 //   * Pepe's weekly waterfall (pepe_vaults._vault_leg, before policy/apply.js): the House's share of each "wf-<eid>-house-<x>" transfer
 //     is his own jackpot-adjust (bot:<uuid>, logged "waterfall stakers" / "waterfall fed" / "waterfall incentives") whose other half
 //     is the keyed "wf-…:in" leg of a stash / the Reserve / the incentive pool. Paired by the ref "vl:<key>:out", else (a "ja-<hex>"
@@ -71,7 +72,7 @@ async function WEEK(eid, t, { stk, fed, inc, bank = 0, vl }) {
     await SM(`wf-${eid}-bank-stk-1:in`, "1", bank, t + 7100);
   }
 }
-const D1 = "2027-02-01", D2 = "2027-02-02";
+const D1 = "2027-02-01", D2 = "2027-02-02", D3 = "2027-02-03", D4 = "2027-02-04";
 // a "vl:" week run at Monday 04:00Z = Sunday 23:00 New York (EST): its New York day is the Sunday; a "ja-" week on the Monday
 const WA = "2027-02-07", WB = "2027-02-15", WC = "2027-02-10";
 
@@ -96,6 +97,17 @@ test.before(async () => {
   await HOUSE(3000, "pepe", ms);
   await HOUSE(1000, "pepe", ms + 60000);
   await MV(`rv-pad-a-9803:in`, "blackjack_losses", [["room:pad-a", 12]], ms + 65300);
+  // D3: a Pepe-local "pepe" House credit 300 ms from a paid command's pad leg ("ask", not a key-family flow): no sibling
+  ms = at(D3, 12);
+  await HOUSE(2500, "pepe", ms);
+  await MV(`rv-pad-a-9804:in`, "ask", [["room:pad-a", 25]], ms + 600);
+  // D4: a 1.99apq route (u2 loses 5,000: its House leg named "blackjack_losses", its pad leg beside it) and a Pepe-local "pepe"
+  // House credit 400 ms later: the route's own leg is never the "pepe" credit's sibling
+  ms = at(D4, 12);
+  await T("u2", "blackjack-bet", -5000, ms - 1000);
+  await HOUSE(4940, "blackjack_losses", ms);
+  await MV(`rv-pad-a-9805:in`, "blackjack_losses", [["room:pad-a", 60]], ms + 200);
+  await HOUSE(3000, "pepe", ms + 400);
   // the waterfall weeks
   await WEEK("W2027-02-08", Date.parse("2027-02-08T04:00:20Z"), { stk: [12000, 3000], fed: 20000, inc: 20001, bank: 500, vl: true });
   await WEEK("W2027-02-15", Date.parse("2027-02-15T05:00:20Z"), { stk: [5000, 5000], fed: 8000, inc: 8000, vl: false });
@@ -121,6 +133,20 @@ test("a \"pepe\" House credit with no route sibling within 1 s stays Pepe-local"
   assert.deepEqual(d.vaults.house.rows, [["pepe", "", "other", "pepe adjust: pepe", 4000, 0, 2]]);
   assert.equal(d.recon.pepe_out, 4000);
   assert.equal(d.recon.supply.gap, 0);
+});
+
+test("a \"pepe\" House credit beside a paid command's pad leg stays Pepe-local (only a key-family route's leg is a sibling)", async () => {
+  const d = await day(D3);
+  assert.deepEqual(d.vaults.house.rows, [["pepe", "", "other", "pepe adjust: pepe", 2500, 0, 1]]);
+  assert.equal(d.recon.pepe_out, 2500);
+  assert.equal(d.recon.supply.gap, 0);
+});
+
+test("a \"pepe\" House credit beside a route that named its own House leg stays Pepe-local; the route keeps its leg (R = 0)", async () => {
+  const d = await day(D4);
+  assert.deepEqual(d.vaults.house.rows, [["players", "", "casino_tables", "blackjack_losses", 4940, 0, 1],
+                                         ["pepe", "", "other", "pepe adjust: pepe", 3000, 0, 1]]);
+  assert.deepEqual([d.recon.residual, d.recon.by_cat, d.recon.pepe_out, d.recon.supply.gap], [0, [], 3000, 0]);
 });
 
 // the waterfall rows of the House's table, as [cp, cpKey, cat, name, in, out, n] sorted by name

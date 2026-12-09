@@ -284,38 +284,68 @@ test("before a cutover: n/a (before cutover), never a number; amber over the war
   assert.match(V.reconLine(d), /Residual <b>n\/a<\/b> \(before the cutover of pools, escrow on 1 day\(s\)\)/);
   assert.match(V.reconMore(d), /1 of 14 days are before the cutover of pools, escrow/);
   assert.match(V.dayDetail(d, d.days[0]), /Residual n\/a: before the cutover of pools, escrow/);
-  // one rule everywhere: a day is amber over 10,000 (not at it), a range over 10,000 x its full days (n/a days don't count)
+  // one rule everywhere: a day is amber over 10,000 (not at it), a range over 10,000 x its full days (n/a days don't count) - on
+  // Unexplained (R + the website's queues in flight), which is R when nothing is in flight
+  const flat = (rc, v) => { rc.residual = v; rc.unexplained_site = v; };
   const a = copy(SAMPLE);
-  a.range.recon.residual = 140001;
-  a.days[6].recon.residual = 10001;
-  a.days[7].recon.residual = -10000;
+  flat(a.range.recon, 140001);
+  flat(a.days[6].recon, 10001);
+  flat(a.days[7].recon, -10000);
   assert.match(V.tiles(a), /<div class="ef-amber"><b>Residual<\/b><span>\+140,001/);
-  assert.equal(count(V.playersTable(a).body, /ef-amber/g), 1, "a day over 10,000 is amber, a day at 10,000 isn't");
+  assert.equal(count(V.playersTable(a).body, /class="num ef-amber"/g), 1, "a day over 10,000 is amber, a day at 10,000 isn't");
   assert.match(V.playersTable(a).foot, /class="num ef-amber">\+140,001</);
   assert.match(V.reconLine(a), /<b class="ef-amber">\+140,001<\/b>/);
-  a.range.recon.residual = 140000;
+  flat(a.range.recon, 140000);
   assert.ok(!V.tiles(a).includes("ef-amber") && !V.playersTable(a).foot.includes("ef-amber") && !V.reconLine(a).includes("ef-amber"), "14 x 10,000 isn't");
   a.range.full_days = 13;
   assert.ok(V.tiles(a).includes("ef-amber") && V.playersTable(a).foot.includes("ef-amber") && V.reconLine(a).includes("ef-amber"), "over 13 full days it is");
   a.range.recon.by_cat = [["heists", 0, 0, -130001, 130001], ["commands", 0, 0, -130000, 130000]];
   assert.equal(count(V.reconMore(a), /ef-amber/g), 1, "a category's difference: the range's rule");
   assert.deepEqual([V.amber(10000, 1), V.amber(10001, 1), V.amber(-10001, 0), V.amber(140000, 14), V.amber(140001, 14)], [false, true, true, false, true]);
-  // the same rule on "Unexplained" (R + the website's queues: what Pepe's card ambers, with Pepe's own queues): a day whose R is
-  // explained by a queue across midnight is amber in its Residual cell only; an unexplained one is amber where it is named
-  const u = copy(SAMPLE);
-  u.days[6].recon.residual = 12000;
-  u.days[6].recon.unexplained_site = 0;
-  u.days[7].recon.unexplained_site = -10001;
-  assert.ok(!V.dayDetail(u, u.days[6]).includes("ef-amber") && V.dayDetail(u, u.days[7]).includes('Unexplained <span class="ef-amber">−10,001</span>'));
-  u.range.recon.unexplained_site = 140001;
-  assert.match(V.reconLine(u), /Unexplained R \+ ΔF <b class="ef-amber">\+140,001<\/b>/);
-  assert.ok(!V.reconLine(u).includes('<b class="ef-amber">−250'), "the range's R stays plain");
   const x = copy(SAMPLE);
   x.labels.members["p:5f61f2"] = "<img src=x onerror=alert(1)>";
   x.labels.src.house = "🎰 <b>House</b>";
   const all = V.sourcesTable(x) + V.vaultsTable(x) + V.chart(x, "net", 900).svg + V.diagram(x, "net", 900).svg + V.pairsList(x);
   assert.ok(!all.includes("<img") && !all.includes("<b>House"), "labels are escaped");
   assert.ok(all.includes("&lt;img src=x onerror=alert(1)&gt;"));
+});
+
+test("the Residual is amber only when Unexplained is: a residual the website's queues in flight explain is plain and names them", () => {
+  const casino = (rc, R, part, U) => {
+    rc.residual = R;
+    rc.unexplained_site = U;
+    rc.inflight_site = { open: 0, close: part, delta: part, parts: { claims: 0, unrouted: 0, inbox: 0, casino_tables: part } };
+  };
+  // the Residual cell of a day in the players table (its row: the button controls efPd-<day>; the cell: the row's last <td>)
+  const cell = (body, day) => {
+    const i = body.indexOf('aria-controls="efPd-' + day + '"');
+    const row = body.slice(i, body.indexOf("</tr>", i));
+    return row.slice(row.lastIndexOf("<td"));
+  };
+  const u = copy(SAMPLE);
+  const ex = u.days[6], un = u.days[7], pl = u.days[8];
+  casino(ex.recon, -70000, 70000, 0);       // chips at a casino table across midnight: R −70,000, explained in flight
+  casino(un.recon, 12000, 0, 12000);        // nothing in flight: unexplained, over the line
+  casino(pl.recon, -12000, 2000, -10000);   // partly explained, under the line once explained
+  const body = V.playersTable(u).body;
+  assert.equal(cell(body, ex.day), '<td class="num">−70,000<small class="ef-why">in flight: casino tables +70,000</small></td>', "explained: plain, the part named");
+  assert.equal(cell(body, un.day), '<td class="num ef-amber">+12,000</td>', "unexplained: amber");
+  assert.equal(cell(body, pl.day), '<td class="num">−12,000<small class="ef-why">in flight: casino tables +2,000</small></td>');
+  assert.equal(count(body, /class="num ef-amber"/g), 1, "one amber Residual cell: the unexplained day's");
+  const dd = V.dayDetail(u, ex);
+  assert.ok(!dd.includes("ef-amber"), "the explained day's detail has no amber");
+  assert.match(dd, /Residual −70,000\. Website queues in flight \+70,000 \(claims 0, route intents 0, turf inbox 0, casino tables \+70,000\)\. Unexplained 0\./);
+  assert.match(V.dayDetail(u, un), /Unexplained <span class="ef-amber">\+12,000<\/span>/);
+  // the range: R over 14 x 10,000, explained in flight -> plain in the tile, the footer and the reconciliation, with the note
+  casino(u.range.recon, -700000, 700000, 0);
+  assert.match(V.tiles(u), /<div><b>Residual<\/b><span>−700,000<\/span><small class="ef-sub">unexplained after the website's queues 0 · in flight: casino tables \+700,000<\/small><\/div>/);
+  assert.match(V.playersTable(u).foot, /<td class="num">−700,000<small class="ef-why">in flight: casino tables \+700,000<\/small><\/td><\/tr>$/);
+  assert.match(V.reconLine(u), /Residual R = ΔP − S = <b>−700,000<\/b> \(in flight: casino tables \+700,000\)\. Website queues in flight \+700,000\. Unexplained R \+ ΔF <b>0<\/b>\./);
+  // ... and amber everywhere once Unexplained is over the line
+  u.range.recon.unexplained_site = 140001;
+  assert.match(V.tiles(u), /<div class="ef-amber"><b>Residual<\/b><span>−700,000<\/span>/);
+  assert.match(V.playersTable(u).foot, /<td class="num ef-amber">−700,000<\/td><\/tr>$/);
+  assert.match(V.reconLine(u), /Residual R = ΔP − S = <b class="ef-amber">−700,000<\/b>\. .*Unexplained R \+ ΔF <b class="ef-amber">\+140,001<\/b>/);
 });
 
 test("the boot's query, the clipped range's notice, the supply line and the by-category help", () => {

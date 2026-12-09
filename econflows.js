@@ -21,8 +21,9 @@
 //             paid or taken; the player-side part comes off ΔP.
 // Reconciliation per day: ΔP (the player side's change less its book) - S (the sources' net + staking + treasury) = R, the
 // residual - null before every family's cutover (coverage). The site's in-flight queues at each NY midnight (claims a player was
-// paid / charged for that no vault settled yet, route intents not routed, turf-inbox rows not applied) explain R:
-// unexplained_site = R + ΔF_site. Supply: the change over every site holder = mints - burns + pepe_out - pepe_in + unknown + book + R.
+// paid / charged for that no vault settled yet, route intents not routed, turf-inbox rows not applied, casino chips in play:
+// parts claims / unrouted / inbox / casino_tables) explain R: unexplained_site = R + ΔF_site. Supply: the change over every site
+// holder = mints - burns + pepe_out - pepe_in + unknown + book + R.
 //
 // Classification: econflows-rules.js (pure). Pool moves are read by leg; the two halves of a split transfer (":out" / ":in" /
 // ":ovf", the House's "fed-" / "pol-" legs, a stash's "cap:<tid>:x", the lotto pot's "bot:<tid>:x") are paired by key - the
@@ -707,6 +708,7 @@ async function computeSpan(days, opts = {}) {
       for (const [gid, c] of groups) {
         if (!gid.startsWith("half:wf-") || !gid.includes(WF_HALF[src]) || !wfOpen(gid, L)) continue;
         const dt = Math.abs(c.legs[0].ms - L.ms);
+        // span edge: a pair straddling a NY midnight pairs only when both its halves are in the computed span (a retired shape: not live)
         if (dt <= 10000 && (!best || dt < best[0])) best = [dt, c];
       }
       g = best && best[1];
@@ -757,20 +759,27 @@ async function computeSpan(days, opts = {}) {
   // legs, written in the same loop, name the flow: the pad's credit (pepe_roomvault._rv_credit "rv-<pad>-<seq>:in") and the
   // Reserve's rest ("pv-<hex>"), via "pepe". Such a House CREDIT takes the nearest untaken sibling leg within 1 s of its log row
   // whose flow the site books as the players' (R.houseAdjustSide) and is booked under that flow (a Camfrog table's
-  // blackjack_losses routed to the House and the pad). No sibling -> Pepe-local, as before
+  // blackjack_losses routed to the House and the pad). No sibling -> Pepe-local, as before. A sibling is only a key-family route's
+  // leg (R.flowCat cp "keyfam": the casino tables' blackjack_losses / holdem_rake, the shape the older bot left unsourced) - never a
+  // paid command's leg beside a Pepe-local "pepe" credit - and never a leg whose own route already named its House leg (a 1.99apq
+  // route: a House adjust whose source is the leg's flow, within 1 s of it)
   const routeSib = new Map();     // House row -> the sibling's flow
   {
     const olds = [...botHit].filter(([L, h]) => String(h.source || "") === "pepe" && L.amount > 0 && !inboxSub(h.ref))
       .sort((a, b) => Number(a[1].ts) - Number(b[1].ts));
     if (olds.length) {
+      const named = [...botHit.values()].filter((h) => String(h.source || "") !== "pepe").map((h) => [String(h.source || ""), Number(h.ts)]);
       const sibs = legs.filter((l) => l.via === "pepe" && Number(l.amount) > 0 && /^(rv-.+:in|pv-[0-9a-f]+)$/.test(String(l.key))
-                                      && R.houseAdjustSide(String(l.flow || "")) === "players");
+                                      && R.houseAdjustSide(String(l.flow || "")) === "players"
+                                      && R.flowCat(String(l.flow || "")).cp === "keyfam"
+                                      && !named.some(([s, t]) => s === String(l.flow) && Math.abs(t - Number(l.ts)) <= 1000));
       const taken = new Set();
       for (const [L, h] of olds) {
         let best = -1, bd = Infinity;
         sibs.forEach((s, i) => {
           if (taken.has(i)) return;
           const dt = Math.abs(Number(s.ts) - Number(h.ts));
+          // span edge: a pair straddling a NY midnight pairs only when both its sides are in the computed span (a retired shape: not live)
           if (dt <= 1000 && dt < bd) { best = i; bd = dt; }
         });
         if (best >= 0) { taken.add(best); routeSib.set(L, String(sibs[best].flow)); }
@@ -1312,7 +1321,7 @@ async function computeSpan(days, opts = {}) {
 
   // ── 7. in-flight (site) at every bound, coverage ──
   const F = await inflightAt(q, bounds, start, end, inbox);
-  (await casinoInPlay(q, bounds, start, end, wal.rows, house.rows)).forEach((v, i) => { F[i].tables = v; });
+  (await casinoInPlay(q, bounds, start, end, wal.rows, house.rows)).forEach((v, i) => { F[i].casino_tables = v; });
   const ev = await coverageEvents(q);
 
   // ── 8. the docs ──
@@ -1335,11 +1344,19 @@ async function computeSpan(days, opts = {}) {
 // its stakes off the wallets when they are bet and books its House legs / payouts when it settles; a Hold'em table (chm:<table>)
 // holds its seats' stacks from the buy-in to the cash-out. Every leg is keyed under that prefix (casino/money.js: the
 // transactionId / the jackpotId; refunds, :copy, an owed :redirect / :writeoff too), so a round's legs net to 0 once it settled.
-// PAT staked before a NY midnight and settled after it is at the table at that midnight - in flight, like a claim (a bet at
-// 23:59:40 whose House leg lands at 00:00:39: R -stake / +stake, explained by this part). A round whose legs in the span don't net
-// to 0 (across the span's edges, in play now, owed) and every Hold'em table are read whole by their key prefix (the primary keys' index).
-// -> [tables] per bound: -(each round's legs before the bound)
+// PAT staked before a NY midnight and settled after it is at the table at that midnight - in flight, like a claim (a bet seconds
+// before a NY midnight whose House leg lands just after it: R -stake / +stake, explained by this part). A round whose legs in the
+// span don't net to 0 (across the span's edges, in play now, owed) and every Hold'em table are read whole by their key prefix (the
+// primary keys' index), and count only when
+//   (a) the whole round nets to 0: it settled later (a real straddle of a bound), or
+//   (b) it is live: its newest leg is within 24 h of now - the module's clock now(), the wall clock (this module has no notion of a
+//       database's own latest time, so the read-only CLI on an old copy uses the wall clock too) - or its table is still open in
+//       casino_tables with this round its current one (a Hold'em table: open; on an old copy, the copy's state).
+// Any other unbalanced round (a House leg that never landed, a payout booked twice, a stake no longer in play) stays out, so its
+// imbalance shows in Unexplained on its own day. A closed day is cached as computed: a round live then keeps counting there.
+// -> [casino_tables] per bound: -(each counted round's legs before the bound)
 const CASINO_KEY_RE = /^((?:cbj|crl):[^:]+:[rs]\d+|chm:[^:]+):/;
+const CASINO_LIVE_MS = 24 * 3600 * 1000;
 async function casinoInPlay(q, bounds, start, end, walRows, houseRows) {
   const rounds = new Map();
   const add = (key, ms, amount) => {
@@ -1351,12 +1368,15 @@ async function casinoInPlay(q, bounds, start, end, walRows, houseRows) {
   };
   for (const w of walRows) add(w.id, JF.tsMs(w.ts), int(w.points));
   for (const r of houseRows) add(r.jid, JF.tsMs(r.ts), int(r.amount));
-  for (const [k, ls] of rounds) {
+  const since = now() - CASINO_LIVE_MS;
+  for (const [k, ls] of [...rounds]) {
     if (!k.startsWith("chm:") && !ls.reduce((s, l) => s + l.amount, 0)) continue;     // a Hold'em table lives long: always whole
     const whole = [];
     for (const r of await all(q, "SELECT timestamp AS ts, points AS a FROM transactions WHERE transactionId >= ? AND transactionId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
     for (const r of await all(q, "SELECT timestamp AS ts, amount AS a FROM jackpot_rakes WHERE jackpotId >= ? AND jackpotId < ?", [k + ":", k + ";"])) whole.push({ ms: JF.tsMs(r.ts), amount: int(r.a) });
-    rounds.set(k, whole);
+    const settled = !whole.reduce((s, l) => s + l.amount, 0);
+    const live = settled || whole.reduce((t, l) => Math.max(t, l.ms), -Infinity) >= since || await atOpenTable(q, k);
+    if (live) rounds.set(k, whole); else rounds.delete(k);
   }
   return bounds.map((b) => {
     let t = 0;
@@ -1364,9 +1384,21 @@ async function casinoInPlay(q, bounds, start, end, walRows, houseRows) {
     return t;
   });
 }
-/** The site's in-flight queues at each bound -> [{claims, unrouted, inbox, tables}] (one per bound; tables: casinoInPlay). */
+/** Is round `k` ("cbj:<table>:r<n>" / "crl:<table>:s<n>") or Hold'em table `k` ("chm:<table>") still in play at an open table?
+ *  casino_tables holds one row per table (its primary key): open, and the round is its current one (round_no; a blackjack table
+ *  betting / idle keys its bets under round_no + 1). Read only for an unbalanced round whose newest leg is over 24 h old (rare). */
+async function atOpenTable(q, k) {
+  const m = /^(cbj|crl|chm):([^:]+)(?::[rs](\d+))?$/.exec(k);
+  if (!m) return false;
+  const row = (await all(q, "SELECT status, state FROM casino_tables WHERE id = ?", [m[2]]))[0];
+  if (!row || row.status !== "open") return false;
+  if (m[1] === "chm") return true;
+  const eng = (J(row.state, {}) || {}).eng || {};
+  return Number.isFinite(Number(eng.round_no)) && Number(m[3]) >= Number(eng.round_no);
+}
+/** The site's in-flight queues at each bound -> [{claims, unrouted, inbox, casino_tables}] (one per bound; casino_tables: casinoInPlay). */
 async function inflightAt(q, bounds, start, end, inboxRows) {
-  const out = bounds.map(() => ({ claims: 0, unrouted: 0, inbox: 0, tables: 0 }));
+  const out = bounds.map(() => ({ claims: 0, unrouted: 0, inbox: 0, casino_tables: 0 }));
   // claims: the ones a player was paid / charged for that no vault has settled yet
   const rows = new Map();
   const cols = "claimId, flow, type, amount, created, settled, queued, paid_at";
@@ -1494,8 +1526,9 @@ function assemble(day, D, bal, x, F0, F1, cov) {
   // the raw residual and in-flight levels stay in the cache (a day older than 29 days keeps them on a recompute)
   return { day, coverage: cov, players, vaults, matrix, recon, _r: resid, _f: { open: F0, close: F1 }, _bal: bal.open, _close: bal.close, _cats: catAll };
 }
-/** The in-flight parts (a doc cached before casino tables counted has no tables: 0). */
-const F_PARTS = ["claims", "unrouted", "inbox", "tables"];
+/** The in-flight parts (a doc cached before casino tables counted has no casino_tables: 0). Pepe's card names a part by its key
+ *  (k.replace(/_/g, " ")): "casino tables". */
+const F_PARTS = ["claims", "unrouted", "inbox", "casino_tables"];
 const fSum = (f) => F_PARTS.reduce((s, k) => s + (f[k] || 0), 0);
 const fParts = (f0, f1) => Object.fromEntries(F_PARTS.map((k) => [k, (f1[k] || 0) - (f0[k] || 0)]));
 /** [[cat, wallet, holders, vault]] -> the by_cat rows: diff = wallet + holders - vault, only the nonzero ones, largest first. */
@@ -1675,8 +1708,10 @@ function oldInbox(run, old, t) {
 /** A day older than 29 days keeps its cached in-flight values (the claims / intents / inbox rows behind them are pruned at 30). */
 function keepOldF(doc, old, t) {
   if (!old || !old._f || daysBetween(doc.day, JF.nyDay(t)) <= F_KEEP_DAYS) return doc;
-  // the claims / intents / inbox from the cache; the casino tables as computed now (the casino's rows are never pruned)
-  const F0 = Object.assign({}, old._f.open, { tables: doc._f.open.tables || 0 }), F1 = Object.assign({}, old._f.close, { tables: doc._f.close.tables || 0 });
+  // the claims / intents / inbox from the cache (a doc cached before the casino tables counted has none: only F_PARTS' keys are
+  // kept); the casino tables as computed now (the casino's rows are never pruned)
+  const keep = (f, tables) => Object.assign(Object.fromEntries(F_PARTS.map((k) => [k, Number(f[k]) || 0])), { casino_tables: tables || 0 });
+  const F0 = keep(old._f.open || {}, doc._f.open.casino_tables), F1 = keep(old._f.close || {}, doc._f.close.casino_tables);
   const fo = fSum(F0), fc = fSum(F1);
   doc._f = { open: F0, close: F1 };
   doc.recon.inflight_site = { open: fo, close: fc, delta: fc - fo, parts: fParts(F0, F1) };

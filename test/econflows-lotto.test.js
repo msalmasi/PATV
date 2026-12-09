@@ -1,5 +1,5 @@
 // Tests for econflows.js (1.99app econ flows) on the lotto service's own write paths (lotto/service.js on the temp site of
-// test/fixtures/budget-harness.js): each change is measured as the change it makes to today's New York day.
+// test/fixtures/budget-harness.js): each change is measured as the change it makes to today's New York day (and the next).
 //   * a purchase: the wallet's "lotto-tickets" debit is Taken by the House (<key>:house, spinId lotto:T<d>) and the pot (<key>:pot)
 //   * a draw copied from another database (a staging refresh: deploy/keep-staging-tables.js DRAW_SCRUB), voided by the tick
 //     (retireCopies -> voidCopy): each purchase's "lotto-refund" credit is Paid by the House (<key>:house:refund) and the pot
@@ -43,21 +43,22 @@ const FIELDS = ["R", "paid", "taken", "gap", "unknown", "unclassified", "unmappe
 const unknownOut = (d) => Object.values(d.vaults).reduce((s, v) => s + (v.rows || []).filter((r) => r[0] === "unknown").reduce((t, r) => t + r[4] + r[5], 0), 0);
 const figures = (d) => ({ R: d._r, paid: d.players.tot.paid, taken: d.players.tot.taken, gap: d.recon.supply.gap, unknown: unknownOut(d),
                           unclassified: d.recon.unclassified.n, unmapped: d.recon.unmapped_flows.n });
-/** run() between two computes of today's New York day -> {res, doc (after), d: the change in each figure}. */
+/** run() ONCE between two computes of today's New York day and the next -> {res, docs (after: today, the next day), d: the change
+ *  in each figure over the two days}. If New York midnight falls while it runs, its rows land on either day and the two days'
+ *  sum is still the change - nothing runs twice. */
 async function measure(run) {
-  for (let i = 0; ; i++) {
-    const day = JF.nyDay(Date.now());
-    const before = figures((await EF.computeSpan([day])).docs.get(day));
-    const res = await run();
-    const doc = (await EF.computeSpan([day])).docs.get(day);
-    if (JF.nyDay(Date.now()) !== day && i === 0) continue;       // New York midnight fell in between: once more on the new day
-    const after = figures(doc);
-    return { res, doc, day, d: Object.fromEntries(FIELDS.map((k) => [k, after[k] - before[k]])) };
-  }
+  const day = JF.nyDay(Date.now()), days = [day, JF.nextDay(day)];
+  const both = async () => { const r = (await EF.computeSpan(days)).docs; return days.map((d) => r.get(d)); };
+  const total = (docs) => Object.fromEntries(FIELDS.map((k) => [k, docs.reduce((s, x) => s + figures(x)[k], 0)]));
+  const before = total(await both());
+  const res = await run();
+  const docs = await both();
+  const after = total(docs);
+  return { res, docs, d: Object.fromEntries(FIELDS.map((k) => [k, after[k] - before[k]])) };
 }
-/** a vault's rows ([cp, cpKey, cat, name, in, out, n]) that match -> {in, out} */
-const row = (doc, holder, pred) => doc.vaults[holder].rows.filter((r) => pred({ cp: r[0], cat: r[2], name: r[3] }))
-  .reduce((s, r) => ({ in: s.in + r[4], out: s.out + r[5] }), { in: 0, out: 0 });
+/** the vault's rows ([cp, cpKey, cat, name, in, out, n]) that match, over the measured days -> {in, out} */
+const row = (docs, holder, pred) => docs.flatMap((doc) => doc.vaults[holder] ? doc.vaults[holder].rows : [])
+  .filter((r) => pred({ cp: r[0], cat: r[2], name: r[3] })).reduce((s, r) => ({ in: s.in + r[4], out: s.out + r[5] }), { in: 0, out: 0 });
 const PURCHASES = [["u1", 3, "lt:t-a"], ["u2", 1, "lt:t-b"], ["u3", 50, "lt:t-c"]];       // 54 tickets: 54,000 = 21,600 pot + 32,400 House
 
 test("a lotto purchase is Taken by the House and the pot: R 0, no unknown", async () => {
@@ -65,7 +66,7 @@ test("a lotto purchase is Taken by the House and the pot: R 0, no unknown", asyn
     for (const [uid, n, key] of PURCHASES) assert.equal((await LS.buy({ uid, name: uid, via: "web" }, { quick: n }, key)).ok, true);
   });
   assert.deepEqual(m.d, { R: 0, paid: 0, taken: 54000, gap: 0, unknown: 0, unclassified: 0, unmapped: 0 });
-  assert.deepEqual(row(m.doc, "lotto", (r) => r.cp === "players" && r.name === "lotto pot"), { in: 21600, out: 0 });
+  assert.deepEqual(row(m.docs, "lotto", (r) => r.cp === "players" && r.name === "lotto pot"), { in: 21600, out: 0 });
 });
 
 test("a copied draw voided (staging refresh -> retireCopies -> voidCopy): the pot shares back are Paid to players, R 0, nothing unknown", async () => {
@@ -81,9 +82,9 @@ test("a copied draw voided (staging refresh -> retireCopies -> voidCopy): the po
   assert.deepEqual(await n("SELECT COUNT(*) AS n, SUM(amount) AS s FROM lotto_pot WHERE moveId LIKE '%:pot:refund'"), { n: 3, s: -21600 });
   assert.deepEqual(await n("SELECT COUNT(*) AS n, SUM(amount) AS s FROM jackpot_rakes WHERE jackpotId LIKE '%:house:refund'"), { n: 3, s: -32400 });
   assert.deepEqual(m.d, { R: 0, paid: 54000, taken: 0, gap: 0, unknown: 0, unclassified: 0, unmapped: 0 }, "the void");
-  assert.deepEqual(row(m.doc, "lotto", (r) => r.cp === "players" && r.name === "lotto refunds"), { in: 0, out: 21600 }, "the pot's refund leg");
-  assert.deepEqual(row(m.doc, "house", (r) => r.cp === "players" && r.cat === "lotto"), { in: 32400, out: 32400 }, "the House: the purchases' shares in, the refunds out");
-  assert.deepEqual(m.doc.recon.by_cat.filter((x) => x[0] === "lotto"), [], "lotto reconciles");
+  assert.deepEqual(row(m.docs, "lotto", (r) => r.cp === "players" && r.name === "lotto refunds"), { in: 0, out: 21600 }, "the pot's refund leg");
+  assert.deepEqual(row(m.docs, "house", (r) => r.cp === "players" && r.cat === "lotto"), { in: 32400, out: 32400 }, "the House: the purchases' shares in, the refunds out");
+  assert.deepEqual(m.docs.flatMap((doc) => doc.recon.by_cat).filter((x) => x[0] === "lotto"), [], "lotto reconciles");
 });
 
 test("a jackpot share whose winner's account is gone goes back to the pot: Taken back from the players' side, R 0, nothing unknown", async () => {
@@ -98,5 +99,5 @@ test("a jackpot share whose winner's account is gone goes back to the pot: Taken
     await X.runQuery("INSERT INTO lotto_pot (moveId, draw, amount, why, created) VALUES ('lotto:T99:win:u2:lotto-jackpot:return', 99, 4000, 'unpaid jackpot returned', ?)", [t + 1]);
   });
   assert.deepEqual(m.d, { R: 0, paid: 10000, taken: 4000, gap: 0, unknown: 0, unclassified: 0, unmapped: 0 });
-  assert.deepEqual(row(m.doc, "lotto", (r) => r.cp === "players" && r.name === "lotto jackpot"), { in: 4000, out: 10000 });
+  assert.deepEqual(row(m.docs, "lotto", (r) => r.cp === "players" && r.name === "lotto jackpot"), { in: 4000, out: 10000 });
 });

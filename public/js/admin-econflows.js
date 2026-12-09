@@ -3,8 +3,9 @@
 //   range      presets 7 / 14 / 30 / 90 days, From / To (max = today in New York), state in ?from=&to= (a malformed value:
 //              the default range), the last preset kept in localStorage (try/catch: a private window or blocked storage just
 //              starts at 14 days); a range over 92 days is clipped and the message line says so
-//   totals     net to players, paid, taken, minted, burned, staking, the Treasury payout, the residual (amber over 10,000 PAT a
-//              full day - a day over 10,000, a range over 10,000 x its full days; "n/a" while any day is before a family's cutover)
+//   totals     net to players, paid, taken, minted, burned, staking, the Treasury payout, the residual (amber when Unexplained -
+//              R + the website's queues in flight - is over 10,000 PAT a full day: a day over 10,000, a range over 10,000 x its full
+//              days; a residual the queues explain is plain and names them; "n/a" while any day is before a family's cutover)
 //   per day    inline SVG, no library: each source's net per day stacked above / below zero (the range's top six sources get
 //              --ef-c1..6, the rest are "Others", --ef-c7) with the day's net line; "Gross" = paid above, taken below. Every day is
 //              a focusable group with a tooltip (tap on a phone); the players table is its data equivalent
@@ -62,6 +63,22 @@
   function amber(x, fullDays) { return Math.abs(num(x)) > WARN * Math.max(1, num(fullDays)); }
   /** a signed amount, amber by the rule */
   function ambered(x, fullDays) { return amber(x, fullDays) ? '<span class="ef-amber">' + sgn(x) + '</span>' : sgn(x); }
+  // the website's queues in flight (recon.inflight_site.parts, econflows.js F_PARTS) as the page names them, in this order; a key
+  // not listed reads as its words, as on Pepe's card
+  var PART_ORDER = ['claims', 'unrouted', 'inbox', 'casino_tables'];
+  var PART_LABEL = { claims: 'claims', unrouted: 'route intents', inbox: 'turf inbox', casino_tables: 'casino tables' };
+  function partKeys(fp) { return PART_ORDER.concat(Object.keys(fp || {}).filter(function (k) { return PART_ORDER.indexOf(k) < 0; }).sort()); }
+  function partLabel(k) { return esc(Object.prototype.hasOwnProperty.call(PART_LABEL, k) ? PART_LABEL[k] : String(k).replace(/_/g, ' ')); }
+  /** Unexplained = R + the website's queues in flight (recon.unexplained_site; a day or a range's sum) - what the Residual is amber on */
+  function unexplainedOf(rc) { return rc.unexplained_site === null || rc.unexplained_site === undefined ? rc.residual : rc.unexplained_site; }
+  /** A residual the queues in flight explain (Unexplained under the line and smaller than R): "in flight: casino tables +100" - the
+   *  nonzero parts; '' otherwise */
+  function inflightNote(rc, fullDays) {
+    var R = Math.round(num(rc.residual)), U = Math.round(num(unexplainedOf(rc))), fp = (rc.inflight_site || {}).parts || {};
+    if (!R || amber(U, fullDays) || Math.abs(U) >= Math.abs(R)) return '';
+    var bits = partKeys(fp).filter(function (k) { return Math.round(num(fp[k])); }).map(function (k) { return partLabel(k) + ' ' + sgn(fp[k]); });
+    return bits.length ? 'in flight: ' + bits.join(', ') : '';
+  }
   function signClass(x) { var v = Math.round(num(x)); return v > 0 ? 'ef-pos' : v < 0 ? 'ef-neg' : ''; }
   function mmdd(day) { return String(day).slice(5); }
   function addDays(day, n) {
@@ -169,9 +186,13 @@
       return '<th scope="col"' + (i ? ' class="num"' : '') + '>' + esc(h) + '</th>';
     }).join('') + '</tr></thead><tbody>' + body + '</tbody></table>';
   }
-  function residualCell(R, full, cov, fullDays) {
+  /** The Residual cell (rc: a day's or the range's recon): R, amber only when Unexplained is over the line - a residual the
+   *  website's queues in flight explain (chips at a casino table across midnight, a claim) is plain, with the queues named under it */
+  function residualCell(rc, full, cov, fullDays) {
+    var R = (rc || {}).residual;
     if (!full || R === null || R === undefined) return '<td class="num ef-na" title="before the cutover of ' + esc(missingText(cov)) + '">n/a (before cutover)</td>';
-    return '<td class="num' + (amber(R, fullDays) ? ' ef-amber' : '') + '">' + sgn(R) + '</td>';
+    var note = inflightNote(rc, fullDays);
+    return '<td class="num' + (amber(unexplainedOf(rc), fullDays) ? ' ef-amber' : '') + '">' + sgn(R) + (note ? '<small class="ef-why">' + note + '</small>' : '') + '</td>';
   }
 
   // ── 1. the message line ──
@@ -203,7 +224,8 @@
       var notFull = days - full;
       tile('Residual', 'n/a', days ? notFull + ' of ' + days + ' day' + (days === 1 ? '' : 's') + ' before the cutover of ' + esc(missingText(r.coverage)) : 'no days', 'ef-na');
     } else {
-      tile('Residual', sgn(rc.residual), 'unexplained after the website\'s queues ' + sgn(rc.unexplained_site), amber(rc.residual, full) ? 'ef-amber' : '');
+      var note = inflightNote(rc, full);
+      tile('Residual', sgn(rc.residual), 'unexplained after the website\'s queues ' + sgn(rc.unexplained_site) + (note ? ' · ' + note : ''), amber(unexplainedOf(rc), full) ? 'ef-amber' : '');
     }
     return out.join('');
   }
@@ -391,10 +413,10 @@
     if (x.coverage && !x.coverage.full) parts.push('Residual n/a: before the cutover of ' + esc(missingText(x.coverage)) + ' (the wallet side is shown).');
     else {
       var f = rc.inflight_site || {}, fp = f.parts || {};
-      // the one amber rule on each quantity it names: R in the day's Residual cell, R + the website's queues here (Pepe's card ambers
-      // that, with Pepe's own queues, under "Unexplained")
-      parts.push('Residual ' + sgn(rc.residual) + '. Website queues in flight ' + sgn(f.delta) + ' (claims ' + sgn(fp.claims) + ', route intents ' + sgn(fp.unrouted) +
-        ', turf inbox ' + sgn(fp.inbox) + ', casino tables ' + sgn(fp.tables) + '). Unexplained ' + ambered(rc.unexplained_site, 1) + '.');
+      // the one amber rule, on Unexplained = R + the website's queues (the day's Residual cell is amber on it too; Pepe's card ambers
+      // it, with Pepe's own queues, under "Unexplained")
+      parts.push('Residual ' + sgn(rc.residual) + '. Website queues in flight ' + sgn(f.delta) + ' (' +
+        partKeys(fp).map(function (k) { return partLabel(k) + ' ' + sgn(fp[k]); }).join(', ') + '). Unexplained ' + ambered(rc.unexplained_site, 1) + '.');
     }
     (rc.by_cat || []).forEach(function (r) {
       parts.push(esc(catLabel(d, r[0])) + ': wallet ' + sgn(r[1]) + ', holders ' + sgn(r[2]) + ', vaults ' + sgn(r[3]) + ', difference ' + sgn(r[4]) +
@@ -413,12 +435,12 @@
       var full = !x.coverage || x.coverage.full;
       return '<tr class="ef-row">' + '<th scope="row">' + xbtn(id, x.day + (x.partial ? ' (so far)' : '')) + '</th>' +
         td(fmt(t.paid)) + td(fmt(t.taken)) + td(sgn(t.net), signClass(t.net)) + td(sgn(t.staking)) + td(sgn(t.treasury)) + td(fmt(t.within_moved)) +
-        residualCell(rc.residual, full, x.coverage, 1) + '</tr>' + subRow(id, 8, dayDetail(d, x));
+        residualCell(rc, full, x.coverage, 1) + '</tr>' + subRow(id, 8, dayDetail(d, x));
     }).join('');
     var r = d.range || {}, t = tot(r.players), rc = r.recon || {};
     var foot = '<tr><th scope="row">' + esc((r.days || days.length) + ' day' + ((r.days || days.length) === 1 ? '' : 's')) + '</th>' + td(fmt(t.paid)) + td(fmt(t.taken)) +
       td(sgn(t.net), signClass(t.net)) + td(sgn(t.staking)) + td(sgn(t.treasury)) + td(fmt(t.within_moved)) +
-      residualCell(rc.residual, rc.residual !== null && rc.residual !== undefined, r.coverage, r.full_days) + '</tr>';
+      residualCell(rc, rc.residual !== null && rc.residual !== undefined, r.coverage, r.full_days) + '</tr>';
     return { body: body, foot: foot };
   }
 
@@ -654,7 +676,9 @@
     if (rc.residual === null || rc.residual === undefined) {
       s += 'Residual <b>n/a</b> (before the cutover of ' + esc(missingText(r.coverage)) + ' on ' + ((r.days || 0) - (r.full_days || 0)) + ' day(s)). ';
     } else {
-      s += 'Residual R = ΔP − S = <b' + (amber(rc.residual, r.full_days) ? ' class="ef-amber"' : '') + '>' + sgn(rc.residual) + '</b>. ';
+      // amber on Unexplained, as the Residual cell; a residual the queues in flight explain names them
+      var note = inflightNote(rc, r.full_days);
+      s += 'Residual R = ΔP − S = <b' + (amber(unexplainedOf(rc), r.full_days) ? ' class="ef-amber"' : '') + '>' + sgn(rc.residual) + '</b>' + (note ? ' (' + note + ')' : '') + '. ';
     }
     var f = rc.inflight_site || {};
     s += 'Website queues in flight ' + sgn(f.delta) + '. Unexplained R + ΔF ' + (rc.unexplained_site === null || rc.unexplained_site === undefined ? 'n/a' :

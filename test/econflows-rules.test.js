@@ -377,9 +377,9 @@ test("Pepe's paid commands and their refunds, Pepe's escrow kinds, the Camfrog t
 });
 
 test("a fine with its reason in the type is a fine (commands / charge / the Reserve or routed)", () => {
-  const b = R.walletBase("fine: inaccessible account (to the Federal Reserve)");
+  const b = R.walletBase("fine: test reason (example)");
   assert.deepEqual([b.cat, b.kind, b.cp], ["commands", "charge", "reserve|routed"]);
-  assert.equal(R.walletClass("fine: inaccessible account (to the Federal Reserve)", -1000).side, "vault");
+  assert.equal(R.walletClass("fine: test reason (example)", -1000).side, "vault");
   assert.deepEqual([R.walletBase("fine").cat, R.walletBase("fine").kind], ["commands", "charge"], "the plain fine still matches");
   assert.equal(R.walletBase("fine:").cp, "unknown", "a reason is needed after the colon");
   assert.equal(R.walletBase("finesse").cp, "unknown", "no prefix match");
@@ -387,7 +387,7 @@ test("a fine with its reason in the type is a fine (commands / charge / the Rese
 });
 
 test("the retired paid-feature hold and refund are site spend, settled like a stage slot", () => {
-  for (const t of ["stage feature hold (10 min max)", "stage feature hold (14 min max)", "stage feature refund (unfeatured)"]) {
+  for (const t of ["stage feature hold (7 min max)", "stage feature hold (25 min max)", "stage feature refund (example)"]) {
     const b = R.walletBase(t);
     assert.deepEqual([b.cat, b.kind, b.cp], ["site_spend", "charge", "routed"], t);
     assert.equal(R.walletClass(t, -10000).side, "vault", t);
