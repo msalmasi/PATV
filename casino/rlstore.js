@@ -37,6 +37,15 @@ const money = require("./money");
 const grammar = require("./rlbets");
 
 const STATES = ["live", "refunded", "settled"];
+// 1.99apt: a refund refused here (the account is gone) is OWED in the owed book (casino/owedbook.js) in the same transaction - the
+// row still closes 'refunded' (its PAT moves from the live row to the book's), so reconcile / audit / strays never throw for it (a wheel's
+// hydrate threw on every tick, and the boot audit left every other wheel's rows live until the next boot)
+async function owe(r, why, now, code) {
+  const k = parseKey(r.key);
+  await require("./owedbook").oweInTx({ key: r.key + ":refund", game: "roulette", holder: r.table_id, kind: "refund",
+                                        what: `spin ${k ? k.round : r.round_no} refund (${why})`, uid: r.user_id, amount: r.amount, held: "book",
+                                        spin: k ? `crl:${k.table}:s${k.round}` : `crl:${r.table_id}:s${r.round_no}`, type: `roulette refund (${why})`, code }, now);
+}
 const flags = [];
 let ready = false,
   readyP = null;
@@ -196,12 +205,13 @@ async function resolve(r, now, why) {
     return "settled";
   }
   const charged = await money.isDone(r.key);
+  let owed = false;
   if (charged) {
     const paid = await money.credit(r.key + ":refund", r.user_id, r.amount, "roulette refund (audit)");
-    if (!paid.ok) throw Error("Wheel audit refund pending");
+    if (!paid.ok) { await owe(r, "audit", now, paid.code); owed = true; }        // (1.99apt: owed, not thrown)
   }
   await close(r.key, "refunded", why, now);
-  flag(charged ? "stranded_refunded" : "uncharged_closed", { key: r.key, table: r.table_id, round: r.round_no, amount: r.amount });
+  flag(owed ? "stranded_owed" : charged ? "stranded_refunded" : "uncharged_closed", { key: r.key, table: r.table_id, round: r.round_no, amount: r.amount });
   return "refunded";
 }
 
@@ -286,10 +296,12 @@ async function strays(tableId, roundNo, now) {
       continue;
     }
     const paid = await money.credit(d.key + ":refund", d.uid, amount, "roulette refund (restart)");
-    if (!paid.ok) throw Error("Stake recovery pending");
+    // 1.99apt: a refused refund (the account is gone) is owed in the owed book - the refunded row is written as before
+    if (!paid.ok) await owe({ key: d.key, table_id: tableId, round_no: roundNo, user_id: d.uid, amount }, "restart", now, paid.code);
     await insert(tableId, roundNo, { key: d.key, uid: k.uid, bets: [], amount }, k.opno, null, now, "refunded", "restart");
-    if (!paid.replay) flag("stray_stake_refunded", { key: d.key, table: tableId, round: roundNo, amount });
-    out.push({ key: d.key, uid: k.uid, amount, moved: !paid.replay });
+    if (!paid.ok) flag("stray_stake_owed", { key: d.key, table: tableId, round: roundNo, amount });
+    else if (!paid.replay) flag("stray_stake_refunded", { key: d.key, table: tableId, round: roundNo, amount });
+    out.push({ key: d.key, uid: k.uid, amount, moved: !!paid.ok && !paid.replay });
   }
   return out;
 }

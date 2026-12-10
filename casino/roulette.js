@@ -1,4 +1,8 @@
 // Roulette tables share the casino mutex, ledger, veil and clock with the card tables.
+// 1.99apt: a payout or refund whose credit is refused (its account is gone) is OWED in the same transaction - a row of the owed book
+// (casino/owedbook.js, held 'book', keyed by the credit's own key under the spin) - and the landing / the close / the boot paths go on:
+// they used to throw "Wheel settlement pending" / "Wheel refund pending" / "Stake recovery pending" and retry (and log) every 250 ms, the
+// lobby wheel included, never landing or rotating. The owner settles it on /admin/casino/owed; the book pays it by its key when it can.
 "use strict";
 const crypto = require("crypto");
 const fair = require("./fair");
@@ -273,6 +277,9 @@ function install(core) {
   function crash(step) {
     if (S.hooks.crash === "rl:" + step) throw Error("Interrupted roulette " + step);
   }
+  // 1.99apt: in the caller's transaction - a refused credit of this wheel owed in the owed book (it.key = the credit's own key)
+  const owe = (T, it) => require("./owedbook").oweInTx(Object.assign({ game: "roulette", holder: T.id, held: "book" }, it), clock());
+  const spinOfKey = (key) => { const k = store.parseKey(key); return k ? `crl:${k.table}:s${k.round}` : null; };
   // The live table object takes another state's fields (the object itself stays: S.tables and the callers hold it).
   function adopt(T, saved) {
     for (const key of Object.keys(T)) if (!Object.hasOwn(saved, key)) delete T[key];
@@ -846,8 +853,12 @@ function install(core) {
         for (const l of lines) {
           if (!(await store.close(l.key, "refunded", why, clock()))) continue;
           const paid = await money.credit(l.key + ":refund", l.uid, l.amount, "roulette refund (" + why + ")");
-          if (!paid.ok) throw Error("Wheel refund pending");
-          amount += l.amount;
+          if (!paid.ok) {
+            // 1.99apt: owed (its line still flips refunded: the PAT moves from the live row to the book's row) - the close goes on
+            const k = store.parseKey(l.key);
+            await owe(T, { key: l.key + ":refund", kind: "refund", what: `spin ${k ? k.round : "?"} refund (${why})`, uid: l.uid, amount: l.amount,
+                           spin: spinOfKey(l.key), type: "roulette refund (" + why + ")", code: paid.code });
+          } else amount += l.amount;
           crash("refund");
         }
         dropLines(T, keys);
@@ -973,7 +984,9 @@ function install(core) {
           paid = 0;
         for (const [uid, x] of Object.entries(results)) {
           const credit = await money.credit(key + ":" + uid + ":pay", uid, x.returned, "roulette payout");
-          if (!credit.ok) throw Error("Wheel settlement pending");
+          // 1.99apt: a refused payout is owed (the House legs never depended on who is paid) - the spin lands for everyone else
+          if (!credit.ok) await owe(T, { key: key + ":" + uid + ":pay", kind: "payout", what: `spin ${r.no} payout`, uid, amount: x.returned, spin: key,
+                                         type: "roulette payout", code: credit.code });
           if (x.net > 0) {
             paid += x.net;
             winners.push({ uid, net: x.net });
@@ -1272,7 +1285,8 @@ function install(core) {
         const k = store.parseKey(it.key);
         if (k && (await money.isDone(it.key)) && !(await getQuery("SELECT 1 FROM casino_rl_lines WHERE key=?", [it.key])).length) {
           const paid = await money.credit(it.key + ":refund", it.uid, it.amount, "roulette refund (restart)");
-          if (!paid.ok) throw Error("Stake recovery pending");
+          if (!paid.ok) await owe(T, { key: it.key + ":refund", kind: "refund", what: `spin ${k.round} refund (restart)`, uid: it.uid, amount: it.amount,
+                                       spin: `crl:${k.table}:s${k.round}`, type: "roulette refund (restart)", code: paid.code });   // (1.99apt: owed)
           await store.insert(T.id, k.round, { key: it.key, uid: it.uid, bets: [], amount: it.amount }, k.opno, null, clock(), "refunded", "restart");
         }
         T.intent = null;
