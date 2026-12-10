@@ -19,7 +19,8 @@
 //   d  premium_ledger     card subscriptions (via 'stripe', kind 'stripe' = one paid invoice): the amount and currency Stripe sent
 //                         (routing JSON), the tier and its pad / account, the subscription's state now (premium_subs)
 // Card refunds and disputes: donation_credits / donation_disputes for a donation that gave points (donationpromo.reverseDonation),
-// card_pay_refs / card_pay_disputes for every other card payment recorded since refund tracking began (stripebilling.js).
+// card_pay_refs / card_pay_disputes for every other card payment recorded since refund tracking began (stripebilling.js; one that
+// reached the site before its payment's own event is applied when that event lands).
 // Every row then joins users: the account's name, "deleted account" (a finished deletion, or the deleted-account tombstone) or
 // "unknown account" (no users row); a crypto transfer from a wallet nobody linked shows its sending address instead.
 //
@@ -60,12 +61,14 @@ const TIER_NAMES = Object.freeze({ prime_time: "Prime Time", prime_plus: "Prime 
 // Stripe event outcomes that are the normal path (stripebilling.js handleEvent); anything else is listed under "Needs a look"
 const OK_OUTCOMES = new Set(["donation-credited", "donation-perks", "donation-dup", "extended", "extended-over-cap", "already", "upgraded", "dup",
                              "linked", "hold-released", "already-unlinked", "card-refund", "card-dispute", "card-inquiry", "card-dispute-won",
-                             "card-dispute-lost"]);
+                             "card-dispute-lost", "invoice-payment-noted", "invoice-payment-early"]);
 // events the site gets as a matter of course and has nothing to do with ("ignored"): a new subscription (its invoice is what
-// counts), a renewal or a trial ending, an unpaid checkout timing out, and a dispute's follow-ups (its created / closed events are
-// what the site applies - or lists here when they match no payment). An ignored refund, dispute or unknown type IS listed.
+// counts), a renewal or a trial ending, an unpaid checkout timing out, a dispute's follow-ups (its created / closed events are
+// what the site applies - or lists here when they match no payment), and an invoice payment with no payment_intent (paid out of
+// band: nothing to link). An ignored refund, dispute or unknown type IS listed.
 const ROUTINE_IGNORED = Object.freeze(["customer.subscription.created", "customer.subscription.updated", "checkout.session.expired",
-                                       "charge.dispute.updated", "charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated"]);
+                                       "charge.dispute.updated", "charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated",
+                                       "invoice_payment.paid"]);
 // a card refund or dispute the site couldn't match to any payment (stripebilling.js leaves those "ignored")
 const REVERSAL_TYPES = Object.freeze(["charge.refunded", "charge.dispute.created", "charge.dispute.closed"]);
 const ALERT_MODES = ["off", "inbox", "inbox_telegram"];
@@ -415,7 +418,8 @@ async function totals(now = clock()) {
 function eventLine(type, outcome) {
   const t = String(type || ""), o = String(outcome || "");
   const noMatch = "it matches no payment the site recorded (a donation that gave no points or a subscription, paid before refund tracking began, " +
-                  "or a payment made outside the site), so it isn't subtracted from Kept: look it up in Stripe.";
+                  "or a payment made outside the site), so it isn't subtracted from Kept: look it up in Stripe. If its payment's own event reaches " +
+                  "the site later, it's applied then and leaves this list.";
   if (o === "unknown-subscription") return "A card subscription at Stripe that the site can't match: look it up in Stripe.";
   if (o === "failed-noted") return "A card subscription payment failed. Stripe tries again over the next days; the member was told if the site knows who it is.";
   if (o === "unlinked") return "A card subscription ended at Stripe (cancelled or unpaid). Its paid time runs out; nothing else changes.";

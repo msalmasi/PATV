@@ -56,6 +56,10 @@
 // Refunds and disputes of a PAT donation (add these three to the webhook endpoint at Stripe): charge.refunded,
 // charge.dispute.created, charge.dispute.closed -> donationpromo.reverseDonation (the PAT comes back to the Federal Reserve as far as
 // the wallet holds it; a dispute won puts it back). A perks-only donation has no PAT to take: those events change nothing for it.
+// /admin/payments records every other card payment's refunds and disputes too (card_pay_refs; nothing moves). A webhook endpoint on
+// Stripe API version 2025-03-31 ("basil") or later also needs invoice_payment.paid: from that version an invoice no longer names
+// its payment_intent, so a subscription invoice's refund matches nothing without it. (Each endpoint has its own version - the
+// Stripe-Version header below is for the site's own API calls only.)
 //
 // TEST MODE (later): put sk_test_ / whsec_ from the Stripe dashboard's test mode in the env, create two test Prices,
 // set STRIPE_ENABLED=1 on STAGING only, point a test-mode webhook endpoint at
@@ -106,6 +110,16 @@ function init() {
       await runQuery("CREATE INDEX IF NOT EXISTS card_pay_refs_ref ON card_pay_refs (ref)");
       await runQuery("CREATE TABLE IF NOT EXISTS card_pay_disputes (id TEXT PRIMARY KEY, ref TEXT NOT NULL, state TEXT NOT NULL, cents INTEGER NOT NULL, opened INTEGER, updated INTEGER)");
       await runQuery("CREATE INDEX IF NOT EXISTS card_pay_disputes_ref ON card_pay_disputes (ref, state)");
+      // Stripe doesn't promise the order of events: a refund / dispute that arrives before its payment's own event is kept by its
+      // payment_intent (card_pay_early, one row per event) and applied when that payment is recorded (notePayment). API 2025-03-31 and
+      // later: an invoice no longer names its payment_intent - invoice_payment.paid does; one that arrives before its invoice.paid is
+      // kept by the invoice id (card_pay_inv). Records only.
+      await runQuery(`CREATE TABLE IF NOT EXISTS card_pay_early (event_id TEXT PRIMARY KEY, pi TEXT NOT NULL, kind TEXT NOT NULL, cents INTEGER NOT NULL,
+        dispute_id TEXT, received INTEGER)`);
+      await runQuery("CREATE INDEX IF NOT EXISTS card_pay_early_pi ON card_pay_early (pi)");
+      await runQuery("CREATE TABLE IF NOT EXISTS card_pay_inv (invoice TEXT PRIMARY KEY, pi TEXT NOT NULL, created INTEGER)");
+      // the card subscriptions a subscription-end event unlinked (Stripe often sends an end twice: the second is "already-unlinked")
+      await runQuery("CREATE TABLE IF NOT EXISTS stripe_sub_ends (sub TEXT PRIMARY KEY, at INTEGER)");
     })().catch((e) => { ready = null; throw e; });
   }
   return ready;
@@ -463,28 +477,57 @@ function invoicePeriodEnd(inv) {
 }
 /** a payment_intent field (an id, or an expanded object) -> its id, or null */
 const piId = (x) => (typeof x === "string" && x ? x : x && typeof x.id === "string" ? x.id : null);
-/** an invoice's payment_intent (this API version: invoice.payment_intent; newer ones list it under invoice.payments) */
+/**
+ * an invoice's payment_intent, when the event's payload has it: API 2024-06-20 (and before) puts it on the invoice. From 2025-03-31
+ * ("basil") the invoice has none - invoice.payments lists it only when expanded, which a webhook payload never is - and the
+ * invoice_payment.paid event carries it instead (handleEvent; card_pay_inv when that event came first).
+ */
 function invoicePi(inv) {
   if (inv.payment_intent) return piId(inv.payment_intent);
   const p = inv.payments && Array.isArray(inv.payments.data) ? inv.payments.data.find((x) => x && x.payment && x.payment.payment_intent) : null;
   return p ? piId(p.payment.payment_intent) : null;
 }
-/** /admin/payments: a card payment's payment_intent -> its record (card_pay_refs). Inside handleEvent's transaction. */
-async function notePayment(pi, ref, t) {
-  const id = piId(pi);
-  if (id && ref) await runQuery("INSERT OR IGNORE INTO card_pay_refs (pi, ref, created) VALUES (?, ?, ?)", [id, String(ref), t]);
+/**
+ * /admin/payments records, written inside a payment's transaction: in a savepoint of it, so a record that can't be written undoes
+ * only itself - logged and skipped, never the payment's credit or the webhook's answer. -> fn's result, or null when it failed
+ */
+async function recordOnly(what, fn) {
+  try { return await require("./dbUtils").tx(fn); } catch (e) {
+    console.error(`[stripe] ${what}: not recorded (records only - the payment stands):`, e.message);
+    return null;
+  }
+}
+/** the outcome a card payment's reversal event gets once it's recorded on its payment */
+const reversalOutcome = (kind) => "card-" + (kind === "won" || kind === "lost" ? "dispute-" : "") + kind;
+/**
+ * /admin/payments: a card payment's payment_intent -> its record (card_pay_refs), then any refund / dispute of it that reached the
+ * site first (card_pay_early) is applied to it, and those events' outcomes say so. invoice: a subscription invoice's id when the
+ * invoice doesn't name its payment_intent (its invoice_payment.paid came first: card_pay_inv). Inside handleEvent's transaction,
+ * isolated (recordOnly).
+ */
+async function notePayment(pi, ref, t, invoice) {
+  return recordOnly("payment record " + ref, async () => {
+    let id = piId(pi);
+    if (!id && invoice) id = ((await getQuery("SELECT pi FROM card_pay_inv WHERE invoice = ?", [String(invoice)]))[0] || {}).pi || null;
+    if (!id || !ref) return;
+    await runQuery("INSERT OR IGNORE INTO card_pay_refs (pi, ref, created) VALUES (?, ?, ?)", [id, String(ref), t]);
+    if (invoice) await runQuery("DELETE FROM card_pay_inv WHERE invoice = ?", [String(invoice)]);
+    // a donation that gave points is reversed by donationpromo.reverseDonation only (its charge's early refund got a 409: Stripe retries
+    // it) - never marked refunded here while its points stay
+    if ((await getQuery("SELECT 1 FROM donation_credits WHERE payment_intent = ?", [id]).catch(() => []))[0]) return;
+    const c = (await getQuery("SELECT ref FROM card_pay_refs WHERE pi = ?", [id]))[0];
+    for (const e of await getQuery("SELECT * FROM card_pay_early WHERE pi = ? ORDER BY received, event_id", [id])) {
+      await applyReversal(id, c.ref, { kind: e.kind, cents: e.cents, disputeId: e.dispute_id, t });
+      await runQuery("UPDATE stripe_events SET outcome = ? WHERE id = ? AND outcome = 'ignored'", [reversalOutcome(e.kind), e.event_id]);
+    }
+    await runQuery("DELETE FROM card_pay_early WHERE pi = ?", [id]);
+  });
 }
 /**
- * /admin/payments: a refund or dispute of a card payment that gave no points (a perks-only donation, a subscription invoice), on
- * that payment's record, so the payments page subtracts it - the same rules as donationpromo.reverseDonation (refunds: Stripe's
+ * a refund or dispute on a card payment's record (ref) - the same rules as donationpromo.reverseDonation (refunds: Stripe's
  * cumulative figure; a dispute: inquiry / open when created, won / lost when closed, and a closed one stays closed). Records only.
- * Inside handleEvent's transaction. -> the payment's ref, or null (no payment the site recorded has this payment_intent)
  */
-async function noteReversal({ paymentIntent, kind, cents, disputeId, t }) {
-  const pi = piId(paymentIntent);
-  if (!pi) return null;
-  const c = (await getQuery("SELECT ref FROM card_pay_refs WHERE pi = ?", [pi]))[0];
-  if (!c) return null;
+async function applyReversal(pi, ref, { kind, cents, disputeId, t }) {
   const amt = Math.max(0, Math.floor(Number(cents) || 0));
   if (kind === "refund") {
     await runQuery("UPDATE card_pay_refs SET refunded_cents = MAX(refunded_cents, ?), updated = ? WHERE pi = ?", [amt, t, pi]);
@@ -492,14 +535,34 @@ async function noteReversal({ paymentIntent, kind, cents, disputeId, t }) {
     const id = String(disputeId || `pi-${pi}`).slice(0, 120);
     if (kind === "dispute" || kind === "inquiry") {
       await runQuery("INSERT OR IGNORE INTO card_pay_disputes (id, ref, state, cents, opened, updated) VALUES (?, ?, ?, ?, ?, ?)",
-                     [id, c.ref, kind === "dispute" ? "open" : "inquiry", amt, t, t]);
+                     [id, ref, kind === "dispute" ? "open" : "inquiry", amt, t, t]);
     } else {
       await runQuery(`INSERT INTO card_pay_disputes (id, ref, state, cents, opened, updated) VALUES (?, ?, ?, ?, ?, ?)
                       ON CONFLICT(id) DO UPDATE SET state = excluded.state, cents = CASE WHEN excluded.cents > 0 THEN excluded.cents ELSE cents END, updated = excluded.updated`,
-                     [id, c.ref, kind === "won" ? "won" : "lost", amt, t, t]);
+                     [id, ref, kind === "won" ? "won" : "lost", amt, t, t]);
     }
   }
+}
+/**
+ * /admin/payments: a refund or dispute of a card payment that gave no points (a perks-only donation, a subscription invoice), on
+ * that payment's record, so the payments page subtracts it. Inside handleEvent's transaction.
+ * -> the payment's ref, or null (no payment the site recorded has this payment_intent - yet: noteEarly)
+ */
+async function noteReversal({ paymentIntent, kind, cents, disputeId, t }) {
+  const pi = piId(paymentIntent);
+  if (!pi) return null;
+  const c = (await getQuery("SELECT ref FROM card_pay_refs WHERE pi = ?", [pi]))[0];
+  if (!c) return null;
+  await applyReversal(pi, c.ref, { kind, cents, disputeId, t });
   return c.ref;
+}
+/** a reversal that matched no recorded payment: kept by its payment_intent, for notePayment to apply if that payment lands later */
+async function noteEarly({ eventId, paymentIntent, kind, cents, disputeId, t }) {
+  const pi = piId(paymentIntent);
+  if (!pi) return;
+  await recordOnly("early reversal " + eventId, () => runQuery(
+    "INSERT OR IGNORE INTO card_pay_early (event_id, pi, kind, cents, dispute_id, received) VALUES (?, ?, ?, ?, ?, ?)",
+    [eventId, pi, kind, Math.max(0, Math.floor(Number(cents) || 0)), disputeId ? String(disputeId).slice(0, 120) : null, t]));
 }
 /** Apply one verified event, exactly once. -> {dup, outcome} */
 async function handleEvent(ev) {
@@ -517,6 +580,8 @@ async function handleEvent(ev) {
   if (/^charge\./.test(ev.type)) {              // 1.99aor: a reversal moves pools: their tables before the transaction too
     for (const m of ["./fed/service", "./pools"]) await require(m).init().catch((e) => console.error("[stripe] reversal prepare:", e.message));
   }
+  // a paid invoice follows its subscriber through account merges (ledger.resolveUserId): account_merges before the transaction
+  if (ev.type === "invoice.paid" || ev.type === "invoice.payment_succeeded") await require("./ledger").ensure();
   // 1.99uh: the donation day's supply frozen before the transaction (the global % cap reads the whole supply)
   if (ev && ev.type === "checkout.session.completed") {
     const o = (ev.data && ev.data.object) || {};
@@ -580,6 +645,23 @@ async function handleEvent(ev) {
       }
       // a quoted donation's own charge, but its payment event hasn't landed yet: Stripe retries this one (the row rolls back)
       else if (dm.kind === "donation" && dm.quote) throw Object.assign(new Error("the donation isn't recorded yet"), { status: 409 });
+      // no payment the site recorded (yet): "ignored" - listed under Needs a look - and kept, so it's applied (and no longer listed) if
+      // its payment's own event arrives later
+      else await noteEarly({ eventId: ev.id, paymentIntent: obj.payment_intent, kind, cents: refund ? obj.amount_refunded : obj.amount, disputeId: refund ? null : obj.id, t });
+    } else if (ev.type === "invoice_payment.paid") {
+      // API 2025-03-31 and later: the link between a paid invoice and its payment_intent (an InvoicePayment), which the invoice no
+      // longer carries. On the invoice's record when the site applied that invoice, else kept until its invoice.paid lands. Records only
+      const inv = typeof obj.invoice === "string" ? obj.invoice : obj.invoice && typeof obj.invoice.id === "string" ? obj.invoice.id : null;
+      const pi = obj.payment && typeof obj.payment === "object" ? piId(obj.payment.payment_intent) : null;
+      if (inv && pi) {
+        if ((await getQuery("SELECT 1 FROM premium_ledger WHERE ref = ?", ["stripe:" + inv]))[0]) {
+          await notePayment(pi, "stripe:" + inv, t);
+          outcome = "invoice-payment-noted";
+        } else {
+          await recordOnly("invoice payment " + inv, () => runQuery("INSERT OR IGNORE INTO card_pay_inv (invoice, pi, created) VALUES (?, ?, ?)", [inv, pi, t]));
+          outcome = "invoice-payment-early";
+        }
+      }
     } else if (ev.type === "checkout.session.completed" && obj.mode === "subscription") {
       const m = obj.metadata || {};
       if (P.TIERS[m.tier] && m.target) {
@@ -621,12 +703,16 @@ async function handleEvent(ev) {
     } else if (ev.type === "invoice.paid" || ev.type === "invoice.payment_succeeded") {
       const sid = invoiceSub(obj);
       const m = invoiceMeta(obj);
+      // who pays: the subscription's own subscriber (its metadata, written when it was opened), followed through account merges - a
+      // merge moves the site's rows to the account it went into, but Stripe's metadata keeps the old id. An id that resolves to no
+      // account: the row's own subscriber
+      const payer = m.user_id ? await require("./ledger").resolveUserId(String(m.user_id)).catch(() => null) : null;
       let sub = sid ? (await getQuery("SELECT * FROM premium_subs WHERE stripe_sub = ?", [sid]))[0] : null;
       if (!sub && P.TIERS[m.tier] && m.target) {
         sub = await P.ensureSub(m.tier, String(m.target), t);
         // the NEW subscription's customer and subscriber win over the pad's earlier ones (stripe_user is per pad and never cleared)
         await runQuery("UPDATE premium_subs SET stripe_sub = ?, stripe_customer = COALESCE(?, stripe_customer), stripe_user = COALESCE(?, stripe_user) WHERE id = ?",
-                       [sid, obj.customer || null, m.user_id || null, sub.id]);
+                       [sid, obj.customer || null, payer, sub.id]);
       }
       const end = invoicePeriodEnd(obj);
       if (sub && end) {
@@ -638,15 +724,15 @@ async function handleEvent(ev) {
         const through = Math.max(Number(sub.stripe_through) || 0, end);
         const had = await runQuery(`INSERT OR IGNORE INTO premium_ledger (ref, sub_id, tier, target, kind, payer_id, amount, days, period_from, period_to, routing, via, created)
                                     VALUES (?, ?, ?, ?, 'stripe', ?, 0, ?, ?, ?, ?, 'stripe', ?)`,
-          // who paid: this subscription's own metadata first - the pad's stripe_user may be an earlier subscriber's (it's never cleared)
-          ["stripe:" + obj.id, sub.id, sub.tier, sub.target, m.user_id || sub.stripe_user || null, Math.max(0, (end - Math.max(t, Number(sub.stripe_through) || 0)) / P.DAY),
+          // who paid: this subscription's own subscriber first (payer) - the pad's stripe_user may be an earlier subscriber's (it's never cleared)
+          ["stripe:" + obj.id, sub.id, sub.tier, sub.target, payer || sub.stripe_user || null, Math.max(0, (end - Math.max(t, Number(sub.stripe_through) || 0)) / P.DAY),
            Number(sub.stripe_through) || null, through, JSON.stringify({ currency: obj.currency || null, amount_paid: obj.amount_paid || 0 }), t]);
         await runQuery("UPDATE premium_subs SET stripe_through = ?, status = 'active', notified = NULL, updated = ? WHERE id = ?", [through, t, sub.id]);
         outcome = had.changes ? (overCap ? "extended-over-cap" : "extended") : "already";
         if (had.changes) {
-          await notePayment(invoicePi(obj), "stripe:" + obj.id, t);   // /admin/payments: a later refund / dispute finds this invoice
+          await notePayment(invoicePi(obj), "stripe:" + obj.id, t, obj.id);   // /admin/payments: a later refund / dispute finds this invoice
           paidInvoice = { ref: "stripe:" + obj.id, cents: Math.floor(Number(obj.amount_paid) || 0), currency: obj.currency || "usd",
-                          userId: m.user_id || sub.stripe_user || null, tier: sub.tier };
+                          userId: payer || sub.stripe_user || null, tier: sub.tier };
         }
       } else outcome = sub ? "no-period" : "unknown-subscription";
     } else if (ev.type === "invoice.payment_failed") {
@@ -657,14 +743,13 @@ async function handleEvent(ev) {
     } else if (ev.type === "customer.subscription.deleted" ||
                (ev.type === "customer.subscription.updated" && ["canceled", "unpaid", "incomplete_expired"].includes(obj.status))) {
       const r = await runQuery("UPDATE premium_subs SET stripe_sub = NULL, updated = ? WHERE stripe_sub = ?", [t, obj.id]);
-      if (r.changes) outcome = "unlinked";
-      else {
-        // an end Stripe sends twice (updated -> unpaid / canceled, then deleted): the first already unlinked it. The subscription's own
-        // metadata names its pad / account; when the site holds that one and it isn't linked to this subscription, there's nothing to do
-        const sm = obj.metadata || {};
-        const was = P.TIERS[sm.tier] && sm.target
-          ? (await getQuery("SELECT 1 FROM premium_subs WHERE tier = ? AND target = ? AND (stripe_sub IS NULL OR stripe_sub <> ?)", [sm.tier, String(sm.target), obj.id]))[0]
-          : null;
+      if (r.changes) {
+        outcome = "unlinked";
+        await recordOnly("subscription end " + obj.id, () => runQuery("INSERT OR IGNORE INTO stripe_sub_ends (sub, at) VALUES (?, ?)", [String(obj.id), t]));
+      } else {
+        // an end Stripe sends twice (updated -> unpaid / canceled, then deleted): the first unlinked THIS subscription. Anything else -
+        // a subscription the site never linked, or one a later checkout replaced on its pad (someone may be paying twice) - is listed
+        const was = obj.id ? (await getQuery("SELECT 1 FROM stripe_sub_ends WHERE sub = ?", [String(obj.id)]))[0] : null;
         outcome = was ? "already-unlinked" : "unknown-subscription";
       }
     }

@@ -468,6 +468,17 @@ test("a refund that reaches us before the payment is retried, not lost", async (
   await pay(s);
   assert.equal((await SB.handleEvent(ev)).outcome, "donation-refund");
   assert.equal(await bal("carol"), c0);
+  // a PAT donation's early refund that somehow carries no metadata (no 409): "ignored" and listed. When the payment lands, the payments
+  // page's early-refund record is NOT applied to it - only reverseDonation reverses a donation that gave points
+  const q = await checkout("carol", 3);
+  assert.equal((await SB.handleEvent(refundEvent(q, 300, "evt_early_nometa"))).outcome, "ignored");
+  const c1 = await bal("carol");
+  await pay(q);
+  const credited = await bal("carol");
+  assert.ok(credited > c1, "the points landed");
+  assert.equal((await getQuery("SELECT outcome FROM stripe_events WHERE id = 'evt_early_nometa'"))[0].outcome, "ignored", "still a look");
+  assert.deepEqual(await getQuery("SELECT refunded_cents FROM card_pay_refs WHERE pi = ?", ["pi_" + q.id]), [{ refunded_cents: 0 }], "not marked refunded");
+  assert.deepEqual(await getQuery("SELECT refunded_cents FROM donation_credits WHERE payment_intent = ?", ["pi_" + q.id]), [{ refunded_cents: 0 }]);
 });
 
 // ── caps + promos ──

@@ -2,9 +2,10 @@
 // "inbox" reaches Admins only (no Telegram), "inbox + Telegram" goes through opsalerts once per payment, a replayed webhook sends
 // nothing, an alert that throws never touches the webhook's answer or the payment, crypto counted / held / from an unlinked wallet
 // each alert once, and the hourly limit; an alert never names the account (it links to the payment). Also the webhook's records the
-// payments page reads: who paid an invoice (the subscription's own subscriber), refunds / disputes of card payments that gave no points
-// (card_pay_refs / card_pay_disputes), and an end Stripe sends twice. Made-up people and ids; a temp database; Stripe and the chains are
-// never called.
+// payments page reads: who paid an invoice (the subscription's own subscriber, followed through an account merge), refunds / disputes
+// of card payments that gave no points (card_pay_refs / card_pay_disputes) - also when they arrive before the payment, and on Stripe
+// API 2025-03-31+ invoices (invoice_payment.paid) - an end Stripe sends twice vs a subscription the site never linked, and that those
+// records can't fail a payment. Made-up people and ids; a temp database; Stripe and the chains are never called.
 //   node --test test/payments-alerts.test.js     (temp DB; NODE_PATH = the site's node_modules)
 "use strict";
 const test = require("node:test");
@@ -80,10 +81,18 @@ const donationEv = (id, user, cents) => ({ id, type: "checkout.session.completed
   mode: "payment", payment_status: "paid", amount_total: cents, currency: "usd", created: Math.floor(t / 1000), client_reference_id: user, metadata: { kind: "donation", userId: user } } } });
 const invoiceEv = (id, sub, cents, meta) => ({ id: "evt_" + id, type: "invoice.paid", created: 1, data: { object: { id: "in_" + id, object: "invoice", subscription: sub,
   customer: "cus_1", currency: "usd", amount_paid: cents, subscription_details: { metadata: meta }, lines: { data: [{ period: { start: t / 1000, end: t / 1000 + 30 * 86400 } }] } } } });
+// Stripe API 2025-03-31 ("basil") and later: the invoice names its subscription under parent and has no payment_intent; an
+// invoice_payment.paid event carries the link between the invoice and its payment_intent
+const basilInvoiceEv = (id, sub, cents, meta) => ({ id: "evt_" + id, type: "invoice.paid", created: 1, data: { object: { id: "in_" + id, object: "invoice", customer: "cus_b",
+  currency: "usd", amount_paid: cents, parent: { type: "subscription_details", subscription_details: { subscription: sub, metadata: meta } },
+  lines: { data: [{ period: { start: t / 1000, end: t / 1000 + 30 * 86400 } }] } } } });
+const invoicePaymentEv = (id, invoice, pi) => ({ id, type: "invoice_payment.paid", created: 1, data: { object: { id: "inpay_" + id, object: "invoice_payment", invoice,
+  amount_paid: 999, currency: "usd", status: "paid", payment: { type: "payment_intent", payment_intent: pi } } } });
 const refund = (id, pi, cents) => ({ id, type: "charge.refunded", created: 1, data: { object: { id: "ch_" + pi, object: "charge", payment_intent: pi, amount_refunded: cents } } });
 const dispute = (id, type, pi, cents, status) => ({ id, type, created: 1, data: { object: { id: "dp_" + pi, object: "dispute", payment_intent: pi, charge: "ch_" + pi, amount: cents, status } } });
 /** a payments-page row found by a payment_intent or a reference: [status, refunded, charged back, kept, dispute] */
 const row = async (q) => { const x = (await PAY.list({ q, status: "all" })).rows; assert.equal(x.length, 1, q); return [x[0].status, x[0].refunded_cents, x[0].charged_back_cents, x[0].kept_cents, x[0].dispute]; };
+const outcomeOf = async (id) => ((await getQuery("SELECT outcome FROM stripe_events WHERE id = ?", [id]))[0] || {}).outcome;
 /** the alert's link -> what its search (pq) finds on the payments page */
 const linkFinds = async (link) => {
   const m = /^\/admin\/payments\?ps=all&pq=([^&]+)$/.exec(link);
@@ -316,14 +325,152 @@ test("refund tracking: a perks-only donation's and a subscription invoice's refu
 test("a subscription's end Stripe sends twice: unlinked, then already-unlinked (not a look); an unknown one is still listed", async () => {
   const meta = { tier: "season_pass", target: "u-carol", user_id: "u-carol" };
   assert.equal((await SB.handleEvent(invoiceEv("ul1", "sub_ul1", 999, meta))).outcome, "extended");
-  const end = (id, type, status, m) => ({ id, type, created: 1, data: { object: { id: "sub_ul1", object: "subscription", status, metadata: m } } });
+  const end = (id, type, status, m, sub) => ({ id, type, created: 1, data: { object: { id: sub || "sub_ul1", object: "subscription", status, metadata: m } } });
   assert.equal((await SB.handleEvent(end("evt_ulend1", "customer.subscription.updated", "unpaid", meta))).outcome, "unlinked");
   assert.equal((await SB.handleEvent(end("evt_ulend2", "customer.subscription.deleted", "canceled", meta))).outcome, "already-unlinked");
-  assert.equal((await SB.handleEvent(end("evt_ulend4", "customer.subscription.deleted", "canceled", {}))).outcome, "unknown-subscription", "no metadata: can't tell");
+  assert.equal((await SB.handleEvent(end("evt_ulend5", "customer.subscription.deleted", "canceled", {}))).outcome, "already-unlinked",
+               "the site unlinked THIS subscription: its metadata isn't needed");
+  assert.equal((await SB.handleEvent(end("evt_ulend4", "customer.subscription.deleted", "canceled", {}, "sub_ul_nometa"))).outcome, "unknown-subscription", "never linked, no metadata");
   assert.equal((await SB.handleEvent({ id: "evt_ulend3", type: "customer.subscription.deleted", created: 1, data: { object: { id: "sub_nobody", status: "canceled",
     metadata: { tier: "season_pass", target: "u-nobody" } } } })).outcome, "unknown-subscription", "a pad / account the site doesn't hold");
+  // a subscription the site never linked, whose metadata names an account the site DOES hold (carol's Season Pass row): still a look
+  assert.equal((await SB.handleEvent(end("evt_ulend6", "customer.subscription.deleted", "canceled", meta, "sub_ul_never"))).outcome, "unknown-subscription");
   const look = (await PAY.attention(t)).stripe.map((e) => e.id);
   assert.ok(look.includes("evt_ulend1"), "a subscription ending is listed once (its own line)");
-  assert.ok(!look.includes("evt_ulend2"), "...not twice");
-  assert.ok(look.includes("evt_ulend3") && look.includes("evt_ulend4"));
+  assert.ok(!look.includes("evt_ulend2") && !look.includes("evt_ulend5"), "...not twice");
+  assert.ok(look.includes("evt_ulend3") && look.includes("evt_ulend4") && look.includes("evt_ulend6"));
+});
+
+test("two checkouts for one pad (a race): the one a later checkout replaced ends -> unknown-subscription, listed (someone may be paying twice)", async () => {
+  const meta = { tier: "prime_time", target: "patv:racepad", user_id: "u-carol" };
+  const co = (id, sub) => ({ id, type: "checkout.session.completed", created: 1, data: { object: { id: "cs_" + id, object: "checkout.session", mode: "subscription",
+    subscription: sub, customer: "cus_c", client_reference_id: "u-carol", metadata: meta } } });
+  assert.equal((await SB.handleEvent(co("evt_race1", "sub_race1"))).outcome, "linked");
+  assert.equal((await SB.handleEvent(co("evt_race2", "sub_race2"))).outcome, "linked");
+  assert.deepEqual(await getQuery("SELECT stripe_sub FROM premium_subs WHERE tier = 'prime_time' AND target = 'patv:racepad'"), [{ stripe_sub: "sub_race2" }]);
+  const del = { id: "evt_race_del1", type: "customer.subscription.deleted", created: 1, data: { object: { id: "sub_race1", object: "subscription", status: "canceled", metadata: meta } } };
+  assert.equal((await SB.handleEvent(del)).outcome, "unknown-subscription");
+  assert.ok((await PAY.attention(t)).stripe.some((e) => e.id === "evt_race_del1"), "listed under Needs a look");
+  assert.deepEqual(await getQuery("SELECT stripe_sub FROM premium_subs WHERE tier = 'prime_time' AND target = 'patv:racepad'"), [{ stripe_sub: "sub_race2" }], "the live one stays linked");
+});
+
+test("who paid a renewal after an account merge: the account it was merged into (Stripe's metadata keeps the old id) - and on a pad's relink", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  const AM = require(path.join(repo, "accountMerge"));
+  const L = require(path.join(repo, "ledger"));
+  const { tx } = require(path.join(repo, "dbUtils"));
+  await runQuery("INSERT INTO users (userId, username, displayname, password) VALUES ('u-frank-old', 'frank_old', 'frank_old', 'x'), ('u-frank-new', 'frank_new', 'frank_new', 'x')");
+  await runQuery("INSERT INTO users (userId, username, displayname, password) VALUES ('u-dave-old', 'dave_old', 'dave_old', 'x'), ('u-dave-new', 'dave_new', 'dave_new', 'x')");
+  // a merge the way providermerge / !verify do it: the rows move, the merge is recorded, the old users row goes
+  const merge = async (from, to) => { await tx(() => AM.moveUserRows(from, to)); await L.recordMerge(from, to, "test merge"); await runQuery("DELETE FROM users WHERE userId = ?", [from]); };
+  // a Season Pass opened by the old account, renewed after the merge
+  const sp = { tier: "season_pass", target: "u-frank-old", user_id: "u-frank-old" };
+  assert.equal((await SB.handleEvent(invoiceEv("mg1", "sub_mg1", 999, sp))).outcome, "extended");
+  await merge("u-frank-old", "u-frank-new");
+  assert.deepEqual(await getQuery("SELECT target, stripe_user FROM premium_subs WHERE stripe_sub = 'sub_mg1'"), [{ target: "u-frank-new", stripe_user: "u-frank-new" }]);
+  calls.length = 0;
+  assert.equal((await SB.handleEvent(invoiceEv("mg2", "sub_mg1", 999, sp))).outcome, "extended");
+  await drain();
+  assert.deepEqual(await getQuery("SELECT ref, payer_id FROM premium_ledger WHERE ref IN ('stripe:in_mg1', 'stripe:in_mg2') ORDER BY ref"),
+                   [{ ref: "stripe:in_mg1", payer_id: "u-frank-new" }, { ref: "stripe:in_mg2", payer_id: "u-frank-new" }], "the renewal is the live account's");
+  assert.deepEqual(calls.map((c) => c.a.userId), ["u-frank-new"], "the alert's payer too");
+  assert.deepEqual((await PAY.list({ q: "frank_new", kind: "subscription", status: "all" })).rows.map((x) => [x.ref, x.account]).sort(),
+                   [["stripe:in_mg1", "frank_new"], ["stripe:in_mg2", "frank_new"]], "found by the member's name, never 'unknown account'");
+  // a pad's card subscription: its owner's old account merged, the subscription unlinked on 'unpaid', then its open invoice paid (relink)
+  const pt = { tier: "prime_time", target: "patv:mergepad", user_id: "u-dave-old" };
+  assert.equal((await SB.handleEvent(invoiceEv("mp1", "sub_mp1", 1999, pt))).outcome, "extended");
+  await merge("u-dave-old", "u-dave-new");
+  assert.equal((await SB.handleEvent({ id: "evt_mp_unpaid", type: "customer.subscription.updated", created: 1,
+    data: { object: { id: "sub_mp1", object: "subscription", status: "unpaid", metadata: pt } } })).outcome, "unlinked");
+  assert.equal((await SB.handleEvent(invoiceEv("mp2", "sub_mp1", 1999, pt))).outcome, "extended");
+  assert.deepEqual(await getQuery("SELECT stripe_sub, stripe_user FROM premium_subs WHERE tier = 'prime_time' AND target = 'patv:mergepad'"),
+                   [{ stripe_sub: "sub_mp1", stripe_user: "u-dave-new" }], "the billing portal and payment-failed notices reach the live account");
+  assert.equal((await getQuery("SELECT payer_id FROM premium_ledger WHERE ref = 'stripe:in_mp2'"))[0].payer_id, "u-dave-new");
+  // metadata naming an id that never existed: the row's own subscriber, never a dead id
+  assert.equal((await SB.handleEvent(invoiceEv("mp3", "sub_mp1", 1999, { ...pt, user_id: "u-nobody-ever" }))).outcome, "extended");
+  assert.equal((await getQuery("SELECT payer_id FROM premium_ledger WHERE ref = 'stripe:in_mp3'"))[0].payer_id, "u-dave-new");
+});
+
+test("a refund or dispute that reaches the site before its payment's own event is applied when the payment lands (perks donation, invoice)", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  const unmatched0 = (await PAY.totals(t)).unmatched;
+  // a perks-only donation's charge carries no metadata: its refund arrives first ("ignored", listed) ...
+  assert.equal((await SB.handleEvent(refund("evt_early_r1", "pi_early_don", 500))).outcome, "ignored");
+  assert.equal((await PAY.totals(t)).unmatched, unmatched0 + 1);
+  assert.ok((await PAY.attention(t)).stripe.some((e) => e.id === "evt_early_r1"));
+  // ... then the payment: the refund is applied to it, and it's no longer a look
+  const don = donationEv("evt_early_don", "u-dave", 500);
+  don.data.object.payment_intent = "pi_early_don";
+  assert.equal((await SB.handleEvent(don)).outcome, "donation-perks");
+  assert.deepEqual(await row("pi_early_don"), ["refunded", 500, 0, 0, "none"]);
+  assert.equal(await outcomeOf("evt_early_r1"), "card-refund");
+  assert.ok(!(await PAY.attention(t)).stripe.some((e) => e.id === "evt_early_r1"));
+  assert.equal((await PAY.totals(t)).unmatched, unmatched0);
+  // a subscription invoice: its dispute opened and lost before invoice.paid lands
+  assert.equal((await SB.handleEvent(dispute("evt_early_d1", "charge.dispute.created", "pi_early_inv", 1500, "needs_response"))).outcome, "ignored");
+  assert.equal((await SB.handleEvent(dispute("evt_early_d2", "charge.dispute.closed", "pi_early_inv", 1500, "lost"))).outcome, "ignored");
+  const inv = invoiceEv("early1", "sub_early1", 1500, { tier: "season_pass", target: "u-bob", user_id: "u-bob" });
+  inv.data.object.payment_intent = "pi_early_inv";
+  assert.equal((await SB.handleEvent(inv)).outcome, "extended");
+  assert.deepEqual(await row("pi_early_inv"), ["charged_back", 0, 1500, 0, "lost"]);
+  assert.deepEqual([await outcomeOf("evt_early_d1"), await outcomeOf("evt_early_d2")], ["card-dispute", "card-dispute-lost"]);
+  assert.equal((await PAY.totals(t)).unmatched, unmatched0);
+  assert.equal((await getQuery("SELECT COUNT(*) AS n FROM donation_reversals"))[0].n, 0, "records only: no points reversal");
+  // a replayed early event is a dup, and nothing is applied twice
+  assert.equal((await SB.handleEvent(refund("evt_early_r1", "pi_early_don", 500))).outcome, "dup");
+  assert.deepEqual(await row("pi_early_don"), ["refunded", 500, 0, 0, "none"]);
+});
+
+test("Stripe API 2025-03-31 and later: a paid invoice without its payment_intent gets it from invoice_payment.paid (either order) - its refund matches", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  const pad = (n) => ({ tier: "prime_time", target: "patv:basilpad" + n, user_id: "u-erin" });
+  // invoice.paid first, then invoice_payment.paid, then the refund
+  assert.equal((await SB.handleEvent(basilInvoiceEv("b1", "sub_b1", 999, pad(1)))).outcome, "extended");
+  assert.deepEqual(await getQuery("SELECT pi FROM card_pay_refs WHERE ref = 'stripe:in_b1'"), [], "the invoice alone doesn't name it");
+  assert.equal((await SB.handleEvent(invoicePaymentEv("evt_inpay_b1", "in_b1", "pi_bsl1"))).outcome, "invoice-payment-noted");
+  assert.deepEqual(await getQuery("SELECT pi FROM card_pay_refs WHERE ref = 'stripe:in_b1'"), [{ pi: "pi_bsl1" }]);
+  assert.equal((await SB.handleEvent(refund("evt_b1_r", "pi_bsl1", 999))).outcome, "card-refund");
+  assert.deepEqual(await row("pi_bsl1"), ["refunded", 999, 0, 0, "none"]);
+  // invoice_payment.paid first: kept until the invoice is applied
+  assert.equal((await SB.handleEvent(invoicePaymentEv("evt_inpay_b2", "in_b2", "pi_bsl2"))).outcome, "invoice-payment-early");
+  assert.equal((await SB.handleEvent(basilInvoiceEv("b2", "sub_b2", 999, pad(2)))).outcome, "extended");
+  assert.deepEqual(await getQuery("SELECT pi FROM card_pay_refs WHERE ref = 'stripe:in_b2'"), [{ pi: "pi_bsl2" }]);
+  assert.equal((await SB.handleEvent(dispute("evt_b2_d", "charge.dispute.created", "pi_bsl2", 999, "needs_response"))).outcome, "card-dispute");
+  // the refund before both: applied once the link arrives
+  assert.equal((await SB.handleEvent(refund("evt_b3_r", "pi_bsl3", 400))).outcome, "ignored");
+  assert.equal((await SB.handleEvent(basilInvoiceEv("b3", "sub_b3", 999, pad(3)))).outcome, "extended");
+  assert.equal((await SB.handleEvent(invoicePaymentEv("evt_inpay_b3", "in_b3", "pi_bsl3"))).outcome, "invoice-payment-noted");
+  assert.deepEqual(await row("pi_bsl3"), ["part_refunded", 400, 0, 599, "none"]);
+  assert.equal(await outcomeOf("evt_b3_r"), "card-refund");
+  // an invoice the site never applied (made outside the site): its refund still matches nothing, and is listed
+  assert.equal((await SB.handleEvent(invoicePaymentEv("evt_inpay_x", "in_elsewhere", "pi_elsewhere"))).outcome, "invoice-payment-early");
+  assert.equal((await SB.handleEvent(refund("evt_x_r", "pi_elsewhere", 999))).outcome, "ignored");
+  const look = (await PAY.attention(t)).stripe.map((e) => e.id);
+  assert.ok(look.includes("evt_x_r"));
+  for (const id of ["evt_inpay_b1", "evt_inpay_b2", "evt_inpay_b3", "evt_inpay_x", "evt_b1_r", "evt_b3_r"]) assert.ok(!look.includes(id), id);
+  // one without a payment_intent (paid out of band): nothing to note, and not a look
+  assert.equal((await SB.handleEvent({ id: "evt_inpay_oob", type: "invoice_payment.paid", created: 1,
+    data: { object: { id: "inpay_oob", object: "invoice_payment", invoice: "in_b1", status: "paid", payment: { type: "out_of_band_payment" } } } })).outcome, "ignored");
+  assert.ok(!(await PAY.attention(t)).stripe.some((e) => e.id === "evt_inpay_oob"));
+});
+
+test("the payments page's records never fail a payment: without card_pay_refs the donation and the invoice still land (webhook 200)", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  await runQuery("ALTER TABLE card_pay_refs RENAME TO card_pay_refs_away");
+  try {
+    const don = donationEv("evt_iso_don", "u-dave", 1200);
+    don.data.object.payment_intent = "pi_iso_don";
+    const r = await webhook(don);
+    assert.equal(r.status, 200);
+    assert.equal(r.json.outcome, "donation-perks");
+    assert.deepEqual(await getQuery("SELECT usd_cents, status FROM donation_usd_log WHERE ref = 'don-evt_iso_don'"), [{ usd_cents: 1200, status: "credited" }]);
+    const inv = invoiceEv("iso1", "sub_iso1", 999, { tier: "prime_time", target: "patv:isopad", user_id: "u-dave" });
+    inv.data.object.payment_intent = "pi_iso_inv";
+    const r2 = await webhook(inv);
+    assert.equal(r2.status, 200);
+    assert.equal(r2.json.outcome, "extended");
+    assert.equal((await getQuery("SELECT COUNT(*) AS n FROM premium_ledger WHERE ref = 'stripe:in_iso1'"))[0].n, 1);
+  } finally {
+    await runQuery("ALTER TABLE card_pay_refs_away RENAME TO card_pay_refs");
+  }
 });
