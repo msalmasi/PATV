@@ -478,7 +478,12 @@ async function savepoint(parent, fn) {
                 await runQuery(`RELEASE ${name}`);
                 return out;
             } catch (e) {
-                try { await runQuery(`ROLLBACK TO ${name}`); await runQuery(`RELEASE ${name}`); } catch (_) { /* the outer one rolls back */ }
+                try { await runQuery(`ROLLBACK TO ${name}`); await runQuery(`RELEASE ${name}`); } catch (_) {
+                    // the savepoint is gone: SQLite already rolled the WHOLE transaction back (SQLITE_FULL / IOERR / NOMEM / INTERRUPT,
+                    // RAISE(ROLLBACK)) and the outer one can't commit - said on the error, for a caller that isolates a savepoint
+                    // (stripebilling.recordOnly) so it never goes on as if the transaction stood
+                    if (e && typeof e === 'object') e.txLost = true;
+                }
                 throw e;
             }
         } finally { child.open = false; }

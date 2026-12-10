@@ -488,3 +488,121 @@ test("the payments page's records never fail a payment: without card_pay_refs th
     await runQuery("ALTER TABLE stripe_sub_ends_away RENAME TO stripe_sub_ends");
   }
 });
+
+test("a pad's relink whose subscriber resolves to no account keeps the row's own customer AND subscriber (never one member's portal on another's customer)", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  // bob's card subscription runs the pad; an earlier subscriber's open invoice of her OLD subscription is paid after her users row is
+  // gone (staleaccounts' purge): Stripe names her customer, her id resolves to nobody. portal() opens stripe_customer for stripe_user
+  const P = require(path.join(repo, "premium"));
+  const s = await P.ensureSub("prime_time", "patv:purgepad", t);
+  await runQuery("UPDATE premium_subs SET stripe_sub = 'sub_pg_bob', stripe_customer = 'cus_pg_bob', stripe_user = 'u-bob' WHERE id = ?", [s.id]);
+  const late = invoiceEv("pg1", "sub_pg_old", 1999, { tier: "prime_time", target: "patv:purgepad", user_id: "u-purged-long-ago" });
+  late.data.object.customer = "cus_pg_old";
+  assert.equal((await SB.handleEvent(late)).outcome, "extended");
+  const r = (await getQuery("SELECT stripe_customer, stripe_user FROM premium_subs WHERE id = ?", [s.id]))[0];
+  assert.deepEqual([r.stripe_customer, r.stripe_user], ["cus_pg_bob", "u-bob"], "bob's billing portal stays his own customer's");
+  // a subscriber who resolves: the new subscription's customer and subscriber move together
+  const next = invoiceEv("pg2", "sub_pg_dave", 1999, { tier: "prime_time", target: "patv:purgepad", user_id: "u-dave" });
+  next.data.object.customer = "cus_pg_dave";
+  assert.equal((await SB.handleEvent(next)).outcome, "extended");
+  assert.deepEqual(await getQuery("SELECT stripe_sub, stripe_customer, stripe_user FROM premium_subs WHERE id = ?", [s.id]),
+                   [{ stripe_sub: "sub_pg_dave", stripe_customer: "cus_pg_dave", stripe_user: "u-dave" }]);
+});
+
+test("a records write that makes SQLite roll the WHOLE transaction back fails the webhook (Stripe retries): nothing kept outside it, never 'the payment stands'", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  const errs = [], realErr = console.error;
+  const don = donationEv("evt_txl_don", "u-dave", 700);
+  don.data.object.payment_intent = "pi_txl_don";
+  const don2 = donationEv("evt_txl_don2", "u-dave", 800);
+  don2.data.object.payment_intent = "pi_txl_don2";
+  assert.equal((await SB.handleEvent(don)).outcome, "donation-perks");
+  // RAISE(ROLLBACK) drops the whole transaction - what SQLITE_FULL / IOERR / NOMEM can do on their own
+  const drop = (name, when, pi) => runQuery(`CREATE TRIGGER ${name} BEFORE ${when} ON card_pay_refs WHEN NEW.pi = '${pi}' BEGIN SELECT RAISE(ROLLBACK, 'test: transaction gone'); END`);
+  await drop("txl_upd", "UPDATE", "pi_txl_don");
+  await drop("txl_ins", "INSERT", "pi_txl_don2");
+  console.error = (...a) => { errs.push(a.map(String).join(" ")); };
+  try {
+    // a perks donation's refund: its record update loses the transaction
+    const r1 = await webhook(refund("evt_txl_r", "pi_txl_don", 700));
+    assert.equal(r1.status, 500, "Stripe retries it");
+    assert.equal(await outcomeOf("evt_txl_r"), undefined);
+    assert.deepEqual(await getQuery("SELECT event_id FROM card_pay_early WHERE pi = 'pi_txl_don'"), [], "no early-refund row committed outside the transaction");
+    // a donation whose payment record loses the transaction: not credited, and not logged as standing
+    const r2 = await webhook(don2);
+    assert.equal(r2.status, 500);
+    assert.deepEqual(await getQuery("SELECT usd_cents FROM donation_usd_log WHERE ref = 'don-evt_txl_don2'"), []);
+    assert.ok(!errs.some((l) => /the payment stands/.test(l)), errs.join(" | "));
+  } finally {
+    console.error = realErr;
+    await runQuery("DROP TRIGGER IF EXISTS txl_upd");
+    await runQuery("DROP TRIGGER IF EXISTS txl_ins");
+  }
+  // the fault gone: Stripe's retries land once
+  assert.equal((await webhook(refund("evt_txl_r", "pi_txl_don", 700))).json.outcome, "card-refund");
+  assert.deepEqual(await row("pi_txl_don"), ["refunded", 700, 0, 0, "none"]);
+  assert.deepEqual(await getQuery("SELECT event_id FROM card_pay_early WHERE pi = 'pi_txl_don'"), []);
+  assert.equal((await webhook(don2)).json.outcome, "donation-perks");
+  assert.deepEqual(await getQuery("SELECT usd_cents, status FROM donation_usd_log WHERE ref = 'don-evt_txl_don2'"), [{ usd_cents: 800, status: "credited" }]);
+});
+
+/**
+ * a READ that SQLite answers by rolling the whole open transaction back (the I/O / out-of-memory class), once: the first read matching
+ * `re` with `param`. Outside a transaction it is a plain read error. -> {fired, inTx, after: statements issued after it, restore()}
+ */
+function readAbortOnce(re, param) {
+  const D = require(path.join(repo, "dbUtils"));
+  const db = D.db, origAll = db.all, origRun = db.run;
+  const st = { fired: 0, inTx: null, after: [] };
+  db.all = function (sql, params, cb) {
+    if (st.fired) st.after.push(String(sql));
+    else if (typeof cb === "function" && re.test(String(sql)) && Array.isArray(params) && params.includes(param)) {
+      st.fired++;
+      st.inTx = D.inTx();
+      const fail = () => cb.call({}, Object.assign(new Error("SQLITE_IOERR: disk I/O error (test)"), { code: "SQLITE_IOERR", errno: 10 }));
+      if (st.inTx) origRun.call(db, "ROLLBACK", [], fail); else fail();
+      return db;
+    }
+    return origAll.apply(db, arguments);
+  };
+  db.run = function (sql) { if (st.fired) st.after.push(String(sql)); return origRun.apply(db, arguments); };
+  st.restore = () => { db.all = origAll; db.run = origRun; };
+  return st;
+}
+const writesIn = (sqls) => sqls.filter((s) => /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(s)).map((s) => s.replace(/\s+/g, " ").slice(0, 60));
+
+test("a read error that drops the whole transaction while finding who paid a renewal never leaves the renewal committed outside it", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  const meta = { tier: "season_pass", target: "u-erin", user_id: "u-erin" };
+  assert.equal((await SB.handleEvent(invoiceEv("rab1", "sub_rab1", 999, meta))).outcome, "extended");
+  t += 25 * 86400e3;
+  const f = readAbortOnce(/^SELECT 1 FROM users WHERE userId = \?/, "u-erin");
+  let r;
+  try { r = await webhook(invoiceEv("rab2", "sub_rab1", 999, meta)); } finally { f.restore(); }
+  assert.equal(f.fired, 1, "the fault was reached");
+  const n = async () => (await getQuery("SELECT COUNT(*) AS n FROM premium_ledger WHERE ref = 'stripe:in_rab2'"))[0].n;
+  // landed whole (200 extended), or nothing of it (a 5xx Stripe retries) - never its credit committed without its event
+  if (r.status === 200) assert.deepEqual([r.json.outcome, await n()], ["extended", 1]);
+  else assert.deepEqual([await n(), await outcomeOf("evt_rab2"), writesIn(f.after)], [0, undefined, []], "status " + r.status);
+  const again = await webhook(invoiceEv("rab2", "sub_rab1", 999, meta));
+  assert.equal(again.status, 200);
+  assert.ok(["dup", "extended"].includes(again.json.outcome), again.json.outcome);
+  assert.equal(await n(), 1);
+  assert.equal((await getQuery("SELECT payer_id FROM premium_ledger WHERE ref = 'stripe:in_rab2'"))[0].payer_id, "u-erin");
+});
+
+test("a read error that drops the whole transaction inside a payment's record: nothing more is written outside it, and the retry records it once", async () => {
+  await PAY.setSettings(ADMIN, { alerts: "off" });
+  const don = donationEv("evt_rab_don", "u-dave", 400);
+  don.data.object.payment_intent = "pi_rab_don";
+  const f = readAbortOnce(/^SELECT 1 FROM donation_credits WHERE payment_intent = \?/, "pi_rab_don");
+  let r;
+  try { r = await webhook(don); } finally { f.restore(); }
+  assert.deepEqual([f.fired, f.inTx], [1, true]);
+  assert.equal(r.status, 500, "the transaction is gone: Stripe retries");
+  assert.deepEqual(writesIn(f.after), [], "no statement written outside the transaction");
+  assert.deepEqual(await getQuery("SELECT usd_cents FROM donation_usd_log WHERE ref = 'don-evt_rab_don'"), []);
+  assert.equal((await webhook(don)).json.outcome, "donation-perks");
+  assert.deepEqual(await getQuery("SELECT ref FROM card_pay_refs WHERE pi = 'pi_rab_don'"), [{ ref: "don-evt_rab_don" }]);
+  assert.deepEqual(await getQuery("SELECT usd_cents, status FROM donation_usd_log WHERE ref = 'don-evt_rab_don'"), [{ usd_cents: 400, status: "credited" }]);
+});

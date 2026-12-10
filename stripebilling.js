@@ -493,6 +493,9 @@ function invoicePi(inv) {
  */
 async function recordOnly(what, fn) {
   try { return await require("./dbUtils").tx(fn); } catch (e) {
+    // SQLite rolled the WHOLE transaction back (dbUtils: txLost - disk full / I/O / out of memory / RAISE(ROLLBACK)): the payment's
+    // own writes are gone too - never go on outside any transaction as if it stood. The webhook fails and Stripe retries it
+    if (e && e.txLost) throw e;
     console.error(`[stripe] ${what}: not recorded (records only - the payment stands):`, e.message);
     return null;
   }
@@ -513,8 +516,8 @@ async function notePayment(pi, ref, t, invoice) {
     await runQuery("INSERT OR IGNORE INTO card_pay_refs (pi, ref, created) VALUES (?, ?, ?)", [id, String(ref), t]);
     if (invoice) await runQuery("DELETE FROM card_pay_inv WHERE invoice = ?", [String(invoice)]);
     // a donation that gave points is reversed by donationpromo.reverseDonation only (its charge's early refund got a 409: Stripe retries
-    // it) - never marked refunded here while its points stay
-    if ((await getQuery("SELECT 1 FROM donation_credits WHERE payment_intent = ?", [id]).catch(() => []))[0]) return;
+    // it) - never marked refunded here while its points stay (a read that fails skips this record: recordOnly)
+    if ((await getQuery("SELECT 1 FROM donation_credits WHERE payment_intent = ?", [id]))[0]) return;
     const c = (await getQuery("SELECT ref FROM card_pay_refs WHERE pi = ?", [id]))[0];
     for (const e of await getQuery("SELECT * FROM card_pay_early WHERE pi = ? ORDER BY received, event_id", [id])) {
       await applyReversal(id, c.ref, { kind: e.kind, cents: e.cents, disputeId: e.dispute_id, t });
@@ -580,8 +583,16 @@ async function handleEvent(ev) {
   if (/^charge\./.test(ev.type)) {              // 1.99aor: a reversal moves pools: their tables before the transaction too
     for (const m of ["./fed/service", "./pools"]) await require(m).init().catch((e) => console.error("[stripe] reversal prepare:", e.message));
   }
-  // a paid invoice follows its subscriber through account merges (ledger.resolveUserId): account_merges before the transaction
-  if (ev.type === "invoice.paid" || ev.type === "invoice.payment_succeeded") await require("./ledger").ensure();
+  // a paid invoice follows its subscriber through account merges (ledger.resolveUserId): account_merges before the transaction.
+  // Who pays: the subscription's own subscriber (its metadata, written when it was opened), followed through account merges - a
+  // merge moves the site's rows to the account it went into, but Stripe's metadata keeps the old id. An id that resolves to no
+  // account: the row's own subscriber. Read before the transaction: a failed read inside it may have taken the transaction with it
+  let payer = null;
+  if (ev.type === "invoice.paid" || ev.type === "invoice.payment_succeeded") {
+    await require("./ledger").ensure();
+    const uid = invoiceMeta(obj).user_id;
+    payer = uid ? await require("./ledger").resolveUserId(String(uid)).catch(() => null) : null;
+  }
   // 1.99uh: the donation day's supply frozen before the transaction (the global % cap reads the whole supply)
   if (ev && ev.type === "checkout.session.completed") {
     const o = (ev.data && ev.data.object) || {};
@@ -704,16 +715,16 @@ async function handleEvent(ev) {
     } else if (ev.type === "invoice.paid" || ev.type === "invoice.payment_succeeded") {
       const sid = invoiceSub(obj);
       const m = invoiceMeta(obj);
-      // who pays: the subscription's own subscriber (its metadata, written when it was opened), followed through account merges - a
-      // merge moves the site's rows to the account it went into, but Stripe's metadata keeps the old id. An id that resolves to no
-      // account: the row's own subscriber
-      const payer = m.user_id ? await require("./ledger").resolveUserId(String(m.user_id)).catch(() => null) : null;
+      // who pays: payer (resolved before the transaction)
       let sub = sid ? (await getQuery("SELECT * FROM premium_subs WHERE stripe_sub = ?", [sid]))[0] : null;
       if (!sub && P.TIERS[m.tier] && m.target) {
         sub = await P.ensureSub(m.tier, String(m.target), t);
-        // the NEW subscription's customer and subscriber win over the pad's earlier ones (stripe_user is per pad and never cleared)
+        // the NEW subscription's customer and subscriber win over the pad's earlier ones (stripe_user is per pad and never cleared) -
+        // as a pair or not at all: portal() opens stripe_customer for stripe_user, so a subscriber who resolves to no account keeps
+        // the row's own pair (never one member with another's Stripe customer)
+        const pair = payer && obj.customer ? [obj.customer, payer] : [null, null];
         await runQuery("UPDATE premium_subs SET stripe_sub = ?, stripe_customer = COALESCE(?, stripe_customer), stripe_user = COALESCE(?, stripe_user) WHERE id = ?",
-                       [sid, obj.customer || null, payer, sub.id]);
+                       [sid, pair[0], pair[1], sub.id]);
       }
       const end = invoicePeriodEnd(obj);
       if (sub && end) {
