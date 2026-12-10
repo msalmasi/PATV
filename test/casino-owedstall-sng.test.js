@@ -338,28 +338,38 @@ test("7: logged once - 30 minutes of ticks after the finish: no 'the payout didn
   assert.ok(row.tries >= 3, "tried on its clock meanwhile (silently)");
 });
 
-test("8: deploy restart - a registration whose hour ran out with a gone entrant (1.99apr's call-off that never went through and never saved) is called off at the first tick, never handed its hour back; with everyone present the restart keeps the hour it had at the last save, as before", async () => {
+test("8: deploy restart - a registration whose hour ran out with a gone entrant (1.99apr's call-off that never went through and never saved, or that 1.99apr's own restart handed a fresh hour) is called off at the first tick, never handed its hour back; with everyone present the restart keeps the hour it had at the last save, as before", async () => {
   await fresh();
   const t0 = await total();
   const tid = await sng(ann, ["6", "1k"]);
   await fill(tid, [bob]);                               // Bob's join is the table's last save
   const bobHold = svc.getTable(tid).tourney.entrants.find((x) => x.uid === "u2").hid;
+  const t2 = await sng(P[4], ["6", "1k"]);
+  await fill(t2, [P[5]]);
+  const frankHold = svc.getTable(t2).tourney.entrants.find((x) => x.uid === "u6").hid;
   const ok = await sng(cat, ["6", "1k"]);                // everyone present: the control
   await fill(ok, [dan]);
   await gone("u2");
-  await later(50 * 60);                                 // 50 minutes in: both still registering
+  await gone("u6");
+  await later(50 * 60);                                 // 50 minutes in: all three still registering
   assert.equal(svc.getTable(tid).tourney.status, "registering");
-  // 1.99apr: the call-off at the hour failed for Bob every minute (in memory only, nothing saved) - the saved state is Bob's join
+  // 1.99apr: the call-off at the hour failed every minute (in memory only, nothing saved) - the saved state is the last join ...
   svc.stop();
   NOW += 2 * 3600e3;
+  // ... and 1.99apr's own restart 10 minutes before the deploy rebased the stuck one's hour from that join: a fresh hour, saved
+  const R = NOW - 10 * 60e3;
+  await runQuery("UPDATE casino_tables SET state = json_set(state, '$.tourney.expires_at', ?, '$.updated', ?), updated = ? WHERE id = ?", [R + 3600e3, R, R, t2]);
   await svc.boot({ tick: false });
   await later(0.25);                                    // the first tick
-  const T = svc.getTable(tid);
-  assert.equal(T.tourney.status, "cancelled", "called off at the first tick after the boot (spec 3.3, D5)");
-  assert.equal(T.status, "closed");
-  assert.equal(await bal("u1"), 100000, "Ann refunded in full");
-  assert.deepEqual((await book()).map((r) => [r.key, r.hid, r.amount, r.what]), [[`tny:${tid}:u2:refund:1`, bobHold, 1100, "entry refund (called off)"]],
-                   "Bob's entry owed under its refund key");
+  for (const [t, who, hold] of [[tid, "u1", bobHold], [t2, "u5", frankHold]]) {
+    const T = svc.getTable(t);
+    assert.equal(T.tourney.status, "cancelled", `${t}: called off at the first tick after the boot (spec 3.3, D5)`);
+    assert.equal(T.status, "closed");
+    assert.equal(await bal(who), 100000, "the creator refunded in full");
+    const gu = who === "u1" ? "u2" : "u6";
+    assert.deepEqual((await book("holder = ?", [t])).map((r) => [r.key, r.hid, r.amount, r.what]), [[`tny:${t}:${gu}:refund:1`, hold, 1100, "entry refund (called off)"]],
+                     "the gone entry owed under its refund key");
+  }
   const C = svc.getTable(ok);
   assert.equal(C.tourney.status, "registering", "everyone present: not called off");
   assert.equal(C.tourney.expires_at - NOW, 60 * 60e3 - 0.25e3, "the hour it had at its last save (Dan's join), as before");
