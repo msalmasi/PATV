@@ -832,6 +832,7 @@
   "siteperm.k.comps.manage": "کمپلیمنٹری رسائی اور تحائف",
   "siteperm.k.crypto.admin": "کرپٹو عطیات کا ایڈمن",
   "siteperm.k.donations.admin": "ڈونیشن پروموز",
+  "siteperm.k.payments.view": "ہر عطیہ اور کارڈ خریداری دیکھیں (کون، کب، کتنی رقم)",
   "siteperm.k.escrow.override": "شرطیں، مارکیٹس، انعامات، پولز اور قرضوں میں ایڈمن کے طور پر کام کریں",
   "siteperm.k.games.config": "گیم سیٹنگز (مارکیٹس، ڈوئیلز، اسپنز، اسٹریکس، ہیسٹ مارکیٹ)",
   "siteperm.k.markets.auto": "Pepe کی خودکار مارکیٹس",

@@ -846,6 +846,7 @@
   "siteperm.k.comps.manage": "Komplementy i prezenty",
   "siteperm.k.crypto.admin": "Administracja dotacjami kryptowalutowymi",
   "siteperm.k.donations.admin": "Promocje darowizn",
+  "siteperm.k.payments.view": "Podgląd każdej wpłaty i zakupu kartą (kto, kiedy, ile)",
   "siteperm.k.escrow.override": "Działanie jako admin w zakładach, rynkach, zleceniach, ankietach i pożyczkach",
   "siteperm.k.games.config": "Ustawienia gier (rynki, pojedynki, kręcenie, serie, rynek napadów)",
   "siteperm.k.markets.auto": "Automatyczne rynki Pepe",

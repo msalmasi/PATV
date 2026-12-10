@@ -825,6 +825,7 @@
   "siteperm.k.comps.manage": "贈送與禮物",
   "siteperm.k.crypto.admin": "加密貨幣捐款管理",
   "siteperm.k.donations.admin": "打賞推廣",
+  "siteperm.k.payments.view": "查看每筆捐款與刷卡購買紀錄（誰、何時、金額多少）",
   "siteperm.k.escrow.override": "以管理員身分處理對賭、市場、懸賞、投票與貸款",
   "siteperm.k.games.config": "遊戲設定（市場、決鬥、轉動、連勝、劫案市場）",
   "siteperm.k.markets.auto": "Pepe 的自動市場",

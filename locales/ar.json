@@ -860,6 +860,7 @@
   "siteperm.k.comps.manage": "الامتيازات المجانية والهدايا",
   "siteperm.k.crypto.admin": "إدارة تبرعات العملات الرقمية",
   "siteperm.k.donations.admin": "عروض التبرعات",
+  "siteperm.k.payments.view": "عرض كل التبرعات ومشتريات البطاقات (من، ومتى، وبكم)",
   "siteperm.k.escrow.override": "التصرف كمشرف في الرهانات والأسواق والمكافآت والاستطلاعات والقروض",
   "siteperm.k.games.config": "إعدادات الألعاب (الأسواق والمبارزات والدوران والسلاسل وسوق السطو)",
   "siteperm.k.markets.auto": "الأسواق التلقائية لـ Pepe",

@@ -832,6 +832,7 @@
   "siteperm.k.comps.manage": "Comps und Geschenke",
   "siteperm.k.crypto.admin": "Krypto-Spenden-Admin",
   "siteperm.k.donations.admin": "Spenden-Promos",
+  "siteperm.k.payments.view": "Jede Spende und jeden Kartenkauf sehen (wer, wann, wie viel)",
   "siteperm.k.escrow.override": "Als Admin handeln bei Wetten, Märkten, Kopfgeldern, Umfragen und Krediten",
   "siteperm.k.games.config": "Spieleinstellungen (Märkte, Duelle, Drehs, Serien, Raubzug-Markt)",
   "siteperm.k.markets.auto": "Pepes automatische Märkte",

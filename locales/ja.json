@@ -825,6 +825,7 @@
   "siteperm.k.comps.manage": "コンプとギフト",
   "siteperm.k.crypto.admin": "暗号資産の寄付の管理",
   "siteperm.k.donations.admin": "寄付プロモーション",
+  "siteperm.k.payments.view": "すべての寄付とカード購入を確認する(誰が、いつ、いくら)",
   "siteperm.k.escrow.override": "賭け、マーケット、懸賞金、投票、ローンで管理者として操作する",
   "siteperm.k.games.config": "ゲーム設定(マーケット、デュエル、スピン、連勝、強盗マーケット)",
   "siteperm.k.markets.auto": "Pepeの自動マーケット",

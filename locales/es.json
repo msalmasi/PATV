@@ -838,6 +838,7 @@
   "siteperm.k.comps.manage": "Cortesías y regalos",
   "siteperm.k.crypto.admin": "Administración de donaciones cripto",
   "siteperm.k.donations.admin": "Promociones de donaciones",
+  "siteperm.k.payments.view": "Ver cada donación y compra con tarjeta (quién, cuándo, cuánto)",
   "siteperm.k.escrow.override": "Actuar como admin en apuestas, mercados, recompensas, encuestas y préstamos",
   "siteperm.k.games.config": "Ajustes de juegos (mercados, duelos, giros, rachas, mercado de atracos)",
   "siteperm.k.markets.auto": "Mercados automáticos de Pepe",

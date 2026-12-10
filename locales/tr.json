@@ -832,6 +832,7 @@
   "siteperm.k.comps.manage": "Komplimanlar ve hediyeler",
   "siteperm.k.crypto.admin": "Kripto bağışları yönetimi",
   "siteperm.k.donations.admin": "Bağış promosyonları",
+  "siteperm.k.payments.view": "Her bağışı ve kart satın almasını gör (kim, ne zaman, ne kadar)",
   "siteperm.k.escrow.override": "İddialarda, piyasalarda, ödül görevlerinde, anketlerde ve kredilerde yönetici gibi davran",
   "siteperm.k.games.config": "Oyun ayarları (piyasalar, düellolar, çevirmeler, seriler, soygun piyasası)",
   "siteperm.k.markets.auto": "Pepe'nin otomatik piyasaları",

@@ -846,6 +846,7 @@
   "siteperm.k.comps.manage": "Бесплатные доступы и подарки",
   "siteperm.k.crypto.admin": "Администрирование криптопожертвований",
   "siteperm.k.donations.admin": "Промо пожертвований",
+  "siteperm.k.payments.view": "Видеть все пожертвования и покупки картой (кто, когда, сколько)",
   "siteperm.k.escrow.override": "Действовать как админ в пари, рынках, заказах, опросах и займах",
   "siteperm.k.games.config": "Настройки игр (рынки, дуэли, вращения, серии, рынок ограблений)",
   "siteperm.k.markets.auto": "Автоматические рынки Pepe",

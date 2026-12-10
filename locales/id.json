@@ -825,6 +825,7 @@
   "siteperm.k.comps.manage": "Komplimen dan hadiah",
   "siteperm.k.crypto.admin": "Admin donasi kripto",
   "siteperm.k.donations.admin": "Promo donasi",
+  "siteperm.k.payments.view": "Lihat setiap donasi dan pembelian kartu (siapa, kapan, berapa banyak)",
   "siteperm.k.escrow.override": "Bertindak sebagai admin di taruhan, pasar, bounty, polling, dan pinjaman",
   "siteperm.k.games.config": "Pengaturan game (pasar, duel, putaran, streak, pasar heist)",
   "siteperm.k.markets.auto": "Pasar otomatis Pepe",

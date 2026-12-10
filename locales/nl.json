@@ -832,6 +832,7 @@
   "siteperm.k.comps.manage": "Comps en cadeaus",
   "siteperm.k.crypto.admin": "Beheer crypto-donaties",
   "siteperm.k.donations.admin": "Donatiepromoties",
+  "siteperm.k.payments.view": "Bekijk elke donatie en kaartaankoop (wie, wanneer, hoeveel)",
   "siteperm.k.escrow.override": "Optreden als admin bij weddenschappen, markten, premies, peilingen en leningen",
   "siteperm.k.games.config": "Gameinstellingen (markten, duels, spins, reeksen, heist-markt)",
   "siteperm.k.markets.auto": "Pepe’s automatische markten",

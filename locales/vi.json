@@ -825,6 +825,7 @@
   "siteperm.k.comps.manage": "Tặng miễn phí và quà",
   "siteperm.k.crypto.admin": "Quản trị quyên góp crypto",
   "siteperm.k.donations.admin": "Khuyến mãi quyên góp",
+  "siteperm.k.payments.view": "Xem mọi khoản quyên góp và giao dịch mua bằng thẻ (ai, khi nào, bao nhiêu)",
   "siteperm.k.escrow.override": "Hành động như quản trị viên trong cược, thị trường, truy nã, khảo sát và khoản vay",
   "siteperm.k.games.config": "Cài đặt trò chơi (thị trường, đấu tay đôi, vòng quay, chuỗi thắng, thị trường cướp)",
   "siteperm.k.markets.auto": "Thị trường tự động của Pepe",

@@ -832,6 +832,7 @@
   "siteperm.k.comps.manage": "کامپ‌ها و هدیه‌ها",
   "siteperm.k.crypto.admin": "ادمین کمک‌های کریپتو",
   "siteperm.k.donations.admin": "تبلیغات کمک‌مالی",
+  "siteperm.k.payments.view": "همه کمک‌های مالی و خریدهای کارتی رو ببین (چه کسی، کی و چقدر)",
   "siteperm.k.escrow.override": "مثل ادمین عمل کردن در شرط‌ها، بازارها، جایزه‌ها، نظرسنجی‌ها و وام‌ها",
   "siteperm.k.games.config": "تنظیمات بازی (بازارها، دوئل‌ها، چرخش‌ها، رشته‌ها، بازار سرقت)",
   "siteperm.k.markets.auto": "بازارهای خودکار Pepe",

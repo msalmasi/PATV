@@ -832,6 +832,7 @@
   "siteperm.k.comps.manage": "कॉम्प्स और गिफ़्ट",
   "siteperm.k.crypto.admin": "क्रिप्टो दान एडमिन",
   "siteperm.k.donations.admin": "डोनेशन प्रोमो",
+  "siteperm.k.payments.view": "हर दान और कार्ड खरीद देखें (कौन, कब, कितना)",
   "siteperm.k.escrow.override": "दांव, मार्केट, इनाम, पोल और लोन में एडमिन की तरह काम करें",
   "siteperm.k.games.config": "गेम सेटिंग्स (मार्केट, ड्यूल, स्पिन, स्ट्रीक, हाइस्ट मार्केट)",
   "siteperm.k.markets.auto": "Pepe के ऑटो मार्केट",

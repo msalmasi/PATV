@@ -846,6 +846,7 @@
   "siteperm.k.comps.manage": "Безкоштовні доступи та подарунки",
   "siteperm.k.crypto.admin": "Адмін крипто-донатів",
   "siteperm.k.donations.admin": "Промо донатів",
+  "siteperm.k.payments.view": "Бачити кожен донат і покупку карткою (хто, коли, на яку суму)",
   "siteperm.k.escrow.override": "Діяти як адмін у парі, ринках, завданнях, опитуваннях і позиках",
   "siteperm.k.games.config": "Налаштування ігор (ринки, дуелі, обертання, серії, ринок пограбування)",
   "siteperm.k.markets.auto": "Авторинки Pepe",

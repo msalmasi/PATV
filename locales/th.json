@@ -825,6 +825,7 @@
   "siteperm.k.comps.manage": "คอมป์และของขวัญ",
   "siteperm.k.crypto.admin": "ผู้ดูแลการบริจาคคริปโต",
   "siteperm.k.donations.admin": "โปรโมชันการบริจาค",
+  "siteperm.k.payments.view": "ดูการบริจาคและการซื้อด้วยบัตรทุกรายการ (ใคร เมื่อไร เท่าไร)",
   "siteperm.k.escrow.override": "ทำหน้าที่ผู้ดูแลในเดิมพัน ตลาด ค่าหัว โพล และเงินกู้",
   "siteperm.k.games.config": "การตั้งค่าเกม (ตลาด การดวล การหมุน สตรีค ตลาดปล้น)",
   "siteperm.k.markets.auto": "ตลาดอัตโนมัติของ Pepe",

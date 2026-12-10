@@ -839,6 +839,7 @@
   "siteperm.k.comps.manage": "הטבות ומתנות",
   "siteperm.k.crypto.admin": "ניהול תרומות קריפטו",
   "siteperm.k.donations.admin": "מבצעי תרומות",
+  "siteperm.k.payments.view": "צפייה בכל התרומות ורכישות הכרטיס (מי, מתי, כמה)",
   "siteperm.k.escrow.override": "פעולה כמנהל בהימורים, שווקים, פרסים על הראש, סקרים והלוואות",
   "siteperm.k.games.config": "הגדרות משחקים (שווקים, דו-קרבות, סיבובים, רצפים, שוק השוד)",
   "siteperm.k.markets.auto": "שווקים אוטומטיים של Pepe",

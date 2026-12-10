@@ -825,6 +825,7 @@
   "siteperm.k.comps.manage": "무료 혜택 및 선물",
   "siteperm.k.crypto.admin": "암호화폐 기부 관리",
   "siteperm.k.donations.admin": "후원 프로모션",
+  "siteperm.k.payments.view": "모든 후원과 카드 구매를 확인해요 (누가, 언제, 얼마나)",
   "siteperm.k.escrow.override": "내기, 마켓, 현상금, 투표, 대출에서 관리자로 활동해요",
   "siteperm.k.games.config": "게임 설정 (마켓, 듀얼, 스핀, 연승, 강도 마켓)",
   "siteperm.k.markets.auto": "Pepe의 자동 마켓",

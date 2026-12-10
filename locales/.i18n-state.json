@@ -808,6 +808,7 @@
     "siteperm.k.comps.manage": "c6272638ca36",
     "siteperm.k.crypto.admin": "a11e8c451d83",
     "siteperm.k.donations.admin": "813a5efbc91f",
+    "siteperm.k.payments.view": "e06b6c19686e",
     "siteperm.k.escrow.override": "102e43bde67b",
     "siteperm.k.games.config": "53828de750bf",
     "siteperm.k.markets.auto": "a9b048ef7979",
