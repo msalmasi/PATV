@@ -470,7 +470,21 @@ test("the payments page's records never fail a payment: without card_pay_refs th
     assert.equal(r2.status, 200);
     assert.equal(r2.json.outcome, "extended");
     assert.equal((await getQuery("SELECT COUNT(*) AS n FROM premium_ledger WHERE ref = 'stripe:in_iso1'"))[0].n, 1);
+    // a refund the records can't look up: answered (200) as one that matched nothing - never a 500 Stripe would retry for days
+    const r3 = await webhook(refund("evt_iso_ref", "pi_iso_elsewhere", 300));
+    assert.equal(r3.status, 200);
+    assert.equal(r3.json.outcome, "ignored");
   } finally {
     await runQuery("ALTER TABLE card_pay_refs_away RENAME TO card_pay_refs");
+  }
+  // ...and a subscription end whose record can't be read: still answered, and still listed
+  await runQuery("ALTER TABLE stripe_sub_ends RENAME TO stripe_sub_ends_away");
+  try {
+    const r4 = await webhook({ id: "evt_iso_end", type: "customer.subscription.deleted", created: 1,
+                               data: { object: { id: "sub_iso_never", object: "subscription", status: "canceled", metadata: {} } } });
+    assert.equal(r4.status, 200);
+    assert.equal(r4.json.outcome, "unknown-subscription");
+  } finally {
+    await runQuery("ALTER TABLE stripe_sub_ends_away RENAME TO stripe_sub_ends");
   }
 });

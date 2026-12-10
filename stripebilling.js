@@ -639,8 +639,9 @@ async function handleEvent(ev) {
       const r = await require("./donationpromo").reverseDonation({ eventId: ev.id, paymentIntent: obj.payment_intent, kind, disputeId: refund ? null : obj.id,
                                                                    cents: refund ? obj.amount_refunded : obj.amount });
       if (r) { reversal = r; outcome = "donation-" + (closed ? "dispute-" : "") + kind; }
-      // /admin/payments: a card payment that gave no points (perks only, a subscription invoice) - recorded on it, nothing moves
-      else if (await noteReversal({ paymentIntent: obj.payment_intent, kind, cents: refund ? obj.amount_refunded : obj.amount, disputeId: refund ? null : obj.id, t })) {
+      // /admin/payments: a card payment that gave no points (perks only, a subscription invoice) - recorded on it, nothing moves.
+      // Isolated (recordOnly): a record that can't be written is logged and the event goes on as one that matched nothing
+      else if (await recordOnly("reversal record " + ev.id, () => noteReversal({ paymentIntent: obj.payment_intent, kind, cents: refund ? obj.amount_refunded : obj.amount, disputeId: refund ? null : obj.id, t }))) {
         outcome = "card-" + (closed ? "dispute-" : "") + kind;
       }
       // a quoted donation's own charge, but its payment event hasn't landed yet: Stripe retries this one (the row rolls back)
@@ -749,7 +750,8 @@ async function handleEvent(ev) {
       } else {
         // an end Stripe sends twice (updated -> unpaid / canceled, then deleted): the first unlinked THIS subscription. Anything else -
         // a subscription the site never linked, or one a later checkout replaced on its pad (someone may be paying twice) - is listed
-        const was = obj.id ? (await getQuery("SELECT 1 FROM stripe_sub_ends WHERE sub = ?", [String(obj.id)]))[0] : null;
+        // (a read that fails - records only - leaves it listed, never a failed webhook)
+        const was = obj.id ? (await getQuery("SELECT 1 FROM stripe_sub_ends WHERE sub = ?", [String(obj.id)]).catch(() => []))[0] : null;
         outcome = was ? "already-unlinked" : "unknown-subscription";
       }
     }
