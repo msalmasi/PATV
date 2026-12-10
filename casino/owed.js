@@ -33,10 +33,14 @@
 // 1.99aoj review: a redirect's recipient is named EXACTLY when two usernames differ only in capitals (otherwise refused), is never
 // an archived or deleted account (nobody can use points there), and a site-banned / deletion-scheduled one is paid only when the
 // owner ticks "Pay this account anyway" (b.locked_ok) after the page said so.
+// 1.99apt: the tool also lists and settles the OWED BOOK's items (casino/owedbook.js: a Sit & Go / tournament prize or refund, a
+// tournament's guaranteed share, a roulette payout or refund owed to an account that is gone - kept apart from its table, which never
+// waits for it). Same routes, same rules; the book's act settles each in ONE transaction with its audit row (no journal needed).
 "use strict";
 const crypto = require("crypto");
 const { runQuery, getQuery } = require("../dbUtils");
 const money = require("./money");
+const OB = require("./owedbook");          // 1.99apt: the owed book (tournament / roulette shares owed to an account that is gone)
 
 const RETRY_MS = 10 * 60 * 1000;          // (service.js C.OWED_RETRY_MS is this clock)
 const amt = (v) => Math.max(0, Math.trunc(Number(v) || 0));
@@ -264,17 +268,28 @@ function install(core) {
              since: it.since, tries: it.tries, code: it.code, next: it.next, closing: !!T.closing };
   }
   const openTables = () => Array.from(S.tables.values()).filter((T) => T.status === "open" && (T.game === "bj" || T.game === "holdem"));
-  /** every item owed at the open tables (oldest first) */
+  /** 1.99apt: an owed-book item (casino/owedbook.js: a Sit & Go / tournament / roulette share) described as a table's item is - the
+   *  member a username only when the account exists again (never an account id) */
+  async function describeBook(r) {
+    const live = await require("../ledger").resolveUserId(r.uid).catch(() => null);
+    const name = live ? await nameOf(live) : null;
+    return { id: OB.itemId(r), table: r.holder, game: r.game, url: OB.urlOf(r), high_stakes: false, kind: r.kind, round: null, what: r.what,
+             member: name ? { name } : { name: null, missing: true, ref: shortId(r.uid) }, amount: r.amount, since: r.since, tries: r.tries,
+             code: r.code, next: r.next, closing: false, writeoff_to: r.held === "budget" ? "budget" : "house", source: "book" };
+  }
+  /** every item owed at the open tables and in the owed book (oldest first) */
   async function list() {
     const rows = [];
-    for (const T of openTables()) for (const it of itemsOf(T)) rows.push(await describe(T, it));
+    for (const T of openTables()) for (const it of itemsOf(T)) rows.push(Object.assign(await describe(T, it), { writeoff_to: "house", source: "table" }));
+    for (const r of await OB.items()) rows.push(await describeBook(r));
     return rows.sort((a, b) => (a.since || 0) - (b.since || 0));
   }
-  /** the /admin/games badge: {n, amount} */
-  function summary() {
+  /** the /admin/games badge: {n, amount} (1.99apt: the owed book's items too - async; adminweb.js awaits it) */
+  async function summary() {
     let n = 0, amount = 0;
     for (const T of openTables()) for (const it of itemsOf(T)) { n += 1; amount += it.amount; }
-    return { n, amount };
+    const b = await OB.summary().catch(() => ({ n: 0, amount: 0 }));
+    return { n: n + b.n, amount: amount + b.amount };
   }
   /** the newest audited actions (no account ids: the member as the audit named them, never target_id) */
   async function recent(limit) {
@@ -292,7 +307,9 @@ function install(core) {
       const ik = `owed-admin:${admin.userId}:${String(b.idem || "").slice(0, 100)}`;
       const prev = await getQuery("SELECT response FROM casino_actions WHERE key = ?", [ik]);
       if (prev.length) return Object.assign(JSON.parse(prev[0].response), { replayed: true });
-      const out = await run(op, admin, b);
+      // 1.99apt: an owed-book item (its holder = b.table: a sit & go / wheel id, or a tournament's) is settled by the book's own act
+      const row = await OB.find(String(b.table || ""), String(b.item || ""));
+      const out = row ? await OB.act(op, admin, row, b, clock()) : await run(op, admin, b);
       await runQuery("INSERT OR IGNORE INTO casino_actions (key, table_id, userId, response, created) VALUES (?, ?, ?, ?, ?)",
                      [ik, String(b.table || "").slice(0, 20) || null, admin.userId, JSON.stringify(out), clock()]);
       return out;
@@ -402,4 +419,5 @@ function install(core) {
 }
 
 module.exports = { RETRY_MS, count, due, owe, retry, settledBy, landed, held, itemsOf, itemId, shortId, whatOf, resolve, install,
-                   redirectKey, writeoffKey, closedAudit };
+                   redirectKey, writeoffKey, closedAudit,
+                   audit, targetOf, lockText, nameOf };          // 1.99apt: the owed book's tool (casino/owedbook.js act) - the same rules

@@ -17,8 +17,9 @@
   const FETCH = { "Content-Type": "application/json", "X-Requested-With": "fetch" };
   const list = $("owedList");
   const owner = list && list.getAttribute("data-owner") === "1";
-  const GAME = { bj: "🂠 Blackjack", holdem: "🃏 Hold'em" };
-  const OUT = { retry: "Retry", redirect: "Paid to another account", writeoff: "Written off to the House" };
+  // 1.99apt: the owed book's items too (a Sit & Go / tournament prize or refund, a tournament's guaranteed share, a roulette payout or refund)
+  const GAME = { bj: "🂠 Blackjack", holdem: "🃏 Hold'em", sng: "🏁 Sit & Go", mtt: "🏆 Tournament", roulette: "🛞 Roulette" };
+  const OUT = { retry: "Retry", redirect: "Paid to another account", writeoff: "Written off" };
   const RELOAD = ["E_CHANGED", "E_LANDED", "E_GONE", "E_REFUSED"];
   function idem() {
     const b = new Uint8Array(12);
@@ -52,11 +53,16 @@
   const member = (m) => (m && m.name ? esc(m.name) : `<i>account missing</i> <code>${esc(m && m.ref)}</code>`);
   function item(x) {
     const ownerOnly = owner ? "" : " disabled title=\"Pepe owners only\"";
+    // (1.99apt) a tournament's guaranteed share never left the incentive budget: "writing it off" cancels it there - nothing goes to the House
+    const budget = x.writeoff_to === "budget";
+    const woButton = budget ? "Cancel - keep it in the incentive budget…" : "Write off to the House…";
+    const woHelp = budget ? `Cancels the ${fmt(x.amount)} PAT: it never left the incentive budget and stays there. Nothing goes to the House and nothing is burned.`
+                          : `Gives ${fmt(x.amount)} PAT back to the House (the casino jackpot). Nothing is burned.`;
     return `<article class="owed-item" data-id="${esc(x.id)}" data-table="${esc(x.table)}" data-amount="${esc(x.amount)}">
       <h3>${fmt(x.amount)} PAT · ${esc(x.what)}</h3>
       <div class="owed-facts">
         <div><b>Game</b>${esc(GAME[x.game] || x.game)}${x.high_stakes ? " 💎" : ""}</div>
-        <div><b>Table</b><a href="${esc(x.url)}">${esc(x.table)}</a>${x.closing ? " (waiting to close)" : ""}</div>
+        <div><b>${x.game === "mtt" ? "Tournament" : x.game === "roulette" ? "Wheel" : "Table"}</b><a href="${esc(x.url)}">${esc(x.table)}</a>${x.closing ? " (waiting to close)" : ""}</div>
         <div><b>Member</b>${member(x.member)}</div>
         <div><b>Owed since</b>${esc(when(x.since))}</div>
         <div><b>Tries</b>${fmt(x.tries)}</div>
@@ -66,7 +72,7 @@
       <div class="owed-acts adm-actions">
         <button type="button" data-op="retry">Retry now</button>
         <button type="button" class="ghost" data-open="redirect"${ownerOnly}>Pay another account…</button>
-        <button type="button" class="ghost" data-open="writeoff"${ownerOnly}>Write off to the House…</button>
+        <button type="button" class="ghost" data-open="writeoff"${ownerOnly}>${woButton}</button>
       </div>
       <form class="owed-form adm-form" data-op="redirect" hidden>
         <p class="adm-help" style="grid-column:1/-1;margin:0">Pays ${fmt(x.amount)} PAT to the account you name instead. The original account can never be paid it afterwards.</p>
@@ -76,11 +82,11 @@
         <label class="owed-anyway" hidden><input type="checkbox" name="locked_ok"> Pay this account anyway (it is site-banned or scheduled for deletion)</label>
         <div class="adm-actions"><button type="submit">Pay ${fmt(x.amount)} PAT</button></div>
       </form>
-      <form class="owed-form adm-form" data-op="writeoff" hidden>
-        <p class="adm-help" style="grid-column:1/-1;margin:0">Gives ${fmt(x.amount)} PAT back to the House (the casino jackpot). Nothing is burned.</p>
-        <label>Reason<input name="reason" required minlength="8" maxlength="200" placeholder="why it goes back to the House"></label>
+      <form class="owed-form adm-form" data-op="writeoff" data-to="${budget ? "budget" : "house"}" hidden>
+        <p class="adm-help" style="grid-column:1/-1;margin:0">${woHelp}</p>
+        <label>Reason<input name="reason" required minlength="8" maxlength="200" placeholder="${budget ? "why it is cancelled" : "why it goes back to the House"}"></label>
         <label>Your account password<input name="password" type="password" required maxlength="200" autocomplete="current-password"></label>
-        <div class="adm-actions"><button type="submit" class="danger">Write off ${fmt(x.amount)} PAT</button></div>
+        <div class="adm-actions"><button type="submit" class="danger">${budget ? "Cancel" : "Write off"} ${fmt(x.amount)} PAT</button></div>
       </form>
       <p class="adm-msg owed-msg" role="status" aria-live="polite"></p>
     </article>`;
@@ -96,7 +102,7 @@
     $("owedCount").textContent = String(d.items.length);
     $("owedCount").className = "adm-pill" + (d.items.length ? " bad" : " ok");
     list.innerHTML = d.items.length ? d.items.map(item).join("")
-      : `<p class="adm-help">Nothing is owed at the blackjack or Hold'em tables.</p>`;
+      : `<p class="adm-help">Nothing is owed - at the tables, the tournaments or the wheels.</p>`;
     $("owedRecentList").innerHTML = (d.recent || []).length ? d.recent.map(recentRow).join("") : "<li>Nothing yet.</li>";
   }
   async function send(art, op, fields, button) {
@@ -170,7 +176,8 @@
     if (cb && cb.checked && box && !box.hidden) fields.locked_ok = true;
     if (String(fields.reason || "").trim().length < 8) { paint(msg, "Write a reason (at least 8 characters) - it goes in the admin log.", false); return; }
     const op = f.dataset.op;
-    if (op === "writeoff" && !window.confirm(`Write off ${fmt(art.dataset.amount)} PAT to the House? It can't be paid to the member afterwards.`)) return;
+    if (op === "writeoff" && !window.confirm(f.dataset.to === "budget" ? `Cancel ${fmt(art.dataset.amount)} PAT? It stays in the incentive budget and can't be paid to the member afterwards.`
+                                                                         : `Write off ${fmt(art.dataset.amount)} PAT to the House? It can't be paid to the member afterwards.`)) return;
     if (op === "redirect" && !window.confirm(`Pay ${fmt(art.dataset.amount)} PAT to ${fields.to}? The original account can't be paid it afterwards.`)) return;
     send(art, op, fields, f.querySelector("button[type=submit]"));
   });

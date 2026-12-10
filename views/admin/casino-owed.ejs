@@ -1,5 +1,5 @@
 <%- include('../partials/admin-open', { title, user, section: 'games', navPage: '/admin/casino/owed', admIsAdmin: typeof isAdmin !== 'undefined' ? isAdmin : true }) %>
-<%# 1.99aoj: owed casino PAT (casino/owed.js, casino/owedweb.js) - a payout, refund or cash-out whose credit was refused because the account is
+<%# 1.99aoj: owed casino PAT (casino/owed.js, casino/owedweb.js; 1.99apt: + the owed book, casino/owedbook.js) - a payout, refund or cash-out whose credit was refused because the account is
     gone, kept at its table and tried again on its own. public/js/admin-owed.js draws the list from GET /api/casino/admin/owed and sends each
     action (retry now: casino admins; pay another account / write off to the House: a Pepe owner + the password step-up). Every action is in
     the admin log (admin_audit casino_owed). %>
@@ -23,7 +23,7 @@
 <div class="adm-head">
   <h1>💸 Owed casino PAT</h1>
   <p>When the casino pays someone - a blackjack payout, a stake refund, a Hold'em cash-out - and their account is gone (a hard purge or a broken merge), the credit is refused. The points are never dropped: they stay at the table, owed, and are tried again on their own (every 10 minutes, a Hold'em seat every sit-out period, and at every restart). A table never closes while it owes points: one whose close was asked for (or that emptied) stays open until everything it owes is settled - a blackjack one taking no new bets meanwhile. A table still in play keeps playing. <a href="/admin/games#casino">Games ›</a></p>
-  <p class="adm-help">This page covers the blackjack and Hold'em cash tables. A roulette wheel or a tournament (Sit &amp; Go or scheduled) whose payout or refund is refused keeps retrying on its own and is not listed here - the server log names it.</p>
+  <p class="adm-help">A roulette wheel or a tournament (Sit &amp; Go or scheduled) never waits for one account: everyone else is paid at once, and the share of an account that is gone is listed here - a tournament's prize or refund kept in its escrow hold, a tournament's guaranteed share kept in the incentive budget (not spent), a roulette payout or refund kept at the casino tables. Each is tried again on its own every 10 minutes and at every restart, and paid as soon as the account exists again.</p>
 </div>
 <section class="adm-card" id="owedHelp" aria-labelledby="owedHelpT">
   <h2 id="owedHelpT">What each button does</h2>
@@ -33,7 +33,7 @@
     <dt>Pay another account <span class="adm-pill admin">owners</span></dt>
     <dd>Pays the points to an account you name instead (for example the member's new account). The original account can never be paid them afterwards, even if it comes back. Type the username exactly when two accounts differ only in capitals. An archived or deleted account can't be paid; a site-banned one, or one PATV staff scheduled for deletion, only when you tick "Pay this account anyway" after the page says so. Needs a reason and your password.</dd>
     <dt>Write off to the House <span class="adm-pill admin">owners</span></dt>
-    <dd>Gives the points back to the House - the casino jackpot, which pays the casino's winners and keeps its lost bets. Nothing is burned; the points stay in the economy. Needs a reason and your password.</dd>
+    <dd>Gives the points back to the House - the casino jackpot, which pays the casino's winners and keeps its lost bets. Nothing is burned; the points stay in the economy. Needs a reason and your password. A tournament's guaranteed share is <b>cancelled</b> instead: it never left the incentive budget, so it simply stays there (nothing goes to the House).</dd>
   </dl>
   <% if (!owner) { %><p class="adm-help">Your account can retry. Paying another account and writing off are for Pepe owners: an account with a linked Camfrog login that holds Pepe's owner role.</p><% } %>
 </section>
@@ -47,5 +47,5 @@
   <p class="adm-help">Every retry, payment to another account and write-off that was tried is in the admin log - the ones that settled something and the ones whose credit was refused: who did it, the item, the amount, the reason and the outcome. A request turned down before anything was tried (no reason, a wrong password, an account that doesn't exist, can't be paid or must be confirmed first, a seat still in a hand, an item that changed since the page was drawn) is answered beside the item and isn't logged.</p>
   <ul id="owedRecentList" class="owed-recent adm-help"><li>Loading…</li></ul>
 </section>
-<script src="/public/js/admin-owed.js?v=2"></script>
+<script src="/public/js/admin-owed.js?v=3"></script>
 <%- include('../partials/admin-close') %>

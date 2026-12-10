@@ -323,6 +323,12 @@ const RULES = {
   // O2 (casino/rlstore.js): a roulette line's row is keyed by its stake's transaction id and read with its wheel's own seats and
   // players (keyed by the uid that bet) - it keeps that uid; its refund / payout follows a merge through ledger.post resolveMerged
   "casino_rl_lines.user_id": { keep: "the roulette line journal (keyed by the stake's transaction id; the wheel's seats name the uid that bet)" },
+  // 1.99apt (casino/owedbook.js): the owed book - a tournament / wheel share owed to an account that was GONE when it was paid. Its key
+  // names that uid (the share's own pay key); paying it follows a merge (ledger.resolveUserId: a merged id is paid to its survivor)
+  "casino_owed.uid": { keep: "the owed book's item names the account it was owed to (its pay key does; the payment follows a merge)" },
+  "casino_owed.to_uid": { keep: "the owed book's record of the account an owner redirected the share to (admin audit)" },
+  "casino_owed.done_by": { keep: "the admin who settled the owed item (admin audit)" },
+  "casino_owed.holder": { deny: "the sit & go / wheel / tournament id holding the item, not a user" },
   // (no PAT) a queued roulette line changed while its wheel spins, keyed by the wheel and the uid that queued it; gone at the landing
   "casino_rl_queue.user_id": { keep: "a queued roulette line while its wheel spins (keyed by the wheel and the uid that queued it; no PAT; gone at the landing)" },
   // G1: gangs.js - a member's PATV account follows the merge (the member is keyed by the Camfrog login, so no collision); the

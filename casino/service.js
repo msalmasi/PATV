@@ -39,6 +39,7 @@ const themes = require("./themes");       // 1.99amf h20: the card tables' theme
 const RLCFG = require("./roulette");
 const MTCFG = require("./mtt");           // h22 phase 2 (1.99amj): the scheduled tournaments' settings (pure); the service is MT below
 const OW = require("./owed");             // 1.99aoj: casino PAT owed because its credit was refused + the owner's tool (/admin/casino/owed)
+const OB = require("./owedbook");         // 1.99apt: the owed book - a tournament / wheel share owed to an account that is gone (never waits)
 
 // Roulette shares the locked action, tick, recovery, privacy and stream paths. Its own service owns each spin.
 // ── the rules (Pepe's BJ_* constants) ──
@@ -80,6 +81,7 @@ const S = {
   rate: new Map(),             // uid -> [timestamps]
 };
 const clock = () => S.hooks.now();
+OB.hooks.now = () => clock();             // 1.99apt: the book's rows are stamped on the casino's clock (tests move it)
 
 // ── links (1.99lv: a table's announcement in a room links its web page; a finished round links its proof) ──
 function siteBase() {
@@ -123,6 +125,7 @@ function ensure() {
     const m = await getQuery("SELECT MAX(seq) AS s FROM casino_events");
     S.lastSeq = (m[0] && m[0].s) || 0;
     await MT.ensure();                       // h22 phase 2: casino_mtt + its entries / points / watch / reminders / log tables
+    await OB.ensure();                       // 1.99apt: casino_owed (the owed book)
   })().catch((e) => { readyP = null; throw e; });
   return readyP;
 }
@@ -805,6 +808,8 @@ async function tickOnce() {
   if (S.settings.casino_roulette !== "off") await locked(() => RL.ensureLobby()).catch((e) => console.error("[casino] lobby wheel:", e));
   await locked(() => streamTick()).catch((e) => console.error("[casino] stream:", e));
   if (MT.due()) await locked(() => MT.tick()).catch((e) => console.error("[casino] mtt:", e));     // h22 phase 2: the scheduled tournaments' clock
+  // 1.99apt: the owed book - a new item announced once, an owed one tried again on its own clock (OB.RETRY_MS)
+  if (OB.due(clock())) await locked(() => OB.tick(clock())).catch((e) => console.error("[casino] owed book:", e && e.message ? e.message : e));
   // housekeeping: old events
   if (Math.random() < 0.002) runQuery("DELETE FROM casino_events WHERE ts < ?", [clock() - C.EVENT_KEEP_MS]).catch(() => {});
 }
@@ -891,6 +896,8 @@ async function boot({ tick = true } = {}) {
     await OW.closedAudit({ alert: S.hooks.opsAlert }).catch((e) => console.error("[casino] owed closed-table audit:", e && e.message ? e.message : e));
     if (rows.length) console.log(`[casino] loaded ${rows.length} open table(s)`);
     await locked(() => MT.recoverAll()).catch((e) => console.error("[casino] mtt recover:", e));      // h22 phase 2 (spec section 27)
+    // 1.99apt: every owed-book item once at boot, after the games recovered (a payout they finished may have owed one just now)
+    await locked(() => OB.tick(clock(), { all: true })).catch((e) => console.error("[casino] owed book:", e && e.message ? e.message : e));
     // (1.99aof MONEY-6 / SECURITY-4: one failed lobby creation never leaves boot rejected - boot() is memoized; the tick retries it)
     await locked(() => RL.ensureLobby()).catch((e) => console.error("[casino] lobby wheel:", e));
     if (tick && !S.tick) {

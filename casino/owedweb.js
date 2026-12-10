@@ -17,7 +17,7 @@ const { getQuery } = require("../dbUtils");
 const svc = require("./service");
 
 const IDEM = /^[\w:.\-]{8,100}$/;
-const TABLE = /^[0-9a-f]{10}$/;
+const TABLE = /^(?:[0-9a-f]{10}|m[0-9a-f]{9})$/;    // a table / wheel id, or (1.99apt: an owed-book item) a tournament's
 const ITEM = /^[0-9a-f]{16}$/;
 const OPS = ["retry", "redirect", "writeoff"];
 const isJsonFetch = (req) => req.is("application/json") && req.get("X-Requested-With") === "fetch";

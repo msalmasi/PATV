@@ -1023,7 +1023,8 @@ test("review: the page's words - a table in play keeps playing; the empty list i
   assert.match(pg.text, /<h2 id="owedRecentT">Recent actions<\/h2>/);
   const js = fs.readFileSync(path.join(repo, "public", "js", "admin-owed.js"), "utf8");
   assert.doesNotMatch(js, /Every casino payout, refund and cash-out went through/);
-  assert.match(js, /Nothing is owed at the blackjack or Hold'em tables/);
+  // (1.99apt, changed by design: the owed book lists tournament and roulette shares too - the empty list says so)
+  assert.match(js, /Nothing is owed - at the tables, the tournaments or the wheels/);
   // the sub-bar / sidebar anchors of the Games section, drawn on this page, go to /admin/games
   for (const a of ["#wheel", "#jackpot", "#casino"]) {
     assert.match(pg.text, new RegExp(`href="/admin/games${a}"`), a);

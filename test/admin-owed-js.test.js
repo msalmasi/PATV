@@ -204,7 +204,7 @@ test("a success: the item leaves the list - the message goes to the list's line,
   P.fire("submit", f);
   await tick();
   assert.equal(P.list.arts.length, 0, "redrawn without it");
-  assert.match(P.list.innerHTML, /Nothing is owed at the blackjack or Hold'em tables/);
+  assert.match(P.list.innerHTML, /Nothing is owed - at the tables, the tournaments or the wheels/);     // (1.99apt: the owed book's items too)
   assert.match(P.els.owedStatus.textContent, /went back to the House/);
   assert.match(P.els.owedStatus.className, /\bok\b/);
   assert.ok(P.els.owedStatus.scrolled >= 1, "scrolled into view");

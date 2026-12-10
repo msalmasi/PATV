@@ -249,6 +249,27 @@ async function holdInTx({ key, hid, account, login, amount, ref, reason, cp, via
   return { ok: true, hid: id, txid: d.transactionId, user: account.username, user_id: account.userId };
 }
 
+/**
+ * 1.99apt (casino/owedbook.js): in the open transaction, a NEW held hold in the name of an account that is gone, for PAT a site
+ * engine's settle in the SAME transaction kept (its `kept`: a prize the settle couldn't pay). Nothing is debited - the PAT moves from
+ * the settled holds into this one (supply's escrow:holds is unchanged by the pair). via 'owed', no wallet row (txid NULL). The owed
+ * book pays it later by refundInTx (the account is back), or an owner redirects / writes it off by settleInTx. -> {ok, hid}
+ */
+async function oweInTx({ key, ref, user_id, username, login, amount, reason, cp }) {
+  const amt = Math.floor(Number(amount));
+  if (!(amt > 0) || !Number.isSafeInteger(amt)) throw new Refuse(400, "Bad amount.", "E_BAD_AMOUNT");
+  checkKey(key);
+  if (!REF_RE.test(String(ref || ""))) throw new Refuse(400, "Bad request (ref).", "E_BAD_REF");
+  if (!user_id) throw new Refuse(400, "Bad request (account).", "E_BAD_USER");
+  if ((await getQuery("SELECT 1 FROM escrow_holds WHERE key = ?", [String(key)])).length) throw new Refuse(409, `a hold under ${key} already exists`, "E_DUP_HOLD");
+  const id = await nextSiteId();
+  if ((await getQuery("SELECT 1 FROM escrow_holds WHERE id = ?", [id])).length) throw new Refuse(409, `hold ${id} already exists`, "E_DUP_HOLD");
+  await runQuery(`INSERT INTO escrow_holds (id, key, ref, kind, login, username, user_id, amount, reason, cp, state, created, txid, via)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', ?, NULL, 'owed')`,
+                 [id, String(key), String(ref), kindOf(ref), str(login || username, 60), str(username, 80), String(user_id), amt, str(reason, 40), str(cp, 60), now()]);
+  return { ok: true, hid: id };
+}
+
 async function loadHeld(ids) {
   const out = [];
   for (const id of ids) {
@@ -775,7 +796,7 @@ function register(app, { isBotToken, addUser, patSupply }) {
   });
 }
 
-module.exports = { init, register, enabled, live, rev, bumpRev, meta, setMeta, tx, seen, record, holdInTx, refundInTx, settleInTx, grantInTx,
+module.exports = { init, register, enabled, live, rev, bumpRev, meta, setMeta, tx, seen, record, holdInTx, oweInTx, refundInTx, settleInTx, grantInTx,
                    hold, refund, settle, grant, status, settledStatus, holdsHeld, holdsByIds, heldTotal, totalsByKind, digestOf, supplyRows, importFromPepe,
                    exportState, rollbackToPepe, gamesState, SERVICE_KINDS, isServiceKind, emitInTx, wake, events, adminView, accountFor, accountResolve, kindOf, Refuse, isRefuse, GAMES,
                    _setSupplyFn: (f) => { supplyFn = f; }, _forgetLive: forgetLive };

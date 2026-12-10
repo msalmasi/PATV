@@ -15,7 +15,8 @@
 //                                                                                          blackjack stakes in a round, hold'em stacks,
 //                                                                                          1.99aoj: payouts / refunds owed (casino/owed.js)
 //                                                                                          (never a Sit & Go's tournament chips),
-//                                                                                          roulette: the live casino_rl_lines rows
+//                                                                                          roulette: the live casino_rl_lines rows,
+//                                                                                          1.99apt: the owed book's roulette shares
 "use strict";
 const { runQuery, getQuery } = require("./dbUtils");
 
@@ -74,6 +75,9 @@ async function casinoHeld() {
       n += await owedAt(T);
     }
   }
+  // 1.99apt (casino/owedbook.js): a roulette payout / refund owed to an account that is gone is held by the owed book's row itself (it
+  // left the live line or the stakes in the same transaction); tournament items stay in their escrow holds, guarantees in the pool
+  try { n += await require("./casino/owedbook").heldBook(); } catch (e) { /* no owed book yet */ }
   return n;
 }
 
