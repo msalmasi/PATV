@@ -333,7 +333,7 @@ add (G - min x buy-in) <= `mtt_overlay_cap` (< 1M, so hand-off 23's 1M approval 
 touches (PO-5's weekOf, else Monday 04:00 UTC weeks) <= `mtt_overlay_week_cap` (itself <= `budget_<group>`); the current week's headroom
 minus the other unpaid guarantees. The group is `roomgames` (paced d/7 - a Monday finish may wait) or `misc`. Freerolls: buy-in 0, fee 0, no
 re-entry, G > 0, entrants not auto accounts, level `mtt_freeroll_min_level`+, accounts `mtt_freeroll_min_age_days`+ old. Payees follow
-merges (`ledger.resolveUserId`); a vanished account's share is forfeited (logged; it stays in the incentives pool). Nothing ever falls back
+merges (`ledger.resolveUserId`); a vanished account's share is owed (1.99apt, the owed book below: not spent - it stays in the incentives pool until it is paid by its own key, redirected or cancelled on /admin/casino/owed; it used to be forfeited for good). Nothing ever falls back
 to the House, the Fed or a player's PAT. PO-5 contract needed (open point 1): `spendInTx({key, group, flow: "incentives:casino_mtt", legs,
 ref, why, via, source: "incentives"})` in the caller's transaction - one keyed spend (incentives pool only, ONE incentive_spends row); a
 terminal refusal recorded and RETURNED `{ok: false, terminal: true, code}`; non-terminal problems THROW with nothing recorded. A
@@ -698,8 +698,8 @@ The 1.99aoj review of the tool:
   with no deadline.
 - **The page**: each item has its own status line beside its buttons (scrolled into view, clear of the phone's sticky admin
   bar); the password is cleared only after it was used (a success, a wrong password). The sub-links of the Games section point at
-  `/admin/games#...` from this page and from `/admin/casino/mtt` (`admin-nav.ejs` `navPage`). Roulette wheels and
-  tournaments are not on this page (their refused credits keep retrying on their own); the page says so.
+  `/admin/games#...` from this page and from `/admin/casino/mtt` (`admin-nav.ejs` `navPage`). (1.99apt: roulette wheels and
+  tournaments are on this page too - the owed book below.)
 - Its strings stay English, like the other casino admin page (`/admin/casino/mtt`) and the Casino bans card beside its link on
   `/admin/games`: the site's admin pages are not translated by design; they are not in `locales/`.
 
@@ -723,6 +723,48 @@ refused Hold'em cash-out is safe either way: both builds keep its seat and its s
   stops naming it:
   `UPDATE casino_tables SET state = json_remove(state, '$.owed') WHERE id = '<table id>' AND status = 'closed';` (nothing
   but this audit reads a closed row's `owed`; the history and fairness pages read its other fields).
+
+**The owed book** (1.99apt; `casino/owedbook.js`, table `casino_owed`). A Sit & Go / MTT payout or refund used to be ONE escrow
+transaction - one payee whose account was gone rolled everybody's back, every minute (an MTT's start threw on every 250 ms tick);
+a roulette landing or refund threw "Wheel settlement pending" / "Wheel refund pending" and retried - and logged - every 250 ms,
+Pepe's lobby wheel included, never landing or rotating. `T.owed` can't hold these (it lives in an OPEN table's JSON; a sit & go
+closes at its finish, an MTT closes its tables, a wheel closes / rotates). Now a payout or refund never waits for one account:
+everyone present is paid in the same transaction as before, and each share whose account is **missing** (`ledger.resolveUserId`
+null: no users row and no `account_merges` chain to one - a merged id is paid to its survivor; a banned account that exists is
+paid as before) becomes a `casino_owed` row in THAT transaction. The PAT stays where the game keeps PAT in flight - never
+minted, burned or sent to the House on its own:
+
+| held | items | the PAT is in | its own pay key |
+|---|---|---|---|
+| `escrow` | Sit & Go / MTT prizes and entry refunds | a TNY escrow hold in the missing account's name: a prize in a NEW hold (`escrow/ledger.js oweInTx`, `via 'owed'`, no wallet row - funded by the settle's `kept`, which equals the owed prizes exactly), a refund in the entry hold itself, left `held` (supply `escrow:holds`) | the prize `tny:<id>:finish:<u>` (MTT `...:<u>:<gen>`), the refund `tny:<id>:<u>:refund:<gen>` (the refund's usual key) - an escrow refund of the hold |
+| `book` | roulette payouts / refunds | the row itself: the line leaves `live` (or the stakes) in the same transaction; supply `casino:tables` adds `heldBook()` | the credit's own key: `crl:<t>:s<n>:<u>:pay`, `<line key>:refund` |
+| `budget` | an MTT guarantee / freeroll overlay leg | the incentive pool: NOT spent until the item is paid (the present legs are spent as before, in one `tny:<m>:overlay` spend) | the budget spend `tny:<m>:overlay:<u>:<gen>` (`:a<n>` after a terminal refusal burned a key) |
+
+The escrow finish's record keeps its shape (`{ok, held, fee, paid}` + `owed: [[uid, amount, hold]]`, never `fees` / `kept`, which
+econflows reads as Pepe's kept escrow), so econflows needs no change for escrow items; a budget item moves nothing until its
+spend (the usual `incentives:casino_mtt` legs); a roulette spin with an owed book row stays in flight past 24 h (`atOpenTable`,
+one keyed query) and nets to 0 once it is paid / redirected / written off (all keyed under the spin). Each item is paid by its
+OWN key in ONE `dbUtils.tx` with its row's flip (`state = 'owed'` -> one row changed, or nothing moved): no journal. The book
+retries every item on 1.99aoj's clock (10 minutes; every item at boot, after the games recovered), asking
+`ledger.resolveUserId` first (a still-missing account writes and logs nothing). Each item is logged and ops-alerted ONCE
+(`said_at`: `[casino] owed: <game> <id> <what> - <amount> PAT to an account that is gone (<short ref>)`), a paid one logs one
+line; failed retries are silent (tries / next / code on the page). An MTT's overlay records `owed: [{user_id, gen, amount, key}]`
+(`forfeited` stays empty: a vanished winner's leg used to be dropped for good) and logs `overlay leg owed`.
+- **The tool** lists the book's items beside the tables' (`game` sng / mtt / roulette; the member a username only when the
+  account exists again; a tournament's id as the "table") with 1.99aoj's rules: Retry now (casino admins); Pay another account
+  (owner + step-up: escrow -> an escrow settle `<key>:redirect` from the item's hold; book -> a ledger credit `<key>:redirect`;
+  budget -> a budget spend `<key>:redirect:<act>`), labelled `<sit & go|tournament> <prize|refund> (redirected)` /
+  `roulette <payout|refund> (redirected)` (econflows-rules: their base rules); Write off (owner + step-up: escrow -> the hold's
+  settle with one fee leg to the House `esc-<key>:writeoff-0` under `escrow:TNY-<id>`; book -> House `<key>:writeoff` under the
+  spin; budget -> **nothing moves** - "Cancel", the share stays in the incentive budget, the entry's `overlay_due` cleared). Each
+  action is one transaction with its `admin_audit` row; `E_CHANGED` (the amount), `E_LANDED` (paid / settled meanwhile).
+- **Restarts**: a sit & go left `settling`, an MTT left `finishing` or stuck at its start, a wheel stuck spinning / closing /
+  un-hydrated finish at the first boot or tick under this code. No switch.
+- **Rolling back to 1.99apr with items open (runbook).** Escrow items: their holds stay `held` (TNY, a service kind) - the old
+  build counts them and acts on none; settle them after rolling forward. Budget items: the PAT never left the incentive pool.
+  Book (roulette) items: the old build's supply doesn't count them (`casino:tables` reads low by their sum while rolled back) and
+  its econflows can flag that spin after 24 h. Nobody is paid twice (every move is keyed and the book's state flips with it);
+  rolling forward resumes the retries. Open items: `SELECT key, game, holder, what, amount, held FROM casino_owed WHERE state = 'owed'`.
 
 **A hand in progress survives a restart**: the table is reloaded, the deadline
 of the current decision is re-armed (if it passed while the site was down, the player gets a fresh 30 s rather than
