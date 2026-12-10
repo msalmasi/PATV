@@ -138,7 +138,8 @@ function sources(H) {
       over_limit: H.log.has("over_limit") ? "l.over_limit" : "0", over_global: H.log.has("over_global") ? "l.over_global" : "0", anon: "0",
     }, `FROM donation_usd_log l${joins} WHERE l.via = 'card' AND l.status = 'credited'`));
   }
-  // b) card donations from before the log: "don-" claims with dollars and no log row
+  // b) card donations from before the log: "don-" claims with dollars and no log row. "don-..." is a range of the primary key
+  //    (claimId >= 'don-' AND < 'don.'): an index search - a LIKE would scan every claim the site ever made
   if (hasClaims && meta) {
     const usd = `CAST(${jx("c.meta", "$.usd_cents")} AS INTEGER)`;
     const noLog = hasLog ? " AND NOT EXISTS (SELECT 1 FROM donation_usd_log l2 WHERE l2.ref = c.claimId)" : "";
@@ -148,7 +149,7 @@ function sources(H) {
       ...reversalCols(H, "c.claimId", hasCredits ? "COALESCE(dc.refunded_cents, 0)" : null),
       pts_donor: "COALESCE(c.amount, 0)", pts_bonus: `COALESCE(${jx("c.meta", "$.bonus")}, 0)`, over_limit: "0", over_global: "0", anon: "0",
     }, `FROM reserve_claims c${hasCredits ? " LEFT JOIN donation_credits dc ON dc.ref = c.claimId" : ""}
-        WHERE c.flow = 'mint:donation' AND c.claimId LIKE 'don-%' AND COALESCE(${usd}, 0) > 0${noLog}`));
+        WHERE c.claimId >= 'don-' AND c.claimId < 'don.' AND c.flow = 'mint:donation' AND COALESCE(${usd}, 0) > 0${noLog}`));
   }
   // c) crypto: every transfer seen. A counted one's over-a-limit flags are on its donation_usd_log row (via 'crypto', ref = the
   // mint claim id "cdon-<sha256 of the transfer id>"): matched by crypto_payments.claim_id, or - a perks-only one has no claim
@@ -166,7 +167,8 @@ function sources(H) {
       over_limit: flag("over_limit"), over_global: flag("over_global"), anon: "0",
     }, "FROM crypto_payments p"));
   }
-  // d) card subscriptions: one paid invoice each
+  // d) card subscriptions: one paid invoice each. Every paid invoice's ref is "stripe:<invoice id>" (stripebilling.js): the range
+  //    searches the premium_ledger_ref index instead of scanning every PAT purchase and renewal
   if (H.tables.has("premium_ledger")) {
     const subs = H.tables.has("premium_subs");
     const pads = H.tables.has("rooms_registry");
@@ -185,7 +187,7 @@ function sources(H) {
     }, `FROM premium_ledger g${subs ? " LEFT JOIN premium_subs ps ON ps.id = g.sub_id" : ""}
         ${pads ? `LEFT JOIN rooms_registry rr ON g.tier IN ('prime_time', 'prime_plus') AND rr.room_id = g.target` : ""}
         ${users ? "LEFT JOIN users tu ON g.tier = 'season_pass' AND tu.userId = g.target" : ""}
-        WHERE g.via = 'stripe' AND g.kind = 'stripe'`));
+        WHERE g.ref >= 'stripe:' AND g.ref < 'stripe;' AND g.via = 'stripe' AND g.kind = 'stripe'`));
   }
   return out;
 }
@@ -218,10 +220,19 @@ function baseSql(H) {
 
 // ── filters ──
 const likeEsc = (s) => s.replace(/[\\%_]/g, (c) => "\\" + c);
+/** a real calendar day from 2000 to 9998 (public/js/admin-payments.js validDay takes the same) - anything else is no date: 9999-12-31
+ *  has no next day to end on, and Date.UTC reads years 0000-0099 as 1900-1999 */
+function validDay(v) {
+  if (typeof v !== "string" || !DAY_RE.test(v)) return false;
+  const y = Number(v.slice(0, 4));
+  if (y < 2000 || y > 9998) return false;
+  const d = new Date(v + "T12:00:00Z");
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 /** query params -> clean options (anything unknown: its default) */
 function options(q = {}) {
   const pick = (v, list) => (typeof v === "string" && list.includes(v) ? v : "");
-  const day = (v) => (typeof v === "string" && DAY_RE.test(v) ? v : "");
+  const day = (v) => (validDay(v) ? v : "");
   const st = typeof q.status === "string" && Object.prototype.hasOwnProperty.call(GROUPS, q.status) ? q.status : "counted";
   const page = Math.floor(Number(q.page));
   return {
@@ -244,9 +255,11 @@ function whereOf(o) {
     a.push(like, like);
     if (o.q.length >= 6) {
       // a sending address from its start - never a deleted account's (its wallet may be someone else's now); a reference from its
-      // start: the Stripe one the list shows (cs_ / in_), the payment_intent (pi_), a transaction hash
-      or.push("(x.gone = 0 AND x.wallet LIKE ? ESCAPE '\\')", "x.ext_ref LIKE ? ESCAPE '\\'", "x.pi LIKE ? ESCAPE '\\'", "x.tx LIKE ? ESCAPE '\\'");
-      a.push(start, start, start, start);
+      // start: the Stripe one the list shows (cs_ / in_), the payment_intent (pi_), a transaction hash, the row's own ref (what an
+      // admin alert links to)
+      or.push("(x.gone = 0 AND x.wallet LIKE ? ESCAPE '\\')", "x.ext_ref LIKE ? ESCAPE '\\'", "x.pi LIKE ? ESCAPE '\\'", "x.tx LIKE ? ESCAPE '\\'",
+              "x.ref LIKE ? ESCAPE '\\'");
+      a.push(start, start, start, start, start);
     }
     w.push("(" + or.join(" OR ") + ")");
   }
@@ -290,7 +303,8 @@ function present(r) {
   const who = r.user_id == null || r.user_id === ""
     ? (r.method === "crypto" && r.wallet ? "wallet" : "unknown")
     : !r.u_found ? "unknown" : Number(r.gone) ? "deleted" : "account";
-  const counted = GROUPS.counted.includes(r.status) && r.kind === "donation";
+  // points / perks only for a donation that was credited: crypto refunded off-site was held, never credited - it gave neither
+  const counted = GROUPS.counted.includes(r.status) && r.status !== "refunded_offsite" && r.kind === "donation";
   const donor = r.pts_donor == null ? null : n0(r.pts_donor), bonus = r.pts_bonus == null ? null : n0(r.pts_bonus);
   const ch = r.method === "crypto" ? chainInfo(r.chain) : null;
   return {
@@ -303,7 +317,7 @@ function present(r) {
     cents: S.cents, currency: String(r.currency || "usd").toLowerCase(),
     coin_amount: r.method === "crypto" ? coinAmount(r.coin_raw) : null, coin: r.coin || null, chain: r.chain || null,
     chain_name: ch ? ch.name : null, explorer: ch && ch.explorer && r.tx ? ch.explorer + r.tx : null,
-    refunded_cents: S.ref, charged_back_cents: Math.min(S.cents, n0(r.lost_cents)), kept_cents: IN_TOTALS.has(r.status) ? S.kept : null,
+    refunded_cents: S.ref, charged_back_cents: S.cb, kept_cents: IN_TOTALS.has(r.status) ? S.kept : null,   // split(): the same as the totals
     dispute: r.dispute || "none", dispute_open_cents: n0(r.open_dispute_cents),
     points: counted ? ((donor || 0) > 0 || (bonus || 0) > 0 ? "points" : "perks") : null,
     pts_donor: counted ? donor || 0 : null, pts_bonus: counted ? bonus || 0 : null,
@@ -483,10 +497,9 @@ async function csv(opts = {}) {
   const lines = [CSV_COLS.join(",")];
   for (const p of rows) {
     const status = p.status_word + (p.status === "not_counted" && p.raw_status ? " (" + p.raw_status + ")" : "");
-    const cb = Math.min(p.cents - p.refunded_cents, p.charged_back_cents);
     lines.push([
       new Date(p.at).toISOString().replace(/\.\d{3}Z$/, "Z"), nyStamp(p.at), p.kind, p.method, accountLabel(p), p.what, dollars(p.cents), p.currency,
-      p.coin_amount || "", p.coin || "", p.chain_name || "", status, dollars(p.refunded_cents), dollars(cb), p.kept_cents == null ? "" : dollars(p.kept_cents),
+      p.coin_amount || "", p.coin || "", p.chain_name || "", status, dollars(p.refunded_cents), dollars(p.charged_back_cents), p.kept_cents == null ? "" : dollars(p.kept_cents),
       p.dispute, p.pts_donor == null ? "" : p.pts_donor, p.pts_bonus == null ? "" : p.pts_bonus, p.ext_ref || "", p.ref,
     ].map(csvCell).join(","));
   }
@@ -536,27 +549,29 @@ const sent = [];                               // inbox mode's hourly limit
 const money = (cents, cur) => (String(cur || "usd").toLowerCase() === "usd" ? "$" : String(cur).toUpperCase() + " ") +
   (n0(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shortAddr = (a) => (a && a.length > 12 ? a.slice(0, 4) + "…" + a.slice(-3) : a || "");
+/** the payments page, searched for one payment by its own ref (whereOf: a reference from its start); ":" stays as it is */
+const findLink = (find) => "/admin/payments?ps=all&pq=" + encodeURIComponent(String(find)).replace(/%3A/gi, ":");
 /**
  * A payment just landed: tell the admins, if the switch says so. Fire and forget from the rails AFTER their transaction committed
- * (never awaited by a webhook). p = {ref, kind: donation|subscription, method: card|crypto, cents, currency, userId | wallet,
- * held?, unclaimed? (crypto from a wallet nobody linked), coin_amount?, coin?, chain?, tier?}. -> {sent, mode}
+ * (never awaited by a webhook). p = {ref, find? (the payment's row ref on this page when it isn't ref: a crypto transfer's id),
+ * kind: donation|subscription, method: card|crypto, cents, currency, userId | wallet, held?, unclaimed? (crypto from a wallet nobody
+ * linked), coin_amount?, coin?, chain?, tier?}. -> {sent, mode}
+ * The notice NEVER names the account: it's kept in every Admin's inbox (and Telegram can't be recalled), so a name there would outlive
+ * the account's deletion. It links to the payment instead, where this page's rules (a deleted account's name never shows) apply. A
+ * wallet nobody linked is no account: its short address is the payer's only name.
  */
 async function alertNew(p = {}) {
   const mode = (await getSettings()).alerts;
   if (mode === "off") return { sent: false, mode };
   const ref = String(p.ref || "").slice(0, 80);
   if (!ref) return { sent: false, mode };
-  let who = null;
-  if (p.userId) {
-    const u = (await getQuery("SELECT username FROM users WHERE userId = ?", [String(p.userId)]))[0];
-    who = u && u.username ? "@" + u.username : "an account";
-  } else if (p.wallet) who = "unlinked wallet " + shortAddr(String(p.wallet));
+  const link = findLink(String(p.find || ref).slice(0, 80));
   const amt = p.method === "crypto" && p.coin_amount && p.coin
     ? `${p.coin_amount} ${p.coin}${p.chain ? " (" + (chainInfo(p.chain).name || p.chain) + ")" : ""}` : money(p.cents, p.currency);
   const what = p.kind === "subscription" ? "subscription" + (TIER_NAMES[p.tier] ? " (" + TIER_NAMES[p.tier] + ")" : "") : "donation";
   const title = p.unclaimed ? `💵 Crypto received from an unlinked wallet: ${amt}`
     : p.held ? `💵 Crypto donation held for review: ${amt}` : `💵 New ${what}: ${amt}${p.method === "card" ? " by card" : ""}`;
-  const body = (who ? who + " · " : "") + "/admin/payments";
+  const body = !p.userId && p.wallet ? `unlinked wallet ${shortAddr(String(p.wallet))} · ${link}` : "Who paid: " + link;
   if (mode === "inbox_telegram") {
     const r = await require("./opsalerts").alert({ source: "payments", ref, title, body });
     return { sent: !r.limited, mode };
@@ -568,7 +583,7 @@ async function alertNew(p = {}) {
   const inbox = require("./inbox");
   let n = 0;
   for (const u of await require("./opsalerts").admins()) {
-    if (await inbox.addSafe(u.userId, { kind: "admin", title, body, link: "/admin/payments", ref: "ops:payments:" + ref, telegram: false })) n++;
+    if (await inbox.addSafe(u.userId, { kind: "admin", title, body, link, ref: "ops:payments:" + ref, telegram: false })) n++;
   }
   return { sent: n > 0, mode, inbox: n };
 }
@@ -655,4 +670,6 @@ module.exports = {
   init, register, list, totals, attention, csv, csvCell, options, present, coinAmount, eventLine, etText, nyStamp, getSettings, setSettings, alertNew,
   STATUS_WORDS, GROUPS, HOLD_WORDS, TIER_NAMES, OK_OUTCOMES, ROUTINE_IGNORED, REVERSAL_TYPES, ALERT_MODES, CSV_COLS, PER, CSV_MAX,
   _setClock: (fn) => { clock = fn || (() => Date.now()); }, _resetAlerts: () => { sent.length = 0; },
+  /** tests: the list's SQL with no filter (EXPLAIN QUERY PLAN) */
+  _sql: async () => { const b = baseSql(await schema()); return b ? `SELECT * FROM (${b}) x` : "SELECT 1"; },
 };

@@ -261,6 +261,11 @@ test("points: to the donor and the incentive bonus, perks only, none for subscri
   assert.deepEqual(await p("stripe:in_s1"), [null, null, null]);
   const pending = (await all({ method: "crypto", status: "pending" }))[0];
   assert.deepEqual([pending.points, pending.pts_donor], [null, null]);
+  // crypto held, then refunded off-site: it was never credited - no points and no perks ("perks only" would say the donor got them)
+  const off = (await all({ method: "crypto" })).find((r) => r.raw_status === "refunded");
+  assert.deepEqual([off.status, off.points, off.pts_donor, off.pts_bonus], ["refunded_offsite", null, null, null]);
+  const V = require(path.join(repo, "public", "js", "admin-payments.js"));
+  assert.equal(V.rowView(off)[6].text, "", "the Points cell is empty");
 });
 
 test("accounts: a deleted one, the deleted-account tombstone, an unknown one, an unlinked wallet - never linked", async () => {
@@ -361,6 +366,13 @@ test("filters: kind, method, status groups, New York dates, paging (50 a page, c
   const dec8 = await PAY.list({ from: "2026-12-08", to: "2026-12-08" });
   assert.deepEqual(dec8.rows.map((r) => r.ref).sort(), ["don-evt_b1", "don-evt_o1", "stripe:in_s1"]);
   assert.equal((await PAY.list({ from: "not-a-day" })).filters.from, "");
+  // only a real calendar day from 2000 to 9998: anything else is no date (9999-12-31 once made the list and the CSV fail; 0050 meant 1950)
+  for (const bad of ["9999-12-31", "0050-01-01", "1999-12-31", "2026-02-30", "2026-13-01", "2026-00-10"]) {
+    assert.deepEqual([PAY.options({ from: bad }).from, PAY.options({ to: bad }).to], ["", ""], bad);
+  }
+  assert.deepEqual([PAY.options({ from: "2024-02-29" }).from, PAY.options({ to: "9998-12-31" }).to], ["2024-02-29", "9998-12-31"], "a leap day; the last year");
+  assert.equal((await PAY.list({ to: "9999-12-31", status: "all" })).total, 28, "ignored, never a 500");
+  assert.equal((await PAY.csv({ from: "0050-01-01", to: "9999-12-31", status: "all" })).rows, 28);
   // paging: 45 more old payments -> 73 in all, two pages
   for (let i = 0; i < 45; i++) await cardLog("don-evt_page" + String(i).padStart(2, "0"), U.alice, 100, D("2026-09-01T12:00:00Z") + i * 1000);
   try {
@@ -410,6 +422,10 @@ test("search a reference: the Stripe one the list shows (cs_ / in_), a payment_i
     assert.deepEqual(await refs("pi_don-evt_c1"), ["don-evt_c1"], "a points donation's payment_intent (donation_credits)");
     assert.deepEqual(await refs(TXH.slice(0, 12)), [id], "a transaction hash");
     assert.deepEqual(await refs("cs_te"), [], "5 characters: names only");
+    // the row's own reference (what an admin alert links to: /admin/payments?ps=all&pq=<ref>)
+    assert.deepEqual(await refs("don-evt_b1"), ["don-evt_b1"]);
+    assert.deepEqual(await refs("stripe:in_s2"), ["stripe:in_s2"]);
+    assert.deepEqual(await refs(id), [id], "a crypto transfer by its id");
   } finally {
     await runQuery("DELETE FROM crypto_payments WHERE id = ?", [id]);
   }
@@ -478,6 +494,36 @@ test("card refunds and disputes of payments that gave no points (card_pay_refs /
     await runQuery("DELETE FROM card_pay_refs");
     await runQuery("DELETE FROM card_pay_disputes");
   }
+});
+
+test("a refund and a chargeback on one payment: the chargeback is what the refund left - in the row, the CSV and the totals alike", async () => {
+  await fill();
+  // erin's $9.99 invoice: $6.00 refunded, then a dispute for the whole $9.99 lost
+  await runQuery("INSERT INTO card_pay_refs (pi, ref, refunded_cents, created) VALUES ('pi_test_rc', 'stripe:in_s1', 600, 1)");
+  await runQuery("INSERT INTO card_pay_disputes (id, ref, state, cents, opened, updated) VALUES ('dp_rc', 'stripe:in_s1', 'lost', 999, 1, 2)");
+  try {
+    const r = await byRef("stripe:in_s1");
+    assert.deepEqual([r.status, r.cents, r.refunded_cents, r.charged_back_cents, r.kept_cents], ["charged_back", 999, 600, 399, 0], "never more back than was paid");
+    const line = (await PAY.csv({ status: "all" })).text.split("\r\n").find((l) => l.endsWith(",stripe:in_s1"));
+    assert.match(line, /,charged back,6\.00,3\.99,0\.00,lost,/);
+    const all = (await PAY.totals(NOW)).ranges.find((x) => x.key === "all").currencies.find((c) => c.currency === "usd").total;
+    assert.deepEqual([all.refunded, all.charged_back], [5000 + 600, 4000 + 399], "the totals test's all-time figures plus this payment's");
+  } finally {
+    await runQuery("DELETE FROM card_pay_refs");
+    await runQuery("DELETE FROM card_pay_disputes");
+  }
+});
+
+test("the page's query finds the old donation claims and the card invoices by their key's range (an index search), never a full scan", async () => {
+  await fill();
+  const plan = (await getQuery("EXPLAIN QUERY PLAN " + (await PAY._sql()))).map((r) => r.detail);
+  const txt = plan.join("\n");
+  assert.ok(plan.some((d) => /^SEARCH c USING (INDEX sqlite_autoindex_reserve_claims_1|PRIMARY KEY) \(claimId>\? AND claimId<\?\)/.test(d)), txt);
+  assert.ok(!plan.some((d) => /^SCAN c\b/.test(d)), "reserve_claims (every claim the site ever made) is never scanned whole:\n" + txt);
+  assert.ok(plan.some((d) => /^SEARCH g USING INDEX premium_ledger_ref \(ref>\? AND ref<\?\)/.test(d)), txt);
+  assert.ok(!plan.some((d) => /^SCAN g\b/.test(d)), "nor premium_ledger (every PAT renewal too):\n" + txt);
+  // the same rows as before: the ranges only narrow what the old conditions already picked
+  assert.equal((await all()).length, 28);
 });
 
 test("card time: when Stripe told the site (its stripe_events row), else when the checkout opened", async () => {

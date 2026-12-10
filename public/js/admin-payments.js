@@ -206,14 +206,23 @@
   }
 
   // ── state <-> the address / the API ──
+  /** a real calendar day from 2000 to 9998 - the days the server takes (payments.js validDay); anything else is no date */
+  function validDay(v) {
+    v = String(v == null ? '' : v);
+    if (!DAY_RE.test(v)) return false;
+    var y = +v.slice(0, 4);
+    if (y < 2000 || y > 9998) return false;
+    var d = new Date(v + 'T12:00:00Z');
+    return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }
   function clean(st) {
     var o = {};
     for (var k in DEF) if (Object.prototype.hasOwnProperty.call(DEF, k)) o[k] = st && st[k] != null ? st[k] : DEF[k];
     if (CHOICES.kind.indexOf(o.kind) < 0) o.kind = '';
     if (CHOICES.method.indexOf(o.method) < 0) o.method = '';
     if (CHOICES.status.indexOf(o.status) < 0) o.status = 'counted';
-    if (!DAY_RE.test(String(o.from))) o.from = '';
-    if (!DAY_RE.test(String(o.to))) o.to = '';
+    if (!validDay(o.from)) o.from = '';
+    if (!validDay(o.to)) o.to = '';
     o.q = String(o.q || '').slice(0, 80);
     o.page = Math.max(1, Math.floor(num(o.page)) || 1);
     return o;

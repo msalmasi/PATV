@@ -336,7 +336,7 @@ test("/admin/payments (Donations & purchases): the admin area's gate, then payme
     assert.equal(r.status, 200);
     assert.match(r.html, /class="adm-side"/);
     assert.match(r.html, /<a href="\/admin\/payments" aria-current="page">/);
-    assert.match(r.html, /<script src="\/public\/js\/admin-payments\.js\?v=2" defer><\/script>/);
+    assert.match(r.html, /<script src="\/public\/js\/admin-payments\.js\?v=3" defer><\/script>/);
   }
   // the nav entry comes right after Economy, for Admins only; the other pages point at it
   let h = (await page("/admin/economy", U.admin)).html;

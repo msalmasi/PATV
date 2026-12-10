@@ -1,9 +1,10 @@
 // Tests for the optional new-payment alerts (payments.js alertNew, the hooks in stripebilling.js and cryptopay.js): off by default,
 // "inbox" reaches Admins only (no Telegram), "inbox + Telegram" goes through opsalerts once per payment, a replayed webhook sends
 // nothing, an alert that throws never touches the webhook's answer or the payment, crypto counted / held / from an unlinked wallet
-// each alert once, and the hourly limit. Also the webhook's records the payments page reads: who paid an invoice (the subscription's
-// own subscriber), refunds / disputes of card payments that gave no points (card_pay_refs / card_pay_disputes), and an end Stripe
-// sends twice. Made-up people and ids; a temp database; Stripe and the chains are never called.
+// each alert once, and the hourly limit; an alert never names the account (it links to the payment). Also the webhook's records the
+// payments page reads: who paid an invoice (the subscription's own subscriber), refunds / disputes of card payments that gave no points
+// (card_pay_refs / card_pay_disputes), and an end Stripe sends twice. Made-up people and ids; a temp database; Stripe and the chains are
+// never called.
 //   node --test test/payments-alerts.test.js     (temp DB; NODE_PATH = the site's node_modules)
 "use strict";
 const test = require("node:test");
@@ -79,6 +80,16 @@ const donationEv = (id, user, cents) => ({ id, type: "checkout.session.completed
   mode: "payment", payment_status: "paid", amount_total: cents, currency: "usd", created: Math.floor(t / 1000), client_reference_id: user, metadata: { kind: "donation", userId: user } } } });
 const invoiceEv = (id, sub, cents, meta) => ({ id: "evt_" + id, type: "invoice.paid", created: 1, data: { object: { id: "in_" + id, object: "invoice", subscription: sub,
   customer: "cus_1", currency: "usd", amount_paid: cents, subscription_details: { metadata: meta }, lines: { data: [{ period: { start: t / 1000, end: t / 1000 + 30 * 86400 } }] } } } });
+const refund = (id, pi, cents) => ({ id, type: "charge.refunded", created: 1, data: { object: { id: "ch_" + pi, object: "charge", payment_intent: pi, amount_refunded: cents } } });
+const dispute = (id, type, pi, cents, status) => ({ id, type, created: 1, data: { object: { id: "dp_" + pi, object: "dispute", payment_intent: pi, charge: "ch_" + pi, amount: cents, status } } });
+/** a payments-page row found by a payment_intent or a reference: [status, refunded, charged back, kept, dispute] */
+const row = async (q) => { const x = (await PAY.list({ q, status: "all" })).rows; assert.equal(x.length, 1, q); return [x[0].status, x[0].refunded_cents, x[0].charged_back_cents, x[0].kept_cents, x[0].dispute]; };
+/** the alert's link -> what its search (pq) finds on the payments page */
+const linkFinds = async (link) => {
+  const m = /^\/admin\/payments\?ps=all&pq=([^&]+)$/.exec(link);
+  assert.ok(m, "a link to the payment: " + link);
+  return (await PAY.list({ q: decodeURIComponent(m[1]), status: "all" })).rows.map((r) => r.ref);
+};
 function webhook(ev) {
   const body = JSON.stringify(ev), at = Math.floor(t / 1000);
   const header = `t=${at},v1=${SB.sign(body, process.env.STRIPE_WEBHOOK_SECRET, at)}`;
@@ -109,8 +120,13 @@ test("inbox: a 🛠️ Admin notice to each active Admin - not Staff, not member
   assert.equal(r.status, 200);
   assert.equal(r.json.outcome, "donation-perks");
   await drain();
-  assert.deepEqual(await alerts(), ["u-alice", "u-bob"].map((u) => ({ user_id: u, kind: "admin", title: "💵 New donation: $25.00 by card", body: "@dave · /admin/payments",
-                                                                       link: "/admin/payments", ref: "ops:payments:don-evt_d1" })));
+  // the notice never names the payer (it stays in every Admin's inbox, and an account deleted later must not live on there): it
+  // links to the payment, where the page's own rules show who paid
+  const link = "/admin/payments?ps=all&pq=don-evt_d1";
+  assert.deepEqual(await alerts(), ["u-alice", "u-bob"].map((u) => ({ user_id: u, kind: "admin", title: "💵 New donation: $25.00 by card", body: "Who paid: " + link,
+                                                                       link, ref: "ops:payments:don-evt_d1" })));
+  for (const n of await alerts()) assert.ok(!/dave/.test(n.title + n.body + n.link), "no account name in a stored notice");
+  assert.deepEqual(await linkFinds(link), ["don-evt_d1"], "the link finds that payment");
   assert.equal((await getQuery("SELECT COUNT(*) AS n FROM telegram_outbox"))[0].n, 0, "no Telegram in inbox mode");
   const again = await webhook(donationEv("evt_d1", "u-dave", 2500));
   assert.equal(again.json.outcome, "dup");
@@ -131,13 +147,16 @@ test("inbox + Telegram: opsalerts files it once per payment (name and amount); a
     let r = await SB.handleEvent(invoiceEv("s1", "sub_e1", 999, meta));
     assert.equal(r.outcome, "extended");
     await drain();
-    assert.deepEqual(filed, [{ source: "payments", ref: "stripe:in_s1", title: "💵 New subscription (Season Pass): $9.99 by card", body: "@erin · /admin/payments" }]);
+    assert.deepEqual(filed, [{ source: "payments", ref: "stripe:in_s1", title: "💵 New subscription (Season Pass): $9.99 by card",
+                               body: "Who paid: /admin/payments?ps=all&pq=stripe:in_s1" }]);
     const ib = (await alerts()).filter((n) => n.ref === "ops:payments:stripe:in_s1");
     assert.deepEqual(ib.map((n) => [n.user_id, n.kind, n.title]), [["u-alice", "admin", "🚨 💵 New subscription (Season Pass): $9.99 by card"],
                                                                   ["u-bob", "admin", "🚨 💵 New subscription (Season Pass): $9.99 by card"]], "opsalerts' own inbox notices");
     const ob = await getQuery("SELECT user_id, kind, text FROM telegram_outbox");
     assert.deepEqual(ob.map((x) => [x.user_id, x.kind]), [["u-alice", "ops"]], "Telegram only for a linked Admin");
-    assert.match(ob[0].text, /New subscription \(Season Pass\): \$9\.99 by card\n@erin · \/admin\/payments/);
+    assert.match(ob[0].text, /New subscription \(Season Pass\): \$9\.99 by card\nWho paid: \/admin\/payments\?ps=all&pq=stripe:in_s1$/);
+    assert.ok(!/erin/.test(ob[0].text + ib.map((n) => n.body).join(" ")), "the account's name never goes to Telegram (it can't be recalled) or the inbox");
+    assert.deepEqual(await linkFinds("/admin/payments?ps=all&pq=stripe:in_s1"), ["stripe:in_s1"]);
     // the same invoice again under another event id: "already", nothing new
     r = await SB.handleEvent({ ...invoiceEv("s1", "sub_e1", 999, meta), id: "evt_s1_again" });
     assert.equal(r.outcome, "already");
@@ -194,13 +213,17 @@ test("crypto: counted -> one alert (cdon- ref); over the per-transfer maximum ->
   assert.equal(await CP.settle(b), "held", "deciding it again changes nothing");
   await drain();
   assert.deepEqual(calls.map((c) => c.a), [
-    { ref: CP.claimIdOf(a), kind: "donation", method: "crypto", held: false, cents: 2500, currency: "usd", userId: "u-dave", wallet: null, coin_amount: "25.00", coin: "USDC", chain: "sol" },
-    { ref: CP.claimIdOf(b).replace(/^cdon-/, "cheld-"), kind: "donation", method: "crypto", held: true, cents: 150000, currency: "usd", userId: "u-dave", wallet: null,
+    { ref: CP.claimIdOf(a), find: a, kind: "donation", method: "crypto", held: false, cents: 2500, currency: "usd", userId: "u-dave", wallet: null, coin_amount: "25.00",
+      coin: "USDC", chain: "sol" },
+    { ref: CP.claimIdOf(b).replace(/^cdon-/, "cheld-"), find: b, kind: "donation", method: "crypto", held: true, cents: 150000, currency: "usd", userId: "u-dave", wallet: null,
       coin_amount: "1500.00", coin: "USDC", chain: "sol" },
   ]);
   const ib = (await alerts()).filter((n) => n.user_id === "u-alice" && /^ops:payments:c(don|held)-/.test(n.ref));
   assert.deepEqual(ib.map((n) => n.title).sort(), ["💵 Crypto donation held for review: 1500.00 USDC (Solana)", "💵 New donation: 25.00 USDC (Solana)"]);
-  assert.ok(ib.every((n) => n.body === "@dave · /admin/payments"));
+  assert.deepEqual(ib.map((n) => n.body).sort(), [a, b].map((id) => "Who paid: /admin/payments?ps=all&pq=" + id).sort(), "no name: a link to the transfer");
+  for (const [id, n] of [[a, ib.find((x) => x.ref === "ops:payments:" + CP.claimIdOf(a))], [b, ib.find((x) => /cheld-/.test(x.ref))]]) {
+    assert.deepEqual(await linkFinds(n.link), [id], "the link finds that transfer");
+  }
 });
 
 test("inbox mode's hourly limit: 12 an hour, then the page is the record", async () => {
@@ -211,7 +234,7 @@ test("inbox mode's hourly limit: 12 an hour, then the page is the record", async
   t += 3600e3;
   assert.equal((await realAlert({ ref: "lim-13", kind: "donation", method: "card", cents: 100, currency: "usd", wallet: "WaLLeTaddre55xyz" })).sent, true, "an hour later");
   const n = (await alerts()).find((x) => x.ref === "ops:payments:lim-13");
-  assert.equal(n.body, "unlinked wallet WaLL…xyz · /admin/payments");
+  assert.equal(n.body, "unlinked wallet WaLL…xyz · /admin/payments?ps=all&pq=lim-13");
   await PAY.setSettings(ADMIN, { alerts: "off" });
 });
 
@@ -226,11 +249,12 @@ test("crypto from a wallet nobody linked: one 'received from an unlinked wallet'
   assert.equal(await CP.settle(id), "unclaimed");
   assert.equal(await CP.settle(id), "unclaimed", "the next pass decides it again: still nobody's");
   await drain();
-  assert.deepEqual(calls.map((c) => c.a), [{ ref: CP.claimIdOf(id).replace(/^cdon-/, "cunc-"), kind: "donation", method: "crypto", unclaimed: true, cents: 3000,
+  assert.deepEqual(calls.map((c) => c.a), [{ ref: CP.claimIdOf(id).replace(/^cdon-/, "cunc-"), find: id, kind: "donation", method: "crypto", unclaimed: true, cents: 3000,
                                              currency: "usd", userId: null, wallet: addr, coin_amount: "30.00", coin: "USDC", chain: "sol" }]);
   const ib = (await alerts()).filter((x) => x.ref === "ops:payments:" + CP.claimIdOf(id).replace(/^cdon-/, "cunc-"));
   assert.deepEqual(ib.map((x) => [x.user_id, x.title, x.body]), ["u-alice", "u-bob"].map((u) => [u, "💵 Crypto received from an unlinked wallet: 30.00 USDC (Solana)",
-                                                                                                 `unlinked wallet ${addr.slice(0, 4)}…${addr.slice(-3)} · /admin/payments`]));
+                                                                                                 `unlinked wallet ${addr.slice(0, 4)}…${addr.slice(-3)} · /admin/payments?ps=all&pq=${id}`]));
+  assert.deepEqual(await linkFinds(ib[0].link), [id]);
   await PAY.setSettings(ADMIN, { alerts: "off" });
 });
 
@@ -250,7 +274,7 @@ test("who paid a card subscription invoice: the subscription's own subscriber, n
   assert.deepEqual(await getQuery("SELECT stripe_sub, stripe_user, stripe_customer FROM premium_subs WHERE id = ?", [s.id]),
                    [{ stripe_sub: "sub_erin_new", stripe_user: "u-erin", stripe_customer: "cus_1" }], "the new subscription's subscriber and customer");
   assert.deepEqual(calls.map((c) => c.a.userId), ["u-erin"]);
-  assert.equal((await alerts()).find((x) => x.ref === "ops:payments:stripe:in_np1" && x.user_id === "u-alice").body, "@erin · /admin/payments");
+  assert.equal((await alerts()).find((x) => x.ref === "ops:payments:stripe:in_np1" && x.user_id === "u-alice").body, "Who paid: /admin/payments?ps=all&pq=stripe:in_np1");
   assert.equal((await PAY.list({ q: "in_np1x" })).rows.length, 0);
   assert.equal((await PAY.list({ q: "erin", kind: "subscription" })).rows.find((x) => x.ref === "stripe:in_np1").account, "erin");
   await PAY.setSettings(ADMIN, { alerts: "off" });
@@ -266,9 +290,6 @@ test("refund tracking: a perks-only donation's and a subscription invoice's refu
   assert.equal((await SB.handleEvent(inv)).outcome, "extended");
   assert.deepEqual(await getQuery("SELECT pi, ref, refunded_cents FROM card_pay_refs WHERE pi LIKE 'pi_rt_%' ORDER BY pi"),
                    [{ pi: "pi_rt_donation", ref: "don-evt_rtdon1", refunded_cents: 0 }, { pi: "pi_rt_invoice", ref: "stripe:in_rt1", refunded_cents: 0 }]);
-  const refund = (id, pi, cents) => ({ id, type: "charge.refunded", created: 1, data: { object: { id: "ch_" + pi, object: "charge", payment_intent: pi, amount_refunded: cents } } });
-  const dispute = (id, type, pi, cents, status) => ({ id, type, created: 1, data: { object: { id: "dp_" + pi, object: "dispute", payment_intent: pi, charge: "ch_" + pi, amount: cents, status } } });
-  const row = async (pi) => { const x = (await PAY.list({ q: pi, status: "all" })).rows; assert.equal(x.length, 1, pi); return [x[0].status, x[0].refunded_cents, x[0].charged_back_cents, x[0].kept_cents, x[0].dispute]; };
   // the donation: refunded in two steps (Stripe's figure is cumulative); a late, smaller one never lowers it
   assert.equal((await SB.handleEvent(refund("evt_rt_r1", "pi_rt_donation", 1000))).outcome, "card-refund");
   assert.deepEqual(await row("pi_rt_donation"), ["part_refunded", 1000, 0, 2000, "none"]);

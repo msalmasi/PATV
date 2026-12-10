@@ -548,7 +548,7 @@ async function settle(id, { force = false, actor = null } = {}) {
   if (notice && (notice.kind === "credited" || /^held/.test(notice.kind))) {
     try {
       const PAY = require("./payments"), held = notice.kind !== "credited", p = notice.p;
-      Promise.resolve(PAY.alertNew({ ref: held ? claimIdOf(id).replace(/^cdon-/, "cheld-") : claimIdOf(id), kind: "donation", method: "crypto", held, cents: p.usd_cents,
+      Promise.resolve(PAY.alertNew({ ref: held ? claimIdOf(id).replace(/^cdon-/, "cheld-") : claimIdOf(id), find: id, kind: "donation", method: "crypto", held, cents: p.usd_cents,
                                      currency: "usd", userId: notice.userId || null, wallet: notice.userId ? null : p.src_addr, coin_amount: PAY.coinAmount(p.raw_amount),
                                      coin: p.token, chain: p.chain }))
         .catch((e) => console.error("[crypto] payment alert:", e.message));
@@ -558,7 +558,7 @@ async function settle(id, { force = false, actor = null } = {}) {
   if (unclaimed) {
     try {
       const PAY = require("./payments"), p = unclaimed;
-      Promise.resolve(PAY.alertNew({ ref: claimIdOf(id).replace(/^cdon-/, "cunc-"), kind: "donation", method: "crypto", unclaimed: true, cents: p.usd_cents,
+      Promise.resolve(PAY.alertNew({ ref: claimIdOf(id).replace(/^cdon-/, "cunc-"), find: id, kind: "donation", method: "crypto", unclaimed: true, cents: p.usd_cents,
                                      currency: "usd", userId: null, wallet: p.src_addr, coin_amount: PAY.coinAmount(p.raw_amount), coin: p.token, chain: p.chain }))
         .catch((e) => console.error("[crypto] payment alert:", e.message));
     } catch (e) { /* never blocks */ }

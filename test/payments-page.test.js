@@ -137,10 +137,12 @@ test("route: Admins get the page - the shell, its nav entry as the current page,
   }
   assert.match(h, /id="list" aria-labelledby="pmListT" data-today="2026-12-09"/);
   assert.equal(count(h, /<table data-nofilter/g), 2, "the list and the by-month table are paged / drawn by the script: no row filter");
-  assert.match(h, /<script src="\/public\/js\/admin-payments\.js\?v=2" defer><\/script>/);
+  assert.match(h, /<script src="\/public\/js\/admin-payments\.js\?v=3" defer><\/script>/);
   assert.match(h, /id="pmStripeOff">Card payments are switched off \(STRIPE_ENABLED\)\.<\/p>/, "Stripe is off here");
   assert.match(h, /Amounts are gross: Stripe fees aren't stored; see Stripe for net\./);
-  assert.match(h, /Kept = received less the refunds and chargebacks the site knows about: those of card donations that gave points, and of every card payment made since refund tracking began/);
+  assert.match(h, /Kept = received less the refunds and chargebacks the site knows about: those of card donations that gave points, and of every card payment the site recorded after refund tracking began \(when this page was added\)\./);
+  assert.ok(!/(January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d/.test(h.split('id="admMain"')[1]),
+            "no release month in the page's text: refund tracking begins when this release is deployed");
   assert.match(h, /isn't subtracted: "Needs a look" lists it and the line under the tiles counts it\./);
   assert.ok(!h.includes("Card time = when checkout opened"), "card time is when Stripe told the site now");
   assert.match(h, /<p class="adm-help" id="pmPending">Loading…<\/p>/, "no blank line while loading");
@@ -151,7 +153,7 @@ test("route: Admins get the page - the shell, its nav entry as the current page,
   }
   for (const n of [7, 30, 90, "all"]) assert.ok(h.includes(`data-days="${n}"`), n + " days");
   assert.match(h, /<label for="pmQ">Search<input type="search" id="pmQ"[^>]*placeholder="name, wallet or reference">/);
-  assert.match(h, /Search finds an account by name, a sending wallet or a reference \(a Stripe cs_ \/ in_ \/ pi_ id, a transaction hash\) from its first 6 characters\./);
+  assert.match(h, /Search finds an account by name, a sending wallet or a reference \(a Stripe cs_ \/ in_ \/ pi_ id, a transaction hash, the payment's own reference\) from its first 6 characters\./);
   // every chip group has a visible label (its group is named by it)
   for (const [id, label, f] of [["pmKindL", "Kind", 'data-f="kind"'], ["pmMethL", "Paid by", 'data-f="method"'], ["pmStL", "Status", 'data-f="status"'], ["pmDaysL", "Dates", ""]]) {
     assert.match(h, new RegExp(`<span class="pm-flab" id="${id}">${label}</span>\\s*<div class="ef-seg" role="group" aria-labelledby="${id}"${f ? " " + f : ""}>`), label);
@@ -162,7 +164,9 @@ test("route: Admins get the page - the shell, its nav entry as the current page,
   assert.match(h, /<th scope="col">Reference<\/th><\/tr><\/thead>/);
   assert.match(h, /crypto from a wallet nobody linked\)\.<\/legend>/);
   assert.match(h, /name="pmAlerts" value="off" checked>/, "the alerts are off by default");
-  assert.match(h, /The account name and the amount go to Telegram\./);
+  assert.match(h, /<b>Inbox<\/b> - a 🛠️ Admin notice to every Admin on the website: the amount and a link to the payment\. Who paid stays on this page\./);
+  assert.match(h, /<b>Inbox \+ Telegram<\/b> - the same, and a Telegram alert with the amount\. No account name goes to Telegram\./);
+  assert.ok(!/The account name and the amount go to Telegram/.test(h));
   assert.match(h, /href="\/admin\/comps#gifts"/);
   assert.match(h, /href="\/shop\/admin"/);
   // the phone layout: stacked cards under 640 px, by the cells' data-label; no color-mix (older WebKit)
@@ -336,8 +340,7 @@ test("view functions: each column from the API's rows - who, what, amount, metho
   assert.equal(evil[1].who.href, "/admin/accounts?u=%3Cimg%20src%3Dx%3E#lookup");
   const src = fs.readFileSync(path.join(repo, "public/js/admin-payments.js"), "utf8");
   assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML/.test(src), "text through textContent only");
-  assert.match(src, /credentials: 'same-origin', cache: 'no-store'/);
-  assert.match(src, /try \{ return win\.localStorage\.getItem\(k\); \} catch \(e\) \{ return null; \}/);
+  // (the fetch options and a browser whose storage throws are checked on the booted page: test/admin-payments-js.test.js)
 });
 
 test("view functions: tiles, the not-counted-yet line, months, needs a look, empty states", async () => {
@@ -395,6 +398,12 @@ test("view functions: the address keeps the filters (?pk &pm &ps &pf &pt &pq &pp
   assert.equal(V.csvUrl(st), "/api/admin/payments.csv?kind=donation&method=crypto&status=refunds&from=2026-11-01&to=2026-11-30&q=%40erin", "every row the filters pick, not a page");
   const d = V.fromSearch("?pk=bogus&ps=nope&pf=12/01/2026&pp=-4");
   assert.deepEqual(d, { kind: "", method: "", status: "counted", from: "", to: "", q: "", page: 1 });
+  // the same days the server takes: a real calendar day from 2000 to 9998 (payments.js options)
+  assert.deepEqual([V.fromSearch("?pf=9999-12-31&pt=2026-02-30"), V.fromSearch("?pf=0050-01-01&pt=2026-13-01")].map((s) => [s.from, s.to]), [["", ""], ["", ""]]);
+  assert.deepEqual(V.fromSearch("?pf=2024-02-29&pt=9998-12-31"), { ...d, from: "2024-02-29", to: "9998-12-31" });
+  for (const v of ["9999-12-31", "0050-01-01", "2026-02-30", "2024-02-29", "2026-12-09", "x"]) {
+    assert.equal(V.fromSearch("?pf=" + v).from, PAY.options({ from: v }).from, "the page and the server agree: " + v);
+  }
   assert.equal(V.toSearch(d), "");
   assert.equal(V.apiUrl(d), "/api/admin/payments");
   assert.equal(V.filtered(d), false);

@@ -2,7 +2,8 @@
 // functions' tests (test/payments-page.test.js) can't see: a deep link to page 2 asks for the totals and draws them; a load that
 // fails replaces every "Loading…" and offers Retry; a chip puts its filter in the fetch, the address and the CSV link; Clear
 // filters; the alert switch puts the saved choice back when a save fails and redraws "Last changed" when one works; the filters
-// fold on a phone unless one is set; a hand-edited address that isn't valid percent-encoding still boots. Made-up data; no network.
+// fold on a phone unless one is set; a hand-edited address that isn't valid percent-encoding still boots; the fetch options; By month
+// remembered, and a browser whose storage throws still loads and toggles. Made-up data; no network.
 //   node --test test/admin-payments-js.test.js     (no database, no network; NODE_PATH = the site's node_modules)
 "use strict";
 const test = require("node:test");
@@ -80,7 +81,7 @@ function page(search, o = {}) {
       if (r instanceof Error) return Promise.reject(r);
       return Promise.resolve({ ok: r.status >= 200 && r.status < 300, status: r.status, json: () => Promise.resolve(r.body) });
     },
-    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    localStorage: o.storage || { getItem: () => null, setItem() {}, removeItem() {} },
     matchMedia: () => ({ matches: !!o.phone, addEventListener() {} }), navigator: {}, setTimeout,
   };
   V.boot(win);
@@ -221,6 +222,51 @@ test("the filters fold on a phone unless one is set; a wider screen always shows
   assert.equal(page("?pm=crypto", { phone: true }).fbox.open, true, "a filter is set: open, so it's visible");
   assert.equal(page("", { phone: false }).fbox.open, true);
   await tick();
+});
+
+test("the list is fetched with the session cookie, never from a cache, as JSON", async () => {
+  const P = page("");
+  await tick();
+  assert.deepEqual(P.fetched[0].opts, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } });
+  const radio = P.radios[1];
+  P.radios.forEach((x) => { x.checked = x === radio; });
+  P.ids.pmAlertsForm.fire("change", radio);
+  await tick();
+  const post = P.fetched.find((f) => f.opts && f.opts.method === "POST");
+  assert.deepEqual([post.url, post.opts.credentials, post.opts.cache, post.opts.headers["Content-Type"]],
+                   ["/api/admin/payments/settings", "same-origin", "no-store", "application/json"]);
+});
+
+test("By month: a remembered open table opens; toggling it is remembered on this browser", async () => {
+  const saved = new Map([["pm.months", "1"]]);
+  const storage = { getItem: (k) => (saved.has(k) ? saved.get(k) : null), setItem: (k, v) => saved.set(k, String(v)), removeItem: (k) => saved.delete(k) };
+  const P = page("", { storage });
+  await tick();
+  assert.equal(P.ids.pmMonthsBox.open, true);
+  P.ids.pmMonthsBox.open = false;
+  P.ids.pmMonthsBox.fire("toggle");
+  assert.equal(saved.has("pm.months"), false, "closed: forgotten");
+  P.ids.pmMonthsBox.open = true;
+  P.ids.pmMonthsBox.fire("toggle");
+  assert.equal(saved.get("pm.months"), "1");
+});
+
+test("storage that throws (a private window, blocked site data): the page loads, and toggling By month never throws", async () => {
+  const boom = () => { throw new Error("SecurityError: storage is blocked"); };
+  const P = page("", { storage: { getItem: boom, setItem: boom, removeItem: boom } });
+  await tick();
+  assert.deepEqual(loadingLeft(P.ids), [], "it loaded");
+  assert.match(P.ids.pmRows.textContent, /@alice/);
+  assert.equal(P.ids.pmMonthsBox.open, false, "nothing remembered: closed");
+  for (const open of [true, false]) {
+    P.ids.pmMonthsBox.open = open;
+    assert.doesNotThrow(() => P.ids.pmMonthsBox.fire("toggle"), "toggle " + (open ? "open" : "closed"));
+  }
+  // and a window with no localStorage at all
+  const Q = page("", { storage: null });
+  Q.win.localStorage = undefined;
+  await tick();
+  assert.doesNotThrow(() => Q.ids.pmMonthsBox.fire("toggle"));
 });
 
 test("a hand-edited address that isn't valid percent-encoding: that part is skipped and the page still loads", async () => {

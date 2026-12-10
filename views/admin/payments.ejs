@@ -71,7 +71,7 @@
 </style>
 <section class="adm-card" id="totals" aria-labelledby="pmTotT">
   <h2 id="pmTotT">Totals <span class="adm-pill admin">admins</span></h2>
-  <p class="adm-help">Kept = received less the refunds and chargebacks the site knows about: those of card donations that gave points, and of every card payment made since refund tracking began (December 2026). A refund or dispute the site can't match to a payment (an older donation that gave no points, an older subscription) isn't subtracted: "Needs a look" lists it and the line under the tiles counts it. An open dispute stays in Kept until it's decided; the tile shows what's on hold. Days are New York days. Amounts are gross: Stripe fees aren't stored; see Stripe for net.</p>
+  <p class="adm-help">Kept = received less the refunds and chargebacks the site knows about: those of card donations that gave points, and of every card payment the site recorded after refund tracking began (when this page was added). A refund or dispute the site can't match to a payment (an older donation that gave no points, an older subscription, a payment made outside the site) isn't subtracted: "Needs a look" lists it and the line under the tiles counts it. An open dispute stays in Kept until it's decided; the tile shows what's on hold. Days are New York days. Amounts are gross: Stripe fees aren't stored; see Stripe for net.</p>
   <div class="adm-kv ef-kv pm-tiles" id="pmTiles"><div><b>Today</b><span>…</span></div></div>
   <p class="adm-help" id="pmPending">Loading…</p>
   <p class="adm-help" id="pmGap" hidden></p>
@@ -149,7 +149,7 @@
     <span class="adm-msg" id="pmPage"></span>
     <button type="button" class="adm-btn ghost sm" id="pmNext" disabled>Next ›</button>
   </div>
-  <p class="adm-help">Search finds an account by name, a sending wallet or a reference (a Stripe cs_ / in_ / pi_ id, a transaction hash) from its first 6 characters. The Download CSV file has the rows these filters pick (up to 10,000), not just this page, with New York and UTC times; every download is in the admin audit log. Points are the PAT a donation gave the donor and the incentive budget; "perks only" = no points, the 💚 Supporter perks.</p>
+  <p class="adm-help">Search finds an account by name, a sending wallet or a reference (a Stripe cs_ / in_ / pi_ id, a transaction hash, the payment's own reference) from its first 6 characters. The Download CSV file has the rows these filters pick (up to 10,000), not just this page, with New York and UTC times; every download is in the admin audit log. Points are the PAT a donation gave the donor and the incentive budget; "perks only" = no points, the 💚 Supporter perks.</p>
 </section>
 
 <section class="adm-card" id="attention" aria-labelledby="pmAttT">
@@ -164,14 +164,14 @@
     <fieldset class="pm-opts">
       <legend class="adm-help">Tell the admins when a new payment lands (a card donation, a paid card subscription invoice, a crypto donation counted or held for review, or crypto from a wallet nobody linked).</legend>
       <label class="pm-opt"><input type="radio" name="pmAlerts" value="off"<%= AL.alerts === 'off' ? ' checked' : '' %>> <span><b>Off</b> - this page is the record (default).</span></label>
-      <label class="pm-opt"><input type="radio" name="pmAlerts" value="inbox"<%= AL.alerts === 'inbox' ? ' checked' : '' %>> <span><b>Inbox</b> - a 🛠️ Admin notice to every Admin on the website.</span></label>
-      <label class="pm-opt"><input type="radio" name="pmAlerts" value="inbox_telegram"<%= AL.alerts === 'inbox_telegram' ? ' checked' : '' %>> <span><b>Inbox + Telegram</b> - the same, and a Telegram alert. The account name and the amount go to Telegram.</span></label>
+      <label class="pm-opt"><input type="radio" name="pmAlerts" value="inbox"<%= AL.alerts === 'inbox' ? ' checked' : '' %>> <span><b>Inbox</b> - a 🛠️ Admin notice to every Admin on the website: the amount and a link to the payment. Who paid stays on this page.</span></label>
+      <label class="pm-opt"><input type="radio" name="pmAlerts" value="inbox_telegram"<%= AL.alerts === 'inbox_telegram' ? ' checked' : '' %>> <span><b>Inbox + Telegram</b> - the same, and a Telegram alert with the amount. No account name goes to Telegram.</span></label>
     </fieldset>
   </form>
   <p class="adm-msg" id="pmAlertsMsg" role="status" aria-live="polite"></p>
   <p class="adm-help">At most 12 alerts an hour; past that, this page is the record. <span id="pmAlertsLast"><%= AL.when ? 'Last changed ' + AL.when + ' by ' + (AL.actor || '?') + '.' : 'Never changed: this is the default.' %></span> Every change is in the admin audit log.</p>
 </section>
-<script src="/public/js/admin-payments.js?v=2" defer></script>
+<script src="/public/js/admin-payments.js?v=3" defer></script>
 <% } %>
 <%- include('../partials/admin-close') %>
 </body>
