@@ -4,7 +4,8 @@
 //     winner is NOT spent (owed, held 'budget'): the present legs in one spend, the owed leg paid by its own key when the account is back
 //     (a terminal refusal: the next try under :a1); the start, a cancel and a void with a gone entrant complete, its refund owed; the
 //     owner's cancel of a budget item moves nothing; a redirect pays from the budget; an old build's stuck 'finishing' finishes at boot
-//   * (review) a budget item whose budget service throws is tried again on the owed clock, not every tick
+//   * (review) a budget item whose budget service throws is tried again on the owed clock, not every tick; an admin's refund of a gone
+//     entrant (S6) is owed, never a failed refund
 //   NODE_PATH=G:/PATV/node_modules node --test test/casino-owedstall-mtt.test.js      (uses a temp DB)
 "use strict";
 const test = require("node:test");
@@ -358,5 +359,36 @@ test("8: review money-1 - a budget item whose account is back while the budget s
   assert.equal((await book("key = ?", [okey]))[0].state, "paid");
   assert.equal(await h.bal(u), before + Y);
   assert.equal(stub.calls[stub.calls.length - 1].key, okey);
+  assert.equal(await total(), t0);
+});
+
+test("9: review tests-1 (stall S6) - an admin's refund of a registered entry whose account is gone (unregister -> refundEntryInTx): ok, its refund owed in the entry hold; paid by its own key when the account is back", async () => {
+  await base();
+  const t0 = await total();
+  const M = await h.schedule({ buyin: 1000, min_entries: 2, max_entries: 20 });
+  await h.reg(M, P().slice(0, 3));
+  const list = await h.entries(M);
+  const gu = list[1].user_id, hid = list[1].hold_id;
+  await gone(gu);
+  const r = await svc.locked(() => MT.admin("refund", h.admin, M, { n: 2 }));
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(r.owed, 1100);
+  const rk = `tny:${M.id}:${gu}:refund:1`;
+  assert.deepEqual((await book()).map((x) => [x.key, x.game, x.holder, x.kind, x.held, x.hid, x.amount, x.type, x.state]),
+                   [[rk, "mtt", M.id, "refund", "escrow", hid, 1100, "tournament refund", "owed"]]);
+  assert.equal((await getQuery("SELECT state FROM escrow_holds WHERE id = ?", [hid]))[0].state, "held", "its entry hold stays held");
+  const e = (await h.entries(M, "user_id = ?", [gu]))[0];
+  assert.deepEqual([e.state, e.refund_key], ["refunded", rk]);
+  assert.equal(M.reg_n, 2);
+  assert.deepEqual([await h.bal(list[0].user_id), await h.bal(list[2].user_id)], [1000000 - 1100, 1000000 - 1100], "the others stay registered");
+  assert.equal(await total(), t0);
+  await back(gu);
+  const before = await h.bal(gu);
+  await later(10 * 60e3 + 1);
+  assert.equal((await book("key = ?", [rk]))[0].state, "paid");
+  assert.equal((await getQuery("SELECT state FROM escrow_holds WHERE id = ?", [hid]))[0].state, "refunded");
+  assert.equal(await h.bal(gu), before + 1100);
+  for (let i = 0; i < 2; i++) await later(10 * 60e3 + 1);
+  assert.equal(await h.bal(gu), before + 1100, "paid once");
   assert.equal(await total(), t0);
 });
