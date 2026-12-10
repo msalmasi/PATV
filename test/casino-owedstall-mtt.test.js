@@ -4,6 +4,7 @@
 //     winner is NOT spent (owed, held 'budget'): the present legs in one spend, the owed leg paid by its own key when the account is back
 //     (a terminal refusal: the next try under :a1); the start, a cancel and a void with a gone entrant complete, its refund owed; the
 //     owner's cancel of a budget item moves nothing; a redirect pays from the budget; an old build's stuck 'finishing' finishes at boot
+//   * (review) a budget item whose budget service throws is tried again on the owed clock, not every tick
 //   NODE_PATH=G:/PATV/node_modules node --test test/casino-owedstall-mtt.test.js      (uses a temp DB)
 "use strict";
 const test = require("node:test");
@@ -320,5 +321,42 @@ test("7: deploy restart - a tournament left 'finishing' by a refused settle (the
   await later(60e3 + 1);                                // (MTT.RETRY_MS: the finish's retry clock)
   assert.ok(["settled", "done"].includes(M2.status), M2.status);
   assert.equal((await book()).filter((r) => r.uid === plan[0].user_id && r.kind === "prize").length, 1);
+  assert.equal(await total(), t0);
+});
+
+test("8: review money-1 - a budget item whose account is back while the budget service can't answer (remaining() throws) is tried again on the owed clock: once, not every 250 ms tick, one log line; paid once the service answers", async () => {
+  await base();
+  const t0 = await total();
+  const OB = require(path.join(h.repo, "casino", "owedbook"));
+  const M = await h.schedule({ buyin: 0, guarantee: 20000, min_entries: 2, max_entries: 20 });
+  await h.reg(M, P().slice(8, 12));
+  const { u, gen } = await finalTwoGone(M);
+  const okey = `tny:${M.id}:overlay:${u}:${gen}`;
+  let row = (await book("key = ?", [okey]))[0];
+  assert.equal(row.held, "budget");
+  await later(1000);                                    // (announced)
+  await back(u);
+  const remaining = stub.remaining;
+  let asked = 0;
+  stub.remaining = async () => { asked += 1; throw Object.assign(new Error("the economy settings can't be read"), { code: "E_CFG_MISSING" }); };
+  let lines;
+  try {
+    row = (await book("key = ?", [okey]))[0];
+    h.NOW = Math.max(h.NOW, Number(row.next) - 1);
+    lines = await capture(async () => { for (let i = 0; i < 40; i++) await later(250); });      // 10 s of 250 ms ticks
+  } finally { stub.remaining = remaining; }
+  row = (await book("key = ?", [okey]))[0];
+  assert.equal(asked, 1, "asked once - not on every tick");
+  assert.deepEqual([row.state, row.tries, row.code], ["owed", 1, "E_CFG_MISSING"]);
+  assert.ok(Number(row.next) > h.NOW, "the next try is on the owed clock");
+  assert.equal(OB.due(h.NOW), false);
+  const owedLines = lines.filter((l) => /\[casino\] owed/.test(l));
+  assert.ok(owedLines.length <= 1, "one line at most:\n" + owedLines.join("\n"));
+  // the service answers again: paid by its own key at the next try, once
+  const before = await h.bal(u), Y = row.amount;
+  await later(10 * 60e3 + 1);
+  assert.equal((await book("key = ?", [okey]))[0].state, "paid");
+  assert.equal(await h.bal(u), before + Y);
+  assert.equal(stub.calls[stub.calls.length - 1].key, okey);
   assert.equal(await total(), t0);
 });

@@ -748,7 +748,10 @@ OWN key in ONE `dbUtils.tx` with its row's flip (`state = 'owed'` -> one row cha
 retries every item on 1.99aoj's clock (10 minutes; every item at boot, after the games recovered), asking
 `ledger.resolveUserId` first (a still-missing account writes and logs nothing). Each item is logged and ops-alerted ONCE
 (`said_at`: `[casino] owed: <game> <id> <what> - <amount> PAT to an account that is gone (<short ref>)`), a paid one logs one
-line; failed retries are silent (tries / next / code on the page). An MTT's overlay records `owed: [{user_id, gen, amount, key}]`
+line; failed retries are silent (tries / next / code on the page). An error before an item's transaction (a read that failed, the
+budget service unable to answer) is a failed retry too - its code, the next try in 10 minutes, one log line when the code is new;
+a failed read of the book's clock, or a boot tick that fails, backs everything off 10 minutes (never a 250 ms loop, never no clock:
+review fixes). An MTT's overlay records `owed: [{user_id, gen, amount, key}]`
 (`forfeited` stays empty: a vanished winner's leg used to be dropped for good) and logs `overlay leg owed`.
 - **The tool** lists the book's items beside the tables' (`game` sng / mtt / roulette; the member a username only when the
   account exists again; a tournament's id as the "table") with 1.99aoj's rules: Retry now (casino admins); Pay another account

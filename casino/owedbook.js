@@ -57,14 +57,26 @@ async function ensure() {
 
 // ── the clock in memory: due() is synchronous (service.js tickOnce asks it every 250 ms) ──
 const mem = { next: null, unsaid: false };
+const errText = (e) => (e && e.message ? e.message : String(e));
 /** an unannounced row, or an owed row whose clock ran out */
 const due = (t) => mem.unsaid || (mem.next != null && mem.next <= t);
-async function refresh() {
-  const r = (await getQuery(`SELECT (SELECT MIN(next) FROM casino_owed WHERE state = 'owed') AS n,
-                                    (SELECT COUNT(*) FROM casino_owed WHERE said_at IS NULL) AS u`).catch(() => [{}]))[0] || {};
+/** the clock from the table. A read that fails backs off RETRY_MS (review: it used to clear the clock - nothing tried again until
+ *  another share was owed) */
+async function refresh(t) {
+  let r;
+  try {
+    r = (await getQuery(`SELECT (SELECT MIN(next) FROM casino_owed WHERE state = 'owed') AS n,
+                                (SELECT COUNT(*) FROM casino_owed WHERE said_at IS NULL) AS u`))[0] || {};
+  } catch (e) {
+    backOff(Number.isFinite(Number(t)) ? Number(t) : hooks.now());
+    console.error(`[casino] owed book: couldn't read its clock (${errText(e)}) - every item is looked at again in ${RETRY_MS / 60000} min`);
+    return;
+  }
   mem.next = r.n == null ? null : Number(r.n);
   mem.unsaid = Number(r.u) > 0;
 }
+/** the book couldn't be read or written now: everything waits for the clock (never every 250 ms, never no clock at all) */
+function backOff(t) { mem.next = t + RETRY_MS; mem.unsaid = false; }
 
 const metaOf = (row) => { try { return JSON.parse(row.meta || "{}") || {}; } catch (e) { return {}; } };
 /** the budget spend key of an overlay leg: a terminal refusal records an answer under a key for good, so the next try takes a new one */
@@ -177,22 +189,36 @@ async function payInTx(row, t, to) {
 /**
  * One item tried again now by its own key (the clock, a boot, the tool's Retry now). -> {paid, code?}. Never throws for a refusal:
  * still missing / the spend gate shut / short headroom / a refused credit = tries + 1, the code, the next try in RETRY_MS (no log).
+ * An error before the transaction (a read that failed, the budget service unable to answer) is a refusal too, with its code - one log
+ * line when that code is new (review: it used to leave `next` in the past, so the item was tried and logged on every 250 ms tick).
  */
 async function retry(row, t, by) {
-  const done = await settledElsewhere(row);
-  if (done) {
-    await tx(() => flip(row, done.state, done.key, t, by, null));
-    console.log(`[casino] owed ${row.key} was ${done.state.replace("_", " ")} outside the book (${done.key || "?"}) - closed, not paid again`);
-    return { paid: done.state === "paid", closed: done.state };
+  let to = null, code = null, err = null;
+  try {
+    const done = await settledElsewhere(row);
+    if (done) {
+      await tx(() => flip(row, done.state, done.key, t, by, null));
+      console.log(`[casino] owed ${row.key} was ${done.state.replace("_", " ")} outside the book (${done.key || "?"}) - closed, not paid again`);
+      return { paid: done.state === "paid", closed: done.state };
+    }
+    to = await require("../ledger").resolveUserId(row.uid).catch(() => null);
+    if (!to) code = "E_TARGET_NOT_FOUND";
+    else if (row.held === "escrow") await ESC().init();
+    else if (row.held === "budget") {
+      const g = await BUD().spendGate(t);
+      if (!g.ok) code = g.why || "E_GATE";
+      else {
+        const room = await BUD().headroom(row.grp, t);
+        if (room === null || room < row.amount) code = "headroom";
+      }
+    }
+  } catch (e) {
+    err = e;
+    code = (e && e.code) || "E_RETRY";
   }
-  const to = await require("../ledger").resolveUserId(row.uid).catch(() => null);
-  if (!to) return again(row, t, "E_TARGET_NOT_FOUND");
-  if (row.held === "escrow") await ESC().init();
-  if (row.held === "budget") {
-    const g = await BUD().spendGate(t);
-    if (!g.ok) return again(row, t, g.why);
-    const room = await BUD().headroom(row.grp, t);
-    if (room === null || room < row.amount) return again(row, t, "headroom");
+  if (code) {
+    if (err && code !== row.code) console.warn(`[casino] owed ${row.key}: couldn't try it now (${errText(err)}) - tried again in ${RETRY_MS / 60000} min`);
+    return again(row, t, code);
   }
   let out;
   try {
@@ -217,16 +243,24 @@ async function retry(row, t, by) {
 /** Under the casino mutex (service.js tickOnce / boot): announce every new item once; retry every due one (opts.all: every one). */
 async function tick(t, opts) {
   const o = opts || {};
-  await ensure();
-  for (const row of await getQuery("SELECT * FROM casino_owed WHERE said_at IS NULL ORDER BY since, key")) {
-    await announce(row);
-    await tx(() => runQuery("UPDATE casino_owed SET said_at = ? WHERE key = ? AND said_at IS NULL", [t, row.key]));
+  let stuck = false;
+  try {
+    await ensure();
+    for (const row of await getQuery("SELECT * FROM casino_owed WHERE said_at IS NULL ORDER BY since, key")) {
+      await announce(row);
+      await tx(() => runQuery("UPDATE casino_owed SET said_at = ? WHERE key = ? AND said_at IS NULL", [t, row.key]));
+    }
+    const rows = await getQuery(`SELECT * FROM casino_owed WHERE state = 'owed'${o.all ? "" : " AND (next IS NULL OR next <= ?)"} ORDER BY since, key`, o.all ? [] : [t]);
+    for (const row of rows) {
+      try { await retry(row, t, null); } catch (e) { stuck = true; console.error(`[casino] owed ${row.key}: retry:`, errText(e)); }
+    }
+  } catch (e) {
+    backOff(t);                      // (a boot's tick too: the process keeps a clock)
+    throw e;
   }
-  const rows = await getQuery(`SELECT * FROM casino_owed WHERE state = 'owed'${o.all ? "" : " AND (next IS NULL OR next <= ?)"} ORDER BY since, key`, o.all ? [] : [t]);
-  for (const row of rows) {
-    try { await retry(row, t, null); } catch (e) { console.error(`[casino] owed ${row.key}: retry:`, e && e.message ? e.message : e); }
-  }
-  await refresh();
+  await refresh(t);
+  // an item whose refusal couldn't even be recorded (again() failed) keeps a past `next`: it waits for the clock as well
+  if (stuck && mem.next != null && mem.next <= t) mem.next = t + RETRY_MS;
 }
 
 // ── reads: the tool, supply ──
