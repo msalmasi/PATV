@@ -13,6 +13,9 @@
 //     exactly what is held (never less: settleInTx would keep the rest). Each move is ONE dbUtils.tx together with its escrow_moves
 //     journal row (seen / record, keyed tny:<table>:<user>:enter:<n> / :refund:<n>, tny:<table>:finish, tny:<table>:cancel) and the
 //     table's own saved state (service save): the PAT and the state that says it moved commit or roll back together.
+//     1.99apt: a prize or refund whose account is gone never holds the others' (it used to roll the whole finish / call-off back every
+//     minute): it is OWED in the same transaction - a prize in a new TNY hold in that account's name, a refund in its entry hold - on the
+//     owed book (casino/owedbook.js, /admin/casino/owed), paid by its own key once the account is back. A merged account: its survivor.
 //   * TOURNAMENT CHIPS are not PAT: SNG.STACK each, no buy-in, no cash-out, no rake, never an idle / host close.
 //   * THE CLOCK: the level table (sng_levels, then x1.5 rounded) at sng_level_mins a level (turbo: sng_turbo_mins), applied between
 //     hands only. Absolute while the site runs; a restart gives the running level (and a countdown / the registration hour) the time it
@@ -153,6 +156,8 @@ const mmss = (secs) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2,
 function install(core) {
   const { S, clock, save, emit, userRow, R, fmt, link, roomsOf, roomList, streamGone, runQuery, loadSettings, HM } = core;
   const ESC = () => require("../escrow/ledger");
+  const OB = () => require("./owedbook");      // 1.99apt: a share owed to an account that is gone (never holds the others' payout)
+  const gone = async (uid) => !(await require("../ledger").resolveUserId(uid));   // (a merged account is its survivor: not gone)
   const SP = () => require("../siteperms");
   const dbTx = (fn) => require("../dbUtils").tx(fn);
   const NEXT_SECS = HM.HC.NEXT_SECS;
@@ -509,7 +514,11 @@ function install(core) {
     if (S.hooks.crash === "sng:settle") throw new Error("test crash before the settle");     // tests only
     return settleNow(T);
   }
-  /** pay a finished sit & go (again after a restart: a payout already committed under its key is only marked done). -> true | false */
+  /** pay a finished sit & go (again after a restart: a payout already committed under its key is only marked done). -> true | false
+   *  1.99apt: a prize whose account is gone (ledger.resolveUserId null - a merged one is paid to its survivor) never holds the others':
+   *  the settle pays the present ones + the House fee and keeps exactly the missing prizes, which move in the SAME transaction into a new
+   *  TNY hold each (escrow/ledger.js oweInTx, in the missing account's name) owed in the owed book (casino/owedbook.js) - paid by its own
+   *  key when the account is back, or settled by an owner on /admin/casino/owed. The record keeps its shape (+ owed; no fees / kept). */
   async function settleNow(T) {
     const t = T.tourney;
     const plan = settlePlan(T);
@@ -524,10 +533,24 @@ function install(core) {
     try {
       await dbTx(async () => {
         if (!(await ESC().seen(plan.key))) {
-          const r = await ESC().settleInTx({ key: plan.key, hids: plan.hids, payouts: plan.payouts, fees: plan.fees, ref: plan.ref });
-          if (r.kept !== 0) throw new Error(`the settle would keep ${r.kept}`);
-          await ESC().record(plan.key, { op: "settle", ref: plan.ref, amount: r.held, via: "casino",
-                                         result: { ok: true, held: r.held, fee: plan.fee, paid: plan.payouts.map((p) => [p.userId, p.amount]) } });
+          const present = [], missing = [];
+          for (const p of plan.payouts) ((await gone(p.userId)) ? missing : present).push(p);
+          const r = await ESC().settleInTx({ key: plan.key, hids: plan.hids, payouts: present, fees: plan.fees, ref: plan.ref });
+          const owedSum = missing.reduce((s, p) => s + p.amount, 0);
+          if (r.kept !== owedSum) throw new Error(`the settle would keep ${r.kept}, not the ${owedSum} owed`);
+          const owed = [];
+          for (const p of missing) {
+            const pl = T.players[p.userId] || {}, at = placedOf(T, p.userId);
+            const h = await ESC().oweInTx({ key: `${plan.key}:${p.userId}:hold`, ref: plan.ref, user_id: p.userId, username: pl.username || null, login: pl.camfrog || null,
+                                            amount: p.amount, reason: "sit & go prize", cp: p.cp });
+            await OB().oweInTx({ key: `${plan.key}:${p.userId}`, game: "sng", holder: T.id, kind: "prize", what: `${at ? ord(at.place) : "a"} place prize`, uid: p.userId,
+                                 amount: p.amount, held: "escrow", hid: h.hid, type: "sit & go prize", meta: { cp: p.cp } }, clock());
+            owed.push([p.userId, p.amount, h.hid]);
+          }
+          if (S.hooks.crash === "sng:owe") throw new Error("test crash inside the finish");     // tests only
+          const result = { ok: true, held: r.held, fee: plan.fee, paid: present.map((p) => [p.userId, p.amount]) };
+          if (owed.length) result.owed = owed;
+          await ESC().record(plan.key, { op: "settle", ref: plan.ref, amount: r.held, via: "casino", result });
           fresh = true;
         }
         t.status = "finished";
@@ -556,24 +579,37 @@ function install(core) {
 
   // ── cancel (an admin) / the registration hour: everyone back in full ──
   // (1.99aoh: opts.quiet - a copy's retire, below: no reveal, no line, the stream slot let go without advancing)
+  // 1.99apt: an entrant whose account is gone never holds the others' refunds - its entry hold stays held, owed in the owed book under
+  // the SAME refund key (casino/owedbook.js: refunded by that key when the account is back, or settled by an owner)
   async function refundAll(T, why, by, opts) {
     const quiet = !!(opts && opts.quiet);
     const t = T.tourney, ref = refOf(T);
     await prep();
     const snap = keep(T);
     let back = 0;
+    const owed = [];
     try {
       await dbTx(async () => {
         if (await ESC().seen(`tny:${T.id}:finish`)) throw new Error("already paid out");
+        owed.length = 0;
+        const type = why === "cancelled" ? "sit & go cancelled" : "sit & go refund";
         for (const x of t.entrants) {
           const rk = `tny:${T.id}:${x.uid}:refund:${x.gen}`;
           if (await ESC().seen(rk)) continue;
-          await ESC().refundInTx({ key: rk, hid: x.hid, reason: why === "cancelled" ? "sit & go cancelled" : "sit & go refund" });
+          if (await gone(x.uid)) {
+            await OB().oweInTx({ key: rk, game: "sng", holder: T.id, kind: "refund", what: `entry refund (${why === "expired" ? "called off" : why})`, uid: x.uid,
+                                 amount: x.amount, held: "escrow", hid: x.hid, type, meta: { cp: `sit & go ${short(T)}` } }, clock());
+            owed.push([x.uid, x.amount, x.hid]);
+            continue;
+          }
+          await ESC().refundInTx({ key: rk, hid: x.hid, reason: type });
           await ESC().record(rk, { op: "refund", ref, amount: x.amount, via: "casino", result: { ok: true, why } });
           back += x.amount;
         }
         const ck = `tny:${T.id}:cancel`;
-        if (!(await ESC().seen(ck))) await ESC().record(ck, { op: "refund", ref, amount: back, via: "casino", result: { ok: true, why, by: by || null, entrants: t.entrants.length } });
+        const rec = { ok: true, why, by: by || null, entrants: t.entrants.length };
+        if (owed.length) rec.owed = owed.slice();
+        if (!(await ESC().seen(ck))) await ESC().record(ck, { op: "refund", ref, amount: back, via: "casino", result: rec });
         t.status = "cancelled";
         t.cancelled = { at: clock(), why, by: by || null };
         t.settle = null;
@@ -589,7 +625,7 @@ function install(core) {
       T.hand = null;
       await save(T);
       RT.unstream(S, T.id);
-      return { back, n: t.entrants.length };
+      return { back, n: t.entrants.length, owed: owed.length };
     }
     // a hand cut short is void: its seed is revealed all the same (the fairness record of a hand that never finished)
     if (T.hand) {
@@ -602,7 +638,7 @@ function install(core) {
     await emit(T, "closed", "🏁 Sit & Go table closed.", { reason: why });
     await save(T);
     streamGone(T.id);
-    return { back, n: t.entrants.length };
+    return { back, n: t.entrants.length, owed: owed.length };
   }
   async function cancel(T, actor, reason) {
     const u = await userRow(actor.uid);
@@ -613,11 +649,13 @@ function install(core) {
     const r = await refundAll(T, "cancelled", u.username);
     if (!r) return R(false, "couldn't cancel it right now — nothing was refunded; try again.", { table: T.id });
     try {
-      await require("../adminaudit").record({ userId: u.userId, username: u.username }, "casino_sng_cancel", null,
-                                            { sng: T.id, status: was, entrants: r.n, refunded: r.back }, reason ? String(reason).slice(0, 200) : null);
+      const d = { sng: T.id, status: was, entrants: r.n, refunded: r.back };
+      if (r.owed) d.owed = r.owed;
+      await require("../adminaudit").record({ userId: u.userId, username: u.username }, "casino_sng_cancel", null, d, reason ? String(reason).slice(0, 200) : null);
     } catch (e) { console.error("[casino] sit & go cancel audit:", e && e.message ? e.message : e); }
-    console.log(`[casino] sit & go ${T.id} cancelled by ${u.username}: ${r.n} entr${r.n === 1 ? "y" : "ies"}, ${r.back} PAT refunded`);
-    return R(true, `cancelled — ${r.n} entr${r.n === 1 ? "y" : "ies"} refunded in full (${fmt(r.back)} PAT).`, { table: T.id });
+    console.log(`[casino] sit & go ${T.id} cancelled by ${u.username}: ${r.n} entr${r.n === 1 ? "y" : "ies"}, ${r.back} PAT refunded${r.owed ? `, ${r.owed} owed` : ""}`);
+    const owedText = r.owed ? ` ${r.owed} entr${r.owed === 1 ? "y" : "ies"} of an account that is gone kept owed (/admin/casino/owed).` : "";
+    return R(true, `cancelled — ${r.n - (r.owed || 0)} entr${r.n - (r.owed || 0) === 1 ? "y" : "ies"} refunded in full (${fmt(r.back)} PAT).${owedText}`, { table: T.id });
   }
 
   // ── the clock (holdem.js tick / due) ──

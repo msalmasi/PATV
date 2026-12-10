@@ -13,6 +13,7 @@
     "casino/rewards.js": "24f715844a5cb955177fa6b76eb9b9e26c22dc55",
     "casino/roulette.js": "ad1068df604ac32ed92d720b41728f7c3fa3ba63",
     "casino/service.js": "2454d98bd653f24337fba67f6643979fd5092e39",
+    "casino/tourney.js": "eab1b9cc6b56a3d5d0e8285f875e858d9eb71d58",
     "dbUtils.js": "fa492ec9a29b3fa842d7c6250b84fc95e86449dc",
     "ledger.js": "0822b07dd15a6d548d659337bdbff3ae773ea23b",
     "nopat.js": "06d11c4d08a643b40269ea0b4d8dfda98e92c2df",
