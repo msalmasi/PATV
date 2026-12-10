@@ -3,8 +3,9 @@
 //   * the finish: every present payee + the House fee in ONE transaction at once; the prize of an account that is gone moves into a new
 //     TNY hold in its name (via owed) and the owed book - never "kept", never the House; a merged payee is paid to its survivor
 //   * the restored account is paid once by its own key; the call-off / an admin's cancel refund everyone else at once, the gone entry
-//     owed under its refund key; a restart (the old "settling" state) finishes under the new code; a crash inside the finish rolls all
-//     of it back; one log line + one ops alert per owed share, never the per-minute "didn't go through"
+//     owed under its refund key; a restart (the old "settling" state, or an hour's call-off the old build never finished) finishes
+//     under the new code; a crash inside the finish rolls all of it back; one log line + one ops alert per owed share, never the
+//     per-minute "didn't go through"
 //   NODE_PATH=G:/PATV/node_modules node --test test/casino-owedstall-sng.test.js      (uses a temp DB)
 "use strict";
 const test = require("node:test");
@@ -335,4 +336,32 @@ test("7: logged once - 30 minutes of ticks after the finish: no 'the payout didn
   assert.doesNotMatch(JSON.stringify(mine[0]), /\bu3\b/);
   const [row] = await book();
   assert.ok(row.tries >= 3, "tried on its clock meanwhile (silently)");
+});
+
+test("8: deploy restart - a registration whose hour ran out with a gone entrant (1.99apr's call-off that never went through and never saved) is called off at the first tick, never handed its hour back; with everyone present the restart keeps the hour it had at the last save, as before", async () => {
+  await fresh();
+  const t0 = await total();
+  const tid = await sng(ann, ["6", "1k"]);
+  await fill(tid, [bob]);                               // Bob's join is the table's last save
+  const bobHold = svc.getTable(tid).tourney.entrants.find((x) => x.uid === "u2").hid;
+  const ok = await sng(cat, ["6", "1k"]);                // everyone present: the control
+  await fill(ok, [dan]);
+  await gone("u2");
+  await later(50 * 60);                                 // 50 minutes in: both still registering
+  assert.equal(svc.getTable(tid).tourney.status, "registering");
+  // 1.99apr: the call-off at the hour failed for Bob every minute (in memory only, nothing saved) - the saved state is Bob's join
+  svc.stop();
+  NOW += 2 * 3600e3;
+  await svc.boot({ tick: false });
+  await later(0.25);                                    // the first tick
+  const T = svc.getTable(tid);
+  assert.equal(T.tourney.status, "cancelled", "called off at the first tick after the boot (spec 3.3, D5)");
+  assert.equal(T.status, "closed");
+  assert.equal(await bal("u1"), 100000, "Ann refunded in full");
+  assert.deepEqual((await book()).map((r) => [r.key, r.hid, r.amount, r.what]), [[`tny:${tid}:u2:refund:1`, bobHold, 1100, "entry refund (called off)"]],
+                   "Bob's entry owed under its refund key");
+  const C = svc.getTable(ok);
+  assert.equal(C.tourney.status, "registering", "everyone present: not called off");
+  assert.equal(C.tourney.expires_at - NOW, 60 * 60e3 - 0.25e3, "the hour it had at its last save (Dan's join), as before");
+  assert.equal(await total(), t0);
 });

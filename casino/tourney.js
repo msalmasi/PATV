@@ -20,6 +20,8 @@
 //   * THE CLOCK: the level table (sng_levels, then x1.5 rounded) at sng_level_mins a level (turbo: sng_turbo_mins), applied between
 //     hands only. Absolute while the site runs; a restart gives the running level (and a countdown / the registration hour) the time it
 //     had left at the table's last save - the clock pauses while no hand can be dealt, the site being down included.
+//     (1.99apt: never an hour that had run out with an entrant whose account is gone - 1.99apr's call-off that never went through;
+//     recover leaves it run out and the first tick calls it off)
 //   * BUST-OUTS: a player out of chips is placed - several on one hand: the bigger stack at the start of that hand places higher; equal
 //     starting stacks share their places' prizes, rounded down, the odd PAT one each to the higher places in the hand's odd-chip order
 //     (clockwise from the button: the engine's own rule for a split pot) - stood up with no cash-out, and gets a room line.
@@ -727,7 +729,11 @@ function install(core) {
     const t = T.tourney, now = clock(), base = Math.min(now, Number(T.updated) || now);
     if (t.status === "registering") {
       if (t.countdown_at) t.countdown_at = now + Math.max(0, t.countdown_at - base);
-      if (t.expires_at) t.expires_at = now + Math.max(0, t.expires_at - base);
+      // 1.99apt (D5): an hour that ran out with an entrant whose account is gone = 1.99apr's call-off that never went through (it moved the
+      // hour on in memory only, never saved): never handed back - the first tick calls it off, the gone entry owed. Else as before.
+      let stuck = !!t.expires_at && now >= t.expires_at && !counting(t);
+      if (stuck) { stuck = false; for (const x of t.entrants) if (await gone(x.uid)) { stuck = true; break; } }
+      if (t.expires_at && !stuck) t.expires_at = now + Math.max(0, t.expires_at - base);
       if (t.entrants.length >= t.size) await start(T);
       else await save(T);
       return "done";
