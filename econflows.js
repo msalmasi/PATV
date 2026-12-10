@@ -1411,6 +1411,10 @@ async function casinoMoved(q, doc) {
 async function atOpenTable(q, k) {
   const m = /^(cbj|crl|chm):([^:]+)(?::[rs](\d+))?$/.exec(k);
   if (!m) return false;
+  // 1.99apt: a wheel's payout / refund owed to an account that is gone is held by the owed book (casino/owedbook.js, held 'book'; supply.js
+  // counts it at the casino tables) under the spin's key prefix - in play until it is paid, redirected or written off (each keyed under
+  // the spin, so the round nets to 0 then), whatever the wheel's own state. Keys only (no account column).
+  if (m[1] === "crl" && (await all(q, "SELECT 1 FROM casino_owed WHERE key >= ? AND key < ? AND state = 'owed' AND held = 'book' LIMIT 1", [k + ":", k + ";"])).length) return true;
   const row = (await all(q, "SELECT status, state FROM casino_tables WHERE id = ?", [m[2]]))[0];
   if (!row || row.status !== "open") return false;
   if (m[1] === "chm") return true;

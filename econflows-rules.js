@@ -103,9 +103,9 @@ const RULES = [
   [/^blackjack-restart-refund$/u, "casino_tables", "refund", "house"],
   [/^(holdem-buyin|holdem-cashout|holdem-restart-refund|Poker Buy-in)$/u, "casino_tables", "stake", "players"],
   [/^(tournament|sit & go) entry$/u, "casino_tables", "stake", "escrow"],
-  [/^(tournament|sit & go) prize$/u, "casino_tables", "win", "escrow"],
+  [/^(tournament|sit & go) prize( \(redirected\))?$/u, "casino_tables", "win", "escrow"],          // (1.99apt: + an owner's redirect of an owed one)
   [/^tournament guarantee$/u, "casino_tables", "reward", "incentives"],
-  [/^(tournament|sit & go) refund$/u, "casino_tables", "escrow_refund", "escrow"],
+  [/^(tournament|sit & go) refund( \(redirected\))?$/u, "casino_tables", "escrow_refund", "escrow"],
   // wheel (House = jackpot_rakes rows joined to wheel_spins)
   [/^Wager: (Gold|Public) Spin$/u, "wheel", "stake", "house"],
   [/^(Reward: (Gold|Public) Spin|Jackpot Win( \(partial\))?|Jackpot Near Miss)$/u, "wheel", "win", "house"],
@@ -113,7 +113,7 @@ const RULES = [
   [/^purchase of \+?100 Daily Gold Spins/u, "wheel", "charge", "house"],
   // roulette (House = crl:)
   [/^roulette bet$/u, "roulette", "stake", "house"],
-  [/^roulette payout$/u, "roulette", "win", "house"],
+  [/^roulette payout( \(redirected\))?$/u, "roulette", "win", "house"],     // (1.99apt: an owed one redirected by an owner)
   [/^roulette refund( \(.+\))?$/u, "roulette", "refund", "house"],
   // lotto (House = lotto:T<d>, pot = lotto_pot)
   [/^lotto-tickets$/u, "lotto", "stake", "house+lotto_pot"],

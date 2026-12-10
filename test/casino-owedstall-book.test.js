@@ -376,3 +376,102 @@ test("4: PAT conserved through owe -> paid / redirected / written off for each h
   assert.equal(await total(), t0);
 });
 
+// ── 5: econflows (econflows.js atOpenTable, econflows-rules.js) - the econflows-tables.test.js harness: a tiny in-memory database ──
+test("5: econflows - a roulette spin with a book item older than 24 h counts in flight (R + ΔF = 0) and nets to 0 after the write-off; redirected tournament / roulette credits keep their base rule's category", async () => {
+  const sqlite3 = require("sqlite3");
+  const EF = require(path.join(repo, "econflows"));
+  const JF = require(path.join(repo, "jackpotflows"));
+  const R = require(path.join(repo, "econflows-rules"));
+  async function db(rows, owed) {
+    const d = new sqlite3.Database(":memory:");
+    const run = (sql, p = []) => new Promise((res, rej) => d.run(sql, p, (e) => (e ? rej(e) : res())));
+    await run("CREATE TABLE users (userId TEXT PRIMARY KEY, points_balance INTEGER DEFAULT 0)");
+    await run("CREATE TABLE transactions (transactionId TEXT PRIMARY KEY, userId TEXT NOT NULL, type TEXT NOT NULL, points INTEGER NOT NULL, timestamp DATETIME)");
+    await run("CREATE TABLE jackpot_rakes (jackpotId TEXT PRIMARY KEY, spinId TEXT, userId TEXT, amount INTEGER NOT NULL, timestamp DATETIME)");
+    await run("CREATE TABLE wheel_spins (spinId TEXT PRIMARY KEY, result TEXT)");
+    await run("INSERT INTO users (userId, points_balance) VALUES ('u1', 1000000), ('u2', 1000000)");
+    for (const r of rows.slice().sort((a, b) => a[4] - b[4])) {
+      if (r[0] === "W") await run("INSERT INTO transactions VALUES (?, ?, ?, ?, ?)", [r[1], r[2], r[3], r[5], JF.sqlTs(r[4])]);
+      else await run("INSERT INTO jackpot_rakes VALUES (?, ?, NULL, ?, ?)", [r[1], r[2], r[5], JF.sqlTs(r[4])]);
+    }
+    if (owed) {
+      await run("CREATE TABLE casino_owed (key TEXT PRIMARY KEY, game TEXT, holder TEXT, held TEXT, state TEXT, amount INTEGER)");
+      for (const [key, state] of owed) await run("INSERT INTO casino_owed (key, game, holder, held, state, amount) VALUES (?, 'roulette', 'w1', 'book', ?, 20000)", [key, state]);
+    }
+    return (sql, p = []) => new Promise((res, rej) => d.all(sql, p, (e, x) => (e ? rej(e) : res(x))));
+  }
+  const H = 3600000, M = JF.nyMidnight("2027-03-10"), DAY1 = "2027-03-09", DAY2 = "2027-03-10";
+  const fx = (doc) => [doc._r, doc._f.open.casino_tables, doc._f.close.casino_tables, doc._r + doc.recon.inflight_site.delta];
+  // spin 3 at wheel w1: u1 bet 10,000 and won 20,000 back - owed (her account was gone); the House paid its 10,000 profit leg
+  const spin = [["W", "crl:w1:s3:u1:b1", "u1", "roulette bet", M - 2 * H, -10000], ["H", "crl:w1:s3:house-", "crl:w1:s3", "", M - 2 * H + 30000, -10000]];
+  try {
+    EF._setClock(() => M + 3 * 24 * H);                // its newest leg is days old, the wheel long closed
+    let r = await EF.computeSpan([DAY1, DAY2], { q: await db(spin) });
+    assert.deepEqual(fx(r.docs.get(DAY1)), [-20000, 0, 0, -20000], "with no owed item it is Unexplained");
+    r = await EF.computeSpan([DAY1, DAY2], { q: await db(spin, [["crl:w1:s3:u1:pay", "owed"]]) });
+    assert.deepEqual(fx(r.docs.get(DAY1)), [-20000, 0, 20000, 0], "owed in the book: in flight at the tables");
+    assert.deepEqual(fx(r.docs.get(DAY2)), [0, 20000, 20000, 0]);
+    // the owner wrote it off on DAY2: the House leg under the spin nets the round to 0
+    const wo = spin.concat([["H", "crl:w1:s3:u1:pay:writeoff", "crl:w1:s3", "", M + 2 * H, 20000]]);
+    r = await EF.computeSpan([DAY1, DAY2], { q: await db(wo, [["crl:w1:s3:u1:pay", "written_off"]]) });
+    assert.deepEqual(fx(r.docs.get(DAY1)), [-20000, 0, 20000, 0]);
+    assert.deepEqual(fx(r.docs.get(DAY2)), [20000, 20000, 0, 0], "settled: nothing left in flight");
+  } finally { EF._setClock(null); }
+  // the redirected labels: each classified as its base rule
+  for (const [x, base0, ctx] of [["sit & go prize (redirected)", "sit & go prize", { link: "escrow" }], ["tournament refund (redirected)", "tournament refund", { link: "escrow" }],
+                                 ["sit & go refund (redirected)", "sit & go refund", { link: "escrow" }], ["tournament prize (redirected)", "tournament prize", { link: "escrow" }],
+                                 ["roulette payout (redirected)", "roulette payout", {}], ["roulette refund (redirected)", "roulette refund (end)", {}]]) {
+    assert.deepEqual(R.walletClass(x, 1000, ctx), R.walletClass(base0, 1000, ctx), x);
+    assert.notEqual(R.walletBase(x).cat, "other", x);
+  }
+});
+
+test("5b: econflows - an owed Sit & Go prize (a new TNY hold via owed, the finish's record without fees / kept) keeps R at 0: owed, then paid by its own key or written off", async () => {
+  const sqlite3 = require("sqlite3");
+  const EF = require(path.join(repo, "econflows"));
+  const JF = require(path.join(repo, "jackpotflows"));
+  const M = JF.nyMidnight("2027-03-10"), H = 3600000, DAY = "2027-03-09";
+  const t = "abcdef0123", ref = "TNY-" + t, t0 = M - 10 * H, t1 = M - 5 * H, t2 = M - H;
+  async function day(then) {
+    const d = new sqlite3.Database(":memory:");
+    const run = (sql, p = []) => new Promise((res, rej) => d.run(sql, p, (e) => (e ? rej(e) : res())));
+    await run("CREATE TABLE users (userId TEXT PRIMARY KEY, points_balance INTEGER DEFAULT 0)");
+    await run("CREATE TABLE transactions (transactionId TEXT PRIMARY KEY, userId TEXT NOT NULL, type TEXT NOT NULL, points INTEGER NOT NULL, timestamp DATETIME)");
+    await run("CREATE TABLE jackpot_rakes (jackpotId TEXT PRIMARY KEY, spinId TEXT, userId TEXT, amount INTEGER NOT NULL, timestamp DATETIME)");
+    await run("CREATE TABLE wheel_spins (spinId TEXT PRIMARY KEY, result TEXT)");
+    await run(`CREATE TABLE escrow_holds (id TEXT PRIMARY KEY, key TEXT UNIQUE, ref TEXT, kind TEXT, login TEXT, username TEXT, user_id TEXT NOT NULL, amount INTEGER NOT NULL,
+               reason TEXT, cp TEXT, state TEXT NOT NULL DEFAULT 'held', created INTEGER NOT NULL, done_at INTEGER, done_key TEXT, txid TEXT, via TEXT)`);
+    await run("CREATE TABLE escrow_moves (key TEXT PRIMARY KEY, op TEXT NOT NULL, ref TEXT, ts INTEGER NOT NULL, amount INTEGER NOT NULL DEFAULT 0, via TEXT, result TEXT)");
+    await run("INSERT INTO users VALUES ('u1', 1000000), ('u2', 1000000), ('u3', 1000000)");
+    let i = 0;
+    for (const u of ["u1", "u2", "u3"]) {                   // three entries of 1,100, spent by the one settle
+      i += 1;
+      await run("INSERT INTO transactions VALUES (?, ?, 'sit & go entry', -1100, ?)", ["tx-" + u, u, JF.sqlTs(t0)]);
+      await run("INSERT INTO escrow_holds (id, key, ref, kind, user_id, amount, state, created, done_at, done_key, txid, via) VALUES (?, ?, ?, 'TNY', ?, 1100, 'spent', ?, ?, ?, ?, 'site')",
+                ["s" + i, `tny:${t}:${u}:enter:1`, ref, u, t0, t1, `tny:${t}:finish`, "tx-" + u]);
+    }
+    // the finish: Ann's 1st prize paid, the House fee, Cat's 2nd prize owed in a new hold (u3's account gone)
+    await run("INSERT INTO transactions VALUES ('tx-prize', 'u1', 'sit & go prize', 1950, ?)", [JF.sqlTs(t1)]);
+    await run("INSERT INTO jackpot_rakes VALUES (?, ?, NULL, 300, ?)", [`esc-tny:${t}:finish-0`, `escrow:${ref}`, JF.sqlTs(t1)]);
+    await run("INSERT INTO escrow_holds (id, key, ref, kind, user_id, amount, state, created, via) VALUES ('s4', ?, ?, 'TNY', 'u3', 1050, 'held', ?, 'owed')", [`tny:${t}:finish:u3:hold`, ref, t1]);
+    await run("INSERT INTO escrow_moves VALUES (?, 'settle', ?, ?, 3300, 'casino', ?)", [`tny:${t}:finish`, ref, t1, JSON.stringify({ ok: true, held: 3300, fee: 300, paid: [["u1", 1950]], owed: [["u3", 1050, "s4"]] })]);
+    if (then === "paid") {
+      await run("UPDATE escrow_holds SET state = 'refunded', done_at = ?, done_key = ? WHERE id = 's4'", [t2, `tny:${t}:finish:u3`]);
+      await run("INSERT INTO transactions VALUES ('tx-owed', 'u3', 'sit & go prize', 1050, ?)", [JF.sqlTs(t2)]);
+      await run("INSERT INTO escrow_moves VALUES (?, 'refund', ?, ?, 1050, 'casino', ?)", [`tny:${t}:finish:u3`, ref, t2, JSON.stringify({ ok: true, txid: "tx-owed", why: "owed" })]);
+    }
+    if (then === "writeoff") {
+      await run("UPDATE escrow_holds SET state = 'spent', done_at = ?, done_key = ? WHERE id = 's4'", [t2, `tny:${t}:finish:u3:writeoff`]);
+      await run("INSERT INTO jackpot_rakes VALUES (?, ?, NULL, 1050, ?)", [`esc-tny:${t}:finish:u3:writeoff-0`, `escrow:${ref}`, JF.sqlTs(t2)]);
+      await run("INSERT INTO escrow_moves VALUES (?, 'settle', ?, ?, 1050, 'casino', ?)", [`tny:${t}:finish:u3:writeoff`, ref, t2,
+                JSON.stringify({ ok: true, held: 1050, paid: [], fees: [["jackpot", 1050]], kept: 0, holds: ["s4"] })]);
+    }
+    const q = (sql, p = []) => new Promise((res, rej) => d.all(sql, p, (e, x) => (e ? rej(e) : res(x))));
+    const doc = (await EF.computeSpan([DAY], { q })).docs.get(DAY);
+    return [doc._r, doc._r + doc.recon.inflight_site.delta];
+  }
+  try {
+    EF._setClock(() => M + 30 * 24 * H);
+    for (const then of ["owed", "paid", "writeoff"]) assert.deepEqual(await day(then), [0, 0], then);
+  } finally { EF._setClock(null); }
+});
