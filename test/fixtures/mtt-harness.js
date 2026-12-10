@@ -80,7 +80,7 @@ function harness(name, opts = {}) {
     h.seedDecks(o.deckSeed || 7);
     for (const t of ["casino_tables", "casino_events", "casino_rounds", "casino_actions", "transactions", "reserve_claims", "casino_settings", "escrow_holds", "escrow_moves",
                      "escrow_meta", "admin_audit", "casino_mtt", "casino_mtt_entries", "casino_mtt_points", "casino_mtt_watch", "casino_mtt_reminders", "casino_mtt_log",
-                     "inbox", "casino_ach_counts", "casino_reward_done"]) {
+                     "inbox", "casino_ach_counts", "casino_reward_done", "casino_owed"]) {
       await runQuery(`DELETE FROM ${t}`).catch(() => {});
     }
     await runQuery("UPDATE users SET points_balance = 1000000, casino_banned = 0");

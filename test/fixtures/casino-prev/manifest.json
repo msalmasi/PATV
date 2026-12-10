@@ -9,6 +9,7 @@
     "policy/config.js": "4c0201e9dc45d5c4f07e58429bb08f3b1cdb08b8",
     "pools.js": "5b8b759cf487b54e5101b0a2fa462de34dde8615",
     "casino/holdem.js": "367dfb07401bfac609f5610c8f408803ed29f5e5",
+    "casino/mtt.js": "06ab2d1f71b0c27d2217648793c1d0fabc04d9d3",
     "casino/retire.js": "419be9759dca814fd1b77bd9d4ca1830a9a77102",
     "casino/rewards.js": "24f715844a5cb955177fa6b76eb9b9e26c22dc55",
     "casino/roulette.js": "ad1068df604ac32ed92d720b41728f7c3fa3ba63",

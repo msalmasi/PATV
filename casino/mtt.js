@@ -11,6 +11,10 @@
 //     (tny:<tid>:finish). Each is ONE dbUtils.tx with its escrow_moves row, the entry row, the tournament's state and every table touched.
 //     Tournament chips are not PAT. Guarantees / freerolls: casino/mttbudget.js (the incentive budget, only from H2b; never the House,
 //     the Fed or a player's PAT) - the overlay is paid after the settle, separately.
+//     1.99apt: a prize / refund / guaranteed share whose account is gone never holds the others' (it rolled the finish back every minute,
+//     threw the start on every tick, failed a cancel): it is OWED in the same transaction on the owed book (casino/owedbook.js,
+//     /admin/casino/owed) - a prize in a new TNY hold in that account's name, a refund in its entry hold, a guaranteed share NOT spent
+//     (it stays in the incentive pool until it is paid by its own key, redirected or cancelled). A merged account: its survivor.
 //   * PLAY: one level clock for every table (casino/mttseat.js + mttpay.js are the pure rules). Each table runs its BOUNDARY before every
 //     hand (beforeDeal): the clock's blinds, a disqualification, the final table, breaking, balancing, hand-for-hand, arrivals with the
 //     blind planner, chip conservation. A bust-out is placed by its bust batch (handEnd). Moves are transit records (M.transit) until the
@@ -139,6 +143,8 @@ function snapshotOf(d, st) {
 function install(core) {
   const { S, clock, save, emitRaw, userRow, R, fmt, siteBase, runQuery, getQuery, streamGone, streamTake, loadSettings, HM, freshRooms, wake } = core;
   const ESC = () => require("../escrow/ledger");
+  const OB = () => require("./owedbook");       // 1.99apt: a share owed to an account that is gone (never holds the others' payout / refund)
+  const gone = async (uid) => !(await require("../ledger").resolveUserId(uid));     // (a merged account is its survivor: not gone)
   const SP = () => require("../siteperms");
   const dbTx = (fn) => require("../dbUtils").tx(fn);
   S.mtts = S.mtts || new Map();
@@ -824,10 +830,12 @@ function install(core) {
     let answer = null;
     try {
       await txn("unregister", M, async () => {
-        await refundEntryInTx(M, e, opts.admin ? "refunded by an admin" : "unregister");
+        const rf = await refundEntryInTx(M, e, opts.admin ? "refunded by an admin" : "unregister");
         M.reg_n = Math.max(0, M.reg_n - 1);
         await runQuery("UPDATE casino_mtt_reminders SET dropped = 'unregistered' WHERE tid = ? AND user_id = ? AND sent_at IS NULL AND dropped IS NULL", [M.id, uid]);
-        answer = R(true, e.amount > 0 ? `You're out of #${M.no} - ${fmt(e.amount)} PAT back.` : `You're out of #${M.no}.`, { mtt: M.id });
+        // (1.99apt: an admin's refund of an entrant whose account is gone - owed in the owed book, never a failed refund)
+        answer = R(true, rf.owed ? `The entry is out of #${M.no} - its account is gone: ${fmt(rf.owed)} PAT kept owed (/admin/casino/owed).`
+                   : e.amount > 0 ? `You're out of #${M.no} - ${fmt(e.amount)} PAT back.` : `You're out of #${M.no}.`, { mtt: M.id, owed: rf.owed || 0 });
         if (opts.act_key) await runQuery("INSERT OR IGNORE INTO casino_actions (key, table_id, userId, response, created) VALUES (?, ?, ?, ?, ?)", [opts.act_key, M.id, uid, JSON.stringify(answer), clock()]);
         log(M, `unregistered ${uid} gen ${e.gen}`);
       });
@@ -839,15 +847,31 @@ function install(core) {
     }
     return answer;
   }
-  /** in the caller's tx: an entry's hold back to its wallet (once: the refund key, seen()) and the entry refunded */
-  async function refundEntryInTx(M, e, why) {
+  /** in the caller's tx: an entry's hold back to its wallet (once: the refund key, seen()) and the entry refunded. The ONE refund helper
+   *  (unregister, an admin's refund, the start's removals, cancel / void / a copy's retire). 1.99apt: an entrant whose account is gone
+   *  never holds the others - its entry hold stays held, owed in the owed book under the SAME refund key (casino/owedbook.js), and the
+   *  entry still goes 'refunded' (refund_key = that key). o.loose (cancel / void): a hold that isn't held any more is skipped, and any
+   *  entry state goes 'refunded'. -> {moved, owed} (PAT) */
+  async function refundEntryInTx(M, e, why, o) {
+    o = o || {};
     const rk = `tny:${M.id}:${e.user_id}:refund:${e.gen}`;
+    let moved = 0, owed = 0;
     if (e.amount > 0 && e.hold_id && !(await ESC().seen(rk))) {
-      await ESC().refundInTx({ key: rk, hid: e.hold_id, reason: "tournament refund" });
-      await ESC().record(rk, { op: "refund", ref: ref(M), amount: e.amount, via: "casino", result: { ok: true, why } });
+      const h = (await getQuery("SELECT state FROM escrow_holds WHERE id = ?", [e.hold_id]))[0];
+      const isHeld = !!(h && h.state === "held");
+      if (isHeld && (await gone(e.user_id))) {
+        await OB().oweInTx({ key: rk, game: "mtt", holder: M.id, kind: "refund", what: `tournament #${M.no} · entry refund (${String(why || "refund").slice(0, 40)})`,
+                             uid: e.user_id, amount: e.amount, held: "escrow", hid: e.hold_id, type: "tournament refund", meta: { cp: `tournament #${M.no}` } }, clock());
+        owed = e.amount;
+      } else if (isHeld || !o.loose) {
+        await ESC().refundInTx({ key: rk, hid: e.hold_id, reason: "tournament refund" });
+        await ESC().record(rk, { op: "refund", ref: ref(M), amount: e.amount, via: "casino", result: { ok: true, why } });
+        moved = e.amount;
+      }
     }
-    await runQuery("UPDATE casino_mtt_entries SET state = 'refunded', refund_key = ?, updated = ? WHERE tid = ? AND user_id = ? AND gen = ? AND state IN ('held','playing')",
+    await runQuery(`UPDATE casino_mtt_entries SET state = 'refunded', refund_key = ?, updated = ? WHERE tid = ? AND user_id = ? AND gen = ?${o.loose ? "" : " AND state IN ('held','playing')"}`,
                    [e.amount > 0 ? rk : null, clock(), M.id, e.user_id, e.gen]);
+    return { moved, owed };
   }
   async function remind(actor, M, on, opts) {
     const uid = String(actor.uid);
@@ -1003,7 +1027,8 @@ function install(core) {
     const banned = [], ok = [];
     for (const e of held) {
       const u = await userRow(e.user_id);
-      if (!u || u.casino_banned) banned.push(e); else ok.push(e);
+      // (1.99apt: no users row = removed too - a merged one is refunded to its survivor, one that is gone is owed: never a stuck start)
+      if (!u || u.casino_banned) banned.push(Object.assign(e, { why: u ? "casino ban" : "removed at the start" })); else ok.push(e);
     }
     if (ok.length < M.structure.min_entries) return cancel(M, "not enough players", null);
     const E = ok.length;
@@ -1026,7 +1051,7 @@ function install(core) {
     const veils = {};
     for (const uid of order) veils[uid] = await kindFor(uid, M.people[uid]);
     const ctx = await txn("start", M, async (c) => {
-      for (const e of banned) await refundEntryInTx(M, e, "casino ban");
+      for (const e of banned) await refundEntryInTx(M, e, e.why || "casino ban");
       const entryNo = new Map(ok.map((e, i) => [e.user_id, i + 1]));
       for (const e of ok) await runQuery("UPDATE casino_mtt_entries SET state = 'playing', entry_no = ?, updated = ? WHERE tid = ? AND user_id = ? AND gen = ?",
                                          [entryNo.get(e.user_id), now, M.id, e.user_id, e.gen]);
@@ -1084,27 +1109,23 @@ function install(core) {
     await ESC().init(); await require("../ledger").ensure();
     if (!["scheduled", "registering", "running"].includes(M.status) && !(opts.void && M.status === "finishing")) return { ok: false, why: "state" };
     const rows = await entriesOf(M.id, "state IN ('held','playing','busted')");
-    let back = 0, n = 0;
+    let back = 0, n = 0, owedN = 0;
     const cut = [];
     try {
       const ctx = await txn(opts.void ? "void" : "cancel", M, async (c) => {
         if (await ESC().seen(`tny:${M.id}:finish`)) throw Object.assign(new Error("already settled"), { code: "E_SETTLED" });
+        back = 0; n = 0; owedN = 0;
         for (const e of rows) {
-          const rk = `tny:${M.id}:${e.user_id}:refund:${e.gen}`;
-          if (e.amount > 0 && e.hold_id) {
-            const h = (await getQuery("SELECT state FROM escrow_holds WHERE id = ?", [e.hold_id]))[0];
-            if (h && h.state === "held" && !(await ESC().seen(rk))) {
-              await ESC().refundInTx({ key: rk, hid: e.hold_id, reason: "tournament refund" });
-              await ESC().record(rk, { op: "refund", ref: ref(M), amount: e.amount, via: "casino", result: { ok: true, why: reason } });
-              back += e.amount;
-            }
-          }
-          await runQuery("UPDATE casino_mtt_entries SET state = 'refunded', refund_key = ?, updated = ? WHERE tid = ? AND user_id = ? AND gen = ?",
-                         [e.amount > 0 ? rk : null, now, M.id, e.user_id, e.gen]);
+          // (1.99apt: the one refund helper - an entrant whose account is gone is owed, never the whole cancel rolled back)
+          const r = await refundEntryInTx(M, e, reason, { loose: true });
+          back += r.moved;
+          if (r.owed) owedN += 1;
           n += 1;
         }
         const ck = `tny:${M.id}:cancel`;
-        if (!(await ESC().seen(ck))) await ESC().record(ck, { op: "refund", ref: ref(M), amount: back, via: "casino", result: { ok: true, why: reason, by: by || null, n } });
+        const rec = { ok: true, why: reason, by: by || null, n };
+        if (owedN) rec.owed = owedN;
+        if (!(await ESC().seen(ck))) await ESC().record(ck, { op: "refund", ref: ref(M), amount: back, via: "casino", result: rec });
         for (const T of liveTables(M)) {
           if (T.eng.hand_active || T.hand) cut.push(T);
           closeTableInTx(M, T, c);
@@ -1118,10 +1139,10 @@ function install(core) {
         if (!opts.quiet) M.seed.revealed_at = now;
         await runQuery("INSERT INTO casino_mtt_log (tid, ts, kind, data) VALUES (?, ?, ?, ?)", [M.id, now, opts.void ? "void" : "cancel", JSON.stringify({ reason, by, refunds: n, total: back })]);
       });
-      log(M, `${opts.void ? "void" : "cancel"} (${reason}) refunds=${n} total=${back}`);
+      log(M, `${opts.void ? "void" : "cancel"} (${reason}) refunds=${n} total=${back}${owedN ? ` owed=${owedN}` : ""}`);
       if (opts.quiet) {
         for (const T of ctx.closed || []) RT.unstream(S, T.id);
-        return { ok: true, n, back };
+        return { ok: true, n, back, owed: owedN };
       }
       await afterCommit("cancel", async () => {
         for (const T of cut) {
@@ -1141,7 +1162,7 @@ function install(core) {
       console.error(`[mtt] ${M.id}: cancel failed:`, e && e.message ? e.message : e);
       return { ok: false, why: e && e.code === "E_SETTLED" ? "settled" : "failed" };
     }
-    return { ok: true, n, back };
+    return { ok: true, n, back, owed: owedN };
   }
 
   // ── the boundary pipeline (holdem.js beginHand -> ROUTE.beforeDeal, under the casino's mutex) ──
@@ -1676,10 +1697,28 @@ function install(core) {
       const ctx = await txn("finish", M, async (c) => {
         if (!(await ESC().seen(key))) {
           if (plan.holds.length) {
-            const payouts = plan.rows.filter((r) => r.escrow > 0).map((r) => ({ userId: r.user_id, amount: r.escrow, reason: "tournament prize", cp: `tournament #${M.no}` }));
+            // 1.99apt: a prize whose account is gone never holds the others' (it rolled the whole finish back every minute): the settle
+            // pays the present payees + the House fee and keeps exactly the missing prizes, each moved in this transaction into a new TNY
+            // hold in that account's name (escrow/ledger.js oweInTx) owed in the owed book (casino/owedbook.js). A merged one: its survivor.
+            const present = [], missing = [];
+            for (const r of plan.rows.filter((x) => x.escrow > 0)) ((await gone(r.user_id)) ? missing : present).push(r);
+            const payouts = present.map((r) => ({ userId: r.user_id, amount: r.escrow, reason: "tournament prize", cp: `tournament #${M.no}` }));
             const res = await ESC().settleInTx({ key, hids: plan.holds.map((e) => e.hold_id), ref: ref(M), max: 2000, fees: plan.F > 0 ? [["jackpot", plan.F]] : [], payouts });
-            if (res.kept !== 0 || res.held !== plan.P + plan.F) throw Object.assign(new Error(`settle kept ${res.kept} / held ${res.held}`), { code: "E_MTT_CONSERVATION" });
-            await ESC().record(key, { op: "settle", ref: ref(M), amount: res.held, via: "casino", result: { ok: true, held: res.held, fee: plan.F, paid: payouts.map((p) => [p.userId, p.amount]) } });
+            const owedSum = missing.reduce((s2, r) => s2 + r.escrow, 0);
+            if (res.kept !== owedSum || res.held !== plan.P + plan.F) throw Object.assign(new Error(`settle kept ${res.kept} (owed ${owedSum}) / held ${res.held}`), { code: "E_MTT_CONSERVATION" });
+            const owed = [];
+            for (const r of missing) {
+              const p = M.people[r.user_id] || {};
+              const fk = `${key}:${r.user_id}:${r.gen}`;
+              const h = await ESC().oweInTx({ key: `${fk}:hold`, ref: ref(M), user_id: r.user_id, username: p.username || null, login: p.camfrog || null, amount: r.escrow,
+                                              reason: "tournament prize", cp: `tournament #${M.no}` });
+              await OB().oweInTx({ key: fk, game: "mtt", holder: M.id, kind: "prize", what: `tournament #${M.no} · ${ord(r.place)} place prize`, uid: r.user_id, amount: r.escrow,
+                                   held: "escrow", hid: h.hid, type: "tournament prize", meta: { cp: `tournament #${M.no}`, no: M.no, gen: r.gen } }, now);
+              owed.push([r.user_id, r.escrow, h.hid]);
+            }
+            const result = { ok: true, held: res.held, fee: plan.F, paid: payouts.map((p) => [p.userId, p.amount]) };
+            if (owed.length) result.owed = owed;
+            await ESC().record(key, { op: "settle", ref: ref(M), amount: res.held, via: "casino", result });
           } else {
             await ESC().record(key, { op: "settle", ref: ref(M), amount: 0, via: "casino", result: { ok: true, freeroll: true } });
           }
@@ -1704,7 +1743,7 @@ function install(core) {
         M.transit = {};
         M.finish = { state: "settled", key, retry_at: null, tries: (M.finish && M.finish.tries) || 0, settled_at: now, pool: plan.P, fee_total: plan.F,
                      payouts: plan.rows.map((r) => ({ user_id: r.user_id, gen: r.gen, place: r.place, escrow: r.escrow, overlay: r.overlay, tied: r.tied })),
-                     overlay: plan.O > 0 ? { amount: plan.O, state: "pending", key: `tny:${M.id}:overlay`, attempt: 0, first_try_at: now, tries: 0, last_code: null, paid_at: null, forfeited: [] } : null };
+                     overlay: plan.O > 0 ? { amount: plan.O, state: "pending", key: `tny:${M.id}:overlay`, attempt: 0, first_try_at: now, tries: 0, last_code: null, paid_at: null, forfeited: [], owed: [] } : null };
         M.status = "settled";
         M.seed.revealed_at = now;
       });
@@ -1742,31 +1781,48 @@ function install(core) {
     ov.next_at = now + MTT.OVERLAY_RETRY_MS;
     const g = await BUD.spendGate(now);
     if (!g.ok) { ov.last_code = g.why; await saveMtt(M); log(M, `overlay pending (${g.why})`); return; }
-    const room = await BUD.headroom(M.money.group, now);
-    if (room === null || room < ov.amount) { ov.last_code = "headroom"; await saveMtt(M); log(M, "overlay pending (headroom)"); return; }
+    // 1.99apt (D3): a leg whose account is gone is never spent here - it is OWED in the owed book (casino/owedbook.js, held 'budget': the
+    // share stays in the incentive pool, spent by its own key when the account is back, or cancelled / redirected by an owner). The
+    // present legs (a merged one: its survivor) are paid in ONE keyed spend as before; the headroom asked is theirs.
     const ledger = require("../ledger");
-    const legs = [], forfeited = [];
-    for (const p of M.finish.payouts) {
-      if (!(p.overlay > 0)) continue;
-      const uid = await ledger.resolveUserId(p.user_id).catch(() => null);
-      if (!uid) { forfeited.push({ user_id: p.user_id, amount: p.overlay }); continue; }
-      legs.push({ userId: uid, amount: p.overlay, entry: p });
+    const isLeg = async (p) => !!(await ledger.resolveUserId(p.user_id).catch(() => null));
+    const pre = [];
+    for (const p of M.finish.payouts) if (p.overlay > 0 && (await isLeg(p))) pre.push(p);
+    const need = pre.reduce((s2, p) => s2 + p.overlay, 0);
+    if (need > 0) {
+      const room = await BUD.headroom(M.money.group, now);
+      if (room === null || room < need) { ov.last_code = "headroom"; await saveMtt(M); log(M, "overlay pending (headroom)"); return; }
     }
     const key = ov.attempt ? `tny:${M.id}:overlay:a${ov.attempt}` : `tny:${M.id}:overlay`;
+    let owe = [];
     try {
       await txn("overlay", M, async () => {
+        // (inside the transaction: an account gone since the look-up is owed too - the spend is never more than the headroom asked for)
+        const legs = [];
+        owe = [];
+        for (const p of M.finish.payouts) {
+          if (!(p.overlay > 0)) continue;
+          const uid = pre.includes(p) ? await ledger.resolveUserId(p.user_id) : null;
+          if (uid) legs.push({ userId: uid, amount: p.overlay, entry: p }); else owe.push(p);
+        }
         const r = await BUD.payInTx({ key, group: M.money.group, legs, ref: ref(M), why: `tournament #${M.no} guarantee`, no: M.no, now });
         if (r.ok) {
           for (const l of legs) await runQuery("UPDATE casino_mtt_entries SET overlay = ?, overlay_due = 0, updated = ? WHERE tid = ? AND user_id = ? AND gen = ?",
                                                [l.amount, now, M.id, l.entry.user_id, l.entry.gen]);
-          for (const f of forfeited) await runQuery("UPDATE casino_mtt_entries SET overlay_due = 0, updated = ? WHERE tid = ? AND user_id = ? AND overlay_due > 0", [now, M.id, f.user_id]);
-          ov.state = "paid"; ov.paid_at = now; ov.forfeited = forfeited; ov.key_used = key;
+          for (const p of owe) {
+            await OB().oweInTx({ key: `tny:${M.id}:overlay:${p.user_id}:${p.gen}`, game: "mtt", holder: M.id, kind: "overlay",
+                                 what: `tournament #${M.no} · ${ord(p.place)} place guaranteed share`, uid: p.user_id, amount: p.overlay, held: "budget",
+                                 grp: M.money.group, type: "tournament guarantee", meta: { no: M.no, gen: p.gen } }, now);
+          }
+          ov.state = "paid"; ov.paid_at = now; ov.forfeited = []; ov.key_used = key;
+          ov.owed = owe.map((p) => ({ user_id: p.user_id, gen: p.gen, amount: p.overlay, key: `tny:${M.id}:overlay:${p.user_id}:${p.gen}` }));
         } else if (r.terminal) {
           ov.state = "owed"; ov.last_code = r.code;
+          owe = [];
         }
       });
-      for (const f of forfeited) await mlog(M, "overlay leg forfeited", { uid: f.user_id, amount: f.amount });
-      log(M, `overlay ${ov.state}${ov.state === "owed" ? ` (${ov.last_code})` : ""} forfeited=${forfeited.length}`);
+      for (const p of owe) await mlog(M, "overlay leg owed", { uid: p.user_id, amount: p.overlay, key: `tny:${M.id}:overlay:${p.user_id}:${p.gen}` });
+      log(M, `overlay ${ov.state}${ov.state === "owed" ? ` (${ov.last_code})` : ""} owed=${owe.length}`);
       if (ov.state === "owed") await alert(M, "owed", `Tournament #${M.no}: the guaranteed part is owed (${ov.last_code})`, "The budget service refused it - an owner can retry it from the admin page.");
     } catch (e) {
       if (e && e.crash) throw e;
@@ -2526,8 +2582,9 @@ function install(core) {
       if (verb === "cancel") {
         if (String(args[1] || "").toLowerCase() !== "confirm") return R(false, `To cancel #${M.no} and refund everyone: !mtt cancel ${M.no} confirm`);
         const r = await cancel(M, "cancelled by an admin", u.username);
-        if (r.ok) await audit(u, "cancel", M.id, { status: "?" }, { refunds: r.n, total: r.back }, "chat");
-        return r.ok ? R(true, `#${M.no} cancelled - ${r.n} entr${r.n === 1 ? "y" : "ies"} refunded in full (${fmt(r.back)} PAT).`) : R(false, `#${M.no} can't be cancelled now (${r.why}).`);
+        if (r.ok) await audit(u, "cancel", M.id, { status: "?" }, Object.assign({ refunds: r.n, total: r.back }, r.owed ? { owed: r.owed } : {}), "chat");
+        const owedText = r.owed ? ` ${r.owed} entr${r.owed === 1 ? "y" : "ies"} of an account that is gone kept owed (/admin/casino/owed).` : "";
+        return r.ok ? R(true, `#${M.no} cancelled - ${r.n - (r.owed || 0)} entr${r.n - (r.owed || 0) === 1 ? "y" : "ies"} refunded in full (${fmt(r.back)} PAT).${owedText}`) : R(false, `#${M.no} can't be cancelled now (${r.why}).`);
       }
       const r = await pause(M, u.username, verb === "pause");
       if (r.ok) await audit(u, verb, M.id, null, null, "chat");
@@ -2563,16 +2620,16 @@ function install(core) {
       if (!["scheduled", "registering", "running"].includes(M.status)) return { ok: false, status: 409, error: M.status === "finishing" ? "It's finishing - only the owner's void and refund applies now." : "It can't be cancelled now." };
       const before = M.status;
       const r = await cancel(M, String(body.reason || "cancelled by an admin").slice(0, 120), me.username);
-      if (r.ok) await audit(me, "cancel", M.id, { status: before }, { refunds: r.n, total: r.back }, body.reason);
-      return r.ok ? { ok: true, refunds: r.n, total: r.back } : { ok: false, status: 409, error: r.why };
+      if (r.ok) await audit(me, "cancel", M.id, { status: before }, Object.assign({ refunds: r.n, total: r.back }, r.owed ? { owed: r.owed } : {}), body.reason);
+      return r.ok ? Object.assign({ ok: true, refunds: r.n, total: r.back }, r.owed ? { owed: r.owed } : {}) : { ok: false, status: 409, error: r.why };
     }
     if (op === "void") {
       if (!(await ownerOf(me))) return { ok: false, status: 403, error: require("../staffroles").OWNER_ONLY };
       if (body.confirm !== true || !String(body.reason || "").trim()) return { ok: false, status: 400, error: "Type the confirm and a reason." };
       if (M.status !== "finishing") return { ok: false, status: 409, error: "Void and refund is only for a tournament stuck finishing." };
       const r = await cancel(M, String(body.reason).slice(0, 120), me.username, { void: true });
-      if (r.ok) await audit(me, "void", M.id, { status: "finishing" }, { refunds: r.n, total: r.back }, body.reason);
-      return r.ok ? { ok: true, refunds: r.n, total: r.back } : { ok: false, status: 409, error: r.why === "settled" ? "It has already settled." : r.why };
+      if (r.ok) await audit(me, "void", M.id, { status: "finishing" }, Object.assign({ refunds: r.n, total: r.back }, r.owed ? { owed: r.owed } : {}), body.reason);
+      return r.ok ? Object.assign({ ok: true, refunds: r.n, total: r.back }, r.owed ? { owed: r.owed } : {}) : { ok: false, status: 409, error: r.why === "settled" ? "It has already settled." : r.why };
     }
     if (op === "pause" || op === "resume") { const r = await pause(M, me.username, op === "pause"); if (r.ok) await audit(me, op, M.id); return r; }
     if (op === "start") {
@@ -2596,8 +2653,8 @@ function install(core) {
       if (op === "refund") {
         if (M.status !== "registering" || e.state !== "held") return { ok: false, status: 409, error: "Only a held entry before the start." };
         const r = await unregister({ uid: e.user_id }, M, { admin: true });
-        await audit(me, "refund_entry", M.id, null, { entry: n });
-        return { ok: r.ok, error: r.ok ? null : r.reply };
+        await audit(me, "refund_entry", M.id, null, Object.assign({ entry: n }, r.owed ? { owed: r.owed } : {}));
+        return Object.assign({ ok: r.ok, error: r.ok ? null : r.reply }, r.owed ? { owed: r.owed, message: r.reply } : {});
       }
       return dq(me, M, e.user_id, body.reason);
     }

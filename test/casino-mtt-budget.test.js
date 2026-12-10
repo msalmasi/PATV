@@ -269,7 +269,9 @@ test("a terminal refusal (recorded by the budget service and returned) = owed in
   assert.equal(r.ok, false, "only an owed one");
 });
 
-test("payees: a vanished account's leg is forfeited (logged, it stays in the incentives pool), a merged one is resolved; account deletion is blocked while a guaranteed part is owed", async () => {
+// 1.99apt (CHANGED BY DESIGN, D3): a vanished account's leg is no longer forfeited for good - it is OWED (casino/owedbook.js, held
+// 'budget': not spent, listed on /admin/casino/owed, paid by its own key when the account is back)
+test("payees: a vanished account's leg is owed (not spent - it stays in the incentives pool; listed on /admin/casino/owed), a merged one is resolved; account deletion is blocked while a guaranteed part is owed", async () => {
   await base();
   await runQuery("CREATE TABLE IF NOT EXISTS account_merges (old_id TEXT, new_id TEXT)");
   const M = await h.schedule({ buyin: 1000, guarantee: 30000, min_entries: 2, max_entries: 20 });
@@ -295,11 +297,16 @@ test("payees: a vanished account's leg is forfeited (logged, it stays in the inc
   await own("site", false);
   h.NOW += 5 * 60e3 + 1; await svc.tickOnce();
   assert.equal(M.finish.overlay.state, "paid");
-  assert.deepEqual(M.finish.overlay.forfeited, [{ user_id: paid[0].user_id, amount: paid[0].overlay }]);
-  assert.equal((await getQuery("SELECT COUNT(*) AS n FROM casino_mtt_log WHERE tid = ? AND kind = 'overlay leg forfeited'", [M.id]))[0].n, 1);
+  assert.deepEqual(M.finish.overlay.forfeited, [], "nothing is forfeited any more");
+  const okey = `tny:${M.id}:overlay:${paid[0].user_id}:${paid[0].gen}`;
+  assert.deepEqual(M.finish.overlay.owed, [{ user_id: paid[0].user_id, gen: paid[0].gen, amount: paid[0].overlay, key: okey }]);
+  assert.equal((await getQuery("SELECT COUNT(*) AS n FROM casino_mtt_log WHERE tid = ? AND kind = 'overlay leg owed'", [M.id]))[0].n, 1);
+  assert.equal((await getQuery("SELECT COUNT(*) AS n FROM casino_mtt_log WHERE tid = ? AND kind = 'overlay leg forfeited'", [M.id]))[0].n, 0);
+  const row = (await getQuery("SELECT * FROM casino_owed WHERE key = ?", [okey]))[0];
+  assert.deepEqual([row.held, row.grp, row.amount, row.state, row.kind], ["budget", "roomgames", paid[0].overlay, "owed", "overlay"]);
   assert.equal(await h.bal("merged-into"), paid[1].overlay, "the merged account got its share");
   const spent = stub.calls[stub.calls.length - 1].legs.reduce((s, l) => s + l.amount, 0);
-  assert.equal(spent, M.finish.overlay.amount - paid[0].overlay, "the forfeited leg was never spent");
+  assert.equal(spent, M.finish.overlay.amount - paid[0].overlay, "the owed leg was not spent");
 });
 
 test("the single-destination fallback: a headroom pre-check, one spend per leg (<key>:<place>), all or nothing in one transaction", async () => {
