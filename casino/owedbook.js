@@ -348,7 +348,10 @@ async function act(op, admin, row, b, t) {
       await W.audit(admin, Object.assign({}, detail, { outcome: "done" }), reason);
     });
   } catch (e) {
-    if (e && (e.refuse || (ESC().isRefuse(e) && e.code === "E_TARGET_NOT_FOUND"))) {
+    // a refused credit (the recipient's account is gone), or - a budget item's redirect - the budget service not taking the spend now
+    // (paused, not confirmed: nothing recorded, the transaction rolled back): nothing moved, it stays owed
+    const budgetBusy = row.held === "budget" && op === "redirect" && e && e.code && e.code !== "E_CHANGED";
+    if (e && (e.refuse || budgetBusy || (ESC().isRefuse(e) && e.code === "E_TARGET_NOT_FOUND"))) {
       const code = e.code || "E_REFUSED";
       await W.audit(admin, Object.assign({}, detail, { outcome: "refused", code }), reason);
       return fail(409, "E_TO_REFUSED", `${to ? to.username : "That account"} couldn't be credited (${code}) - nothing moved, and it stays owed.`);

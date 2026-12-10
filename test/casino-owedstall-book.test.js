@@ -70,9 +70,10 @@ const capture = async (fn) => {
 };
 /** the budget service stub (casino-mtt-budget.test.js's): one keyed spend - incentives down, wallets up */
 const stub = {
-  calls: [],
+  calls: [], throwNext: null,
   async spendInTx(b) {
     this.calls.push(JSON.parse(JSON.stringify(b)));
+    if (this.throwNext) { const e = this.throwNext; this.throwNext = null; throw e; }
     const done = await getQuery("SELECT result FROM stub_spends WHERE key = ?", [b.key]);
     if (done.length) return JSON.parse(done[0].result);
     const total2 = b.legs.reduce((s, l) => s + l.amount, 0);
@@ -331,6 +332,16 @@ test("3: exactly once - a retry and a redirect raced under the mutex: one lands;
   const lt = await ownerAct("redirect", o.sng, { to: "bob", reason: "member's new account" });
   assert.deepEqual([lt.status, lt.body.code], [409, "E_LANDED"]);
   assert.match(lt.body.error, /reached the original account/);
+  assert.equal(await total(), t1);
+  // a budget item's redirect the budget service doesn't take right now (a non-terminal answer: nothing recorded) - refused, still owed
+  stub.throwNext = Object.assign(new Error("transient"), { code: "E_BUSY" });
+  const i0 = await incentives(), b0 = await bal(ID.bob);
+  const r = await svc.OW.act("redirect", { userId: ID.own, username: "owner" }, { table: o.mtt.table, item: o.mtt.id, amount: o.mtt.amount, idem: idem(), to: "bob", reason: "member's new account" });
+  assert.deepEqual([r.ok, r.code], [false, "E_TO_REFUSED"]);
+  assert.match(r.error, /E_BUSY/);
+  assert.deepEqual([await incentives(), await bal(ID.bob)], [i0, b0], "nothing moved");
+  assert.equal((await getQuery("SELECT state FROM casino_owed WHERE key = ?", [`tny:${MTT_M}:overlay:${ID.dan}:1`]))[0].state, "owed");
+  assert.equal((await audits()).filter((a) => a.detail.op === "redirect" && a.detail.outcome === "refused" && a.detail.code === "E_BUSY").length, 1);
   assert.equal(await total(), t1);
 });
 
