@@ -5,6 +5,9 @@
 //
 //   SWEEP   one made-up example per shape a read-only sweep of the fallback found (no real names, pads or ids) -> its category
 //   PEPE    what Pepe (and the Discord / Twitch bots) send into the site's transactions, read from the bot's source -> its category
+//   scan    every literal type the site's own code passes to a writer (test/history-typescan.js: ledger.post, the casino / escrow /
+//           capital / funding / pools helpers, INSERT INTO transactions, ...) is described; what the scan can't follow is on ALLOW
+//           with the reason (and, where it can be named, the types it stands for)
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -173,4 +176,179 @@ test("the categories follow describe() when the history is read: chips, counts a
   assert.equal(h.items.find((i) => i.transactionId === "t6").icon, "🗑️");
   const only = await history.forUser("u-alice", { period: "all", cat: "casino" });
   assert.deepEqual(only.items.map((i) => i.transactionId).sort(), ["t1", "t2", "t3", "t4"]);
+});
+
+// ── the source scan ──
+const scanner = require("./history-typescan");
+
+// ── what the scan can't follow: [file, the hole's text (or the template, with <x> for a ${...}), why, the types it stands for?] ──
+// PEPE_SENDS: the value comes in a bot request - those types are the PEPE list above.
+const PEPE_SENDS = "PEPE";
+const ALLOW = [
+  ["autoescrow.js", "type", "autoescrow.credit(): ledger.post with the auto-account hold in front - its callers are the autoescrow.credit writer"],
+  ["capital/core.js", "type", "C.wallet(): its callers are the capital wallet writer"],
+  ["casino/money.js", "type", "money.charge / credit(): their callers are the casino money writer"],
+  ["casino/service.js", "type", "stake(T, uid, amount, op, type): its callers are the casino stake writer"],
+  ["casino/service.js", "blackjack <x>", "`blackjack ${action}` - the double / split route", ["blackjack double", "blackjack split"]],
+  ["casino/mttbudget.js", "L[...].reason", "the single-destination fallback pays the same legs (reason: \"tournament guarantee\")", ["tournament guarantee"]],
+  ["casino/owed.js", "o.type", "an owed payout / refund keeps the type it was made with (refundHeld, settle, the tourney refunds - scanned where made)",
+    ["blackjack payout", "blackjack refund (table closed)", "holdem cash-out", "holdem refund (restart)"]],
+  ["casino/retire.js", "o.type", "an owed entry's own type, as in casino/owed.js", ["blackjack payout", "blackjack refund (table closed)"]],
+  ["casino/owedbook.js", "row.type", "an owed-book row's own type (the Sit & Go / MTT / roulette refunds and prizes it was owed for)",
+    ["sit & go refund", "sit & go cancelled", "tournament refund", "tournament prize", "sit & go prize", "roulette payout", "roulette refund (restart)"]],
+  ["escrow/ledger.js", "reason", "holdInTx / refundInTx themselves - their callers are the escrow hold / refund writers"],
+  ["escrow/ledger.js", "p.reason", "settleInTx / grantInTx themselves - their callers are the escrow settle / grant writers"],
+  ["escrow/ledger.js", "b.reason", "Pepe's /api/escrow/hold | refund", PEPE_SENDS],
+  ["escrow/ledger.js", "reason of b.payouts", "Pepe's /api/escrow/settle | grant payouts", PEPE_SENDS],
+  ["escrow/wagers.js", "reason", "refundHold(hid, reason): its callers are the wager refundHold writer"],
+  ["feedstore.js", "label", "chargeFor / refund(u, cost, label): their callers are the feed charge writer"],
+  ["funding.js", "type", "fundPayout / paySite's type: their callers are the funding payout writer"],
+  ["funding.js", "flow", "the flow is the type only when a caller names none - every funding payout writer call names one"],
+  ["funding.js", "c.type", "a queued claim is paid with the type it was queued with (funding payout writer, /api/bonus)"],
+  ["funding.js", "c.flow", "as `flow`: only for a claim queued without a type"],
+  ["index.js", "req.body.reason", "Pepe's /api/wager/charge | payout (its defaults \"Wager\" / \"Winnings\" are scanned)", PEPE_SENDS],
+  ["likeness.js", "type", "payOut(userId, amount, type, ...): its callers are the likeness payOut writer"],
+  ["lotto/service.js", "e.reason", "a draw's prize tier (lotto/engine.js reasonOf: lotto-<n>[pb], lotto-jackpot)", ["lotto-3", "lotto-4pb", "lotto-jackpot"]],
+  ["lotto/service.js", "why", "refundPurchase(pu, why): its callers are the lotto refundPurchase writer"],
+  ["patroutes.js", "reason", "patroutes.charge(): its one caller is /api/wager/charge with Pepe's reason", PEPE_SENDS],
+  ["policy/budget.js", "l.reason", "a budget spend's legs: the site's spendInTx callers are the budget spend writer; /api/budget/spend carries Pepe's", PEPE_SENDS],
+  ["policy/budget.js", "r.flow", "only for a leg that names no reason (every site leg names one)", PEPE_SENDS],
+  ["policy/budget.js", "d.type", "the bonus type a budget spend pays (bonus_winners): Pepe's /api/budget/spend", PEPE_SENDS],
+  ["pools.js", "reason", "pools.charge() itself: site callers are the pools charge writer; /api/pat/charge carries Pepe's reason", PEPE_SENDS],
+  ["pools.js", "type", "pools.fund() itself: site callers are the pools fund writer; /api/pat/fund carries Pepe's type", PEPE_SENDS],
+  ["pools.js", "flow", "pools.fund() with no type pays under its flow (Pepe's /api/pat/fund)", PEPE_SENDS],
+  ["shop.js", "label", "move(userId, amount, label): its callers are the shop move writer"],
+  ["botcredits.js", "type", "the bonus type of /api/bonus/chatwinner (bonus_winners - what the history shows for its \"bonus win\")", PEPE_SENDS],
+  ["user.controller.js", "type", "the bonus type of the older /api/bonus endpoint (bonus_winners / a queued claim)", PEPE_SENDS],
+  ["premium.js", /^<x> <x> (buy|gift|contribution|contribute|renewal): /, "`${T.emoji} ${T.name} ...`: T is one of premium.js's tiers",
+    ["📺 Prime Time buy: p/tea room", "📺 Prime Time contribution: p/night owls", "💎 Prime Time Plus gift: p/tea room",
+     "🎟️ Season Pass gift: u/bob", "🎟️ Season Pass renewal: your Season Pass", "📺 Prime Time renewal: p/tea room"]],
+];
+
+const FILL = ["x", "1", "alice"];          // a ${...} the scan can't follow: described if any of these makes a real line
+const described = (tpl) => FILL.some((x) => D(tpl.split(scanner.HOLE).join(x)).icon !== FALLBACK);
+const allowFor = (file, what) => ALLOW.find(([f, w]) => f === file && (w instanceof RegExp ? w.test(what) : w === what));
+
+test("the scanner reads a writer's type: literals, templates, locals, defaults, payout lists, INSERTs - never a comment or a string", () => {
+  const fake = fs.mkdtempSync(path.join(tmp, "fake-repo-"));
+  fs.mkdirSync(path.join(fake, "casino"));
+  fs.writeFileSync(path.join(fake, "a.js"), [
+    'const ledger = require("./ledger");',
+    "async function a(uid, req) {",
+    '  await ledger.post(uid, -5, "zz brand new type");',
+    "  await ledger.postOrThrow(uid, 5, `zz tpl ${uid} done`.slice(0, 120));",
+    '  const kind = uid ? "zz local one" : "zz local two";',
+    "  await ledger.post(uid, 5, kind);",
+    '  await ledger.post(uid, 5, (req.body && req.body.reason) || "zz default");',
+    '  // ledger.post(uid, 1, "zz in a comment");',
+    "  const s = \"ledger.post(uid, 1, 'zz in a string')\";",
+    "}",
+    "async function b(x) {",
+    "  await runQuery(\"INSERT INTO transactions (transactionId, userId, type, points) VALUES (?, ?, 'zz sql literal', ?)\", [1, 2, 3]);",
+    '  await runQuery("INSERT INTO transactions (transactionId, userId, type, points) VALUES (?, ?, ?, ?)", [1, 2, `zz sql ${x}`, 3]);',
+    "}",
+  ].join("\n"));
+  fs.writeFileSync(path.join(fake, "casino", "x.js"),
+    'async function c(list) {\n  await ESC().settleInTx({ key: "k", payouts: list.map((p) => ({ userId: p, amount: 1, reason: "zz payout" })) });\n}\n');
+  const res = scanner.scan(fake);
+  const strs = res.flatMap((r) => r.strs.map((s) => s.split(scanner.HOLE).join("<x>"))).sort();
+  assert.deepEqual(strs, ["zz brand new type", "zz default", "zz local one", "zz local two", "zz payout", "zz sql <x>", "zz sql literal", "zz tpl <x> done"]);
+  assert.deepEqual(res.flatMap((r) => r.holes), ["req.body.reason"]);
+  assert.ok(strs.every((s) => !described(s)), "made-up types are not described");
+});
+
+test("the source scan: every type the site's code writes is described, or allowed with a reason", () => {
+  const res = scanner.scan(repo);
+  assert.ok(res.length > 150, "the scan found the writers (" + res.length + ")");
+  const used = new Set();
+  const bad = [];
+  for (const r of res) {
+    for (const s of r.strs) {
+      if (described(s)) continue;
+      const shown = s.split(scanner.HOLE).join("<x>");
+      const a = allowFor(r.file, shown);
+      if (a) { used.add(a); continue; }
+      bad.push(`${r.file}:${r.line} (${r.writer}) writes ${JSON.stringify(shown)} - history.js has no rule for it`);
+    }
+    for (const h of r.holes) {
+      const a = allowFor(r.file, h);
+      if (a) { used.add(a); continue; }
+      bad.push(`${r.file}:${r.line} (${r.writer}) writes a type the scan can't follow: ${h} - add a rule or an ALLOW entry with its reason`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  for (const a of ALLOW) {
+    const [file, what, why, types] = a;
+    assert.ok(used.has(a), `ALLOW entry no longer needed: ${file} ${what}`);
+    assert.ok(why && why.length > 10, `ALLOW ${file} ${what}: say why`);
+    if (Array.isArray(types)) for (const t of types) assert.notEqual(D(t).icon, FALLBACK, `ALLOW ${file} ${what}: ${t}`);
+    else if (types !== undefined) assert.equal(types, PEPE_SENDS);
+  }
+});
+
+// module -> [the functions that write a type, the names the scan's WRITERS read them under]
+const MODS = { ledger: [["post", "postOrThrow"], ["ledger", "L"]], autoescrow: [["credit"], ["autoescrow"]],
+  funding: [["fundPayout", "fundPayoutEx", "queueClaim"], ["funding", "F"]], money: [["charge", "credit"], ["money"]], core: [["wallet"], ["C"]],
+  pools: [["charge", "fund"], ["P", "pools"]], patroutes: [["charge"], ["patroutes"]], budget: [["spendInTx"], ["B", "budget"]] };
+/** A writer module required under a name the scan doesn't read, and then written through. */
+function aliasProblems(root) {
+  const bad = [];
+  for (const f of scanner.sourceFiles(root)) {
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    const code = scanner.codeMask(src);
+    const re = /(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*require\(\s*["'](?:\.{1,2}\/)+(?:[\w-]+\/)?(ledger|autoescrow|funding|money|core|pools|patroutes|budget)["']\s*\)/g;
+    let m;
+    while ((m = re.exec(src))) {
+      if (code[m.index] === " ") continue;                                 // in a comment or a string
+      const [fns, names] = MODS[m[2]];
+      if (m[1].startsWith("{")) {
+        const got = m[1].slice(1, -1).split(",").map((x) => x.split(":")[0].trim());
+        for (const fn of fns) if (got.includes(fn)) bad.push(`${f}: { ${fn} } = require(".../${m[2]}") - call it as ${names[0]}.${fn}(...) so the scan reads it`);
+        continue;
+      }
+      if (names.includes(m[1])) continue;
+      for (const fn of fns) {
+        if (new RegExp(`(?<![\\w$.])${m[1].replace(/\$/g, "\\$")}\\s*\\.\\s*${fn}\\s*\\(`).test(code)) {
+          bad.push(`${f}: ${m[1]}.${fn}(...) - require(".../${m[2]}") is read by the scan as ${names.join(" / ")} only`);
+        }
+      }
+    }
+  }
+  return bad;
+}
+/** An INSERT INTO transactions / bonus_winners the scan didn't read. */
+function insertProblems(root) {
+  const res = scanner.scan(root);
+  const bad = [];
+  for (const f of scanner.sourceFiles(root)) {
+    if (f === "ledger.js") continue;                     // post() itself
+    const src = fs.readFileSync(path.join(root, f), "utf8");
+    const n = (src.match(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(?:transactions|bonus_winners)\s*\(/gi) || []).length;
+    const seen = res.filter((r) => r.file === f && /^INSERT/.test(r.writer)).length;
+    if (seen !== n) bad.push(`${f}: ${n} INSERT INTO transactions / bonus_winners, the scan read ${seen}`);
+  }
+  return bad;
+}
+
+test("the scan can't be walked around: a writer module under another name, or an INSERT it didn't read, fails", () => {
+  const fake = fs.mkdtempSync(path.join(tmp, "fake-walk-"));
+  fs.writeFileSync(path.join(fake, "a.js"), [
+    'const LG = require("./ledger");',
+    'const { credit } = require("./autoescrow");',
+    'const CC = require("../capital/core");        // read only: never a writer here',
+    "async function a(uid, t) {",
+    '  await LG.post(uid, 5, "zz hidden");',
+    '  const sql = "INSERT INTO transactions (transactionId, userId, type, points) VALUES (?, ?, ?, ?)";',
+    "  await runQuery(sql, [1, uid, t, 5]);",
+    "  return CC.DEFAULT_CFG;",
+    "}",
+  ].join("\n"));
+  assert.deepEqual(aliasProblems(fake), [
+    'a.js: LG.post(...) - require(".../ledger") is read by the scan as ledger / L only',
+    'a.js: { credit } = require(".../autoescrow") - call it as autoescrow.credit(...) so the scan reads it',
+  ]);
+  assert.deepEqual(insertProblems(fake), ["a.js: 1 INSERT INTO transactions / bonus_winners, the scan read 0"]);
+  // and the site itself
+  assert.deepEqual(aliasProblems(repo), []);
+  assert.deepEqual(insertProblems(repo), []);
 });
