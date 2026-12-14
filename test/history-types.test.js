@@ -63,20 +63,23 @@ const PEPE = [
   ["showdown-buyin", "games"], ["showdown-win", "games"], ["showdown-bullseye", "games"], ["showdown-refund", "games"],
   ["trivia-buyin", "games"], ["pictionary-win", "games"],
   ["challenge-stake", "games"], ["challenge-entry", "games"], ["challenge-pot", "games"], ["challenge-entry-refund", "games"],
-  ["challenge-cancel-refund", "games"], ["challenge-restart-refund", "games"],
+  ...["cancel", "restart", "declined", "expired", "noshow", "error", "void", "tie"].map((w) => [`challenge-${w}-refund`, "games"]),
+  ["trivia-payout", "games"], ["trivia-refund", "games"],
   ["bounty-post", "games"], ["bounty-add", "games"], ["bounty-win", "games"], ["bounty-refund-reversal", "games"],
   ["bounty-cancel-refund", "games"], ["bounty-expired-refund", "games"], ["bounty-late-refund", "games"], ["bounty-recovery-refund", "games"],
   ["Wager", "games"], ["Winnings", "games"],
   ["autoclip", "pepe"], ["autoclip-refund", "pepe"], ["command-ask", "pepe"], ["command-imagine", "pepe"], ["command-imagine-refund", "pepe"],
   ["command-camroast", "pepe"], ["music-queue", "pepe"], ["music-queue-refund", "pepe"], ["sponsor", "pepe"], ["dj-shoutout", "pepe"],
-  ["dj-shoutout-orphan-refund", "pepe"], ["soundboard Kazoo solo", "pepe"], ["soundboard-refund", "pepe"],
+  ["dj-shoutout-orphan-refund", "pepe"], ["dj-shoutout-expired", "pepe"], ["dj-shoutout-cancel", "pepe"], ["soundboard Kazoo solo", "pepe"], ["soundboard-refund", "pepe"],
+  ...["chart", "clip", "clipmic", "epstein", "look", "music", "relay", "remind", "roast", "say", "snap", "topic", "video", "web"].map((c) => [`command-${c}`, "pepe"]),
   ["voice-frog", "pepe"], ["voice-unlock-frog", "pepe"], ["voice-refund-frog", "pepe"],
   ...PEPE_COMMANDS.map((c) => [`${c}-refund`, "pepe"]),
   ["sheetregen-refund", "heist"], ["avatarregen-refund", "heist"], ["gangcreate-refund", "heist"], ["heat_reduce-refund", "heist"], ["spin-refund", "wheel"],
   ["heist-buyin", "heist"], ["heist-gear", "heist"], ["heist-refund", "heist"], ["heist-vault", "heist"], ["heist-bail", "heist"],
   ["heist-lawyer", "heist"], ["heist-convoy", "heist"], ["store-score", "heist"], ["sheet-regen", "heist"], ["avatar-regen", "heist"],
-  ["gang-create", "heist"], ["gang-deposit", "heist"], ["turf-claim", "heist"], ["turf-claim-refund", "heist"], ["turf-invade", "heist"],
-  ["turf-invade-loot", "heist"], ["turf-invade-refund", "heist"], ["turf-bounty", "heist"],
+  ["gang-create", "heist"], ["gang-deposit", "heist"], ["gang-withdraw", "heist"], ["gang-disband", "heist"], ["heist-win", "heist"],
+  ["turf-claim", "heist"], ["turf-claim-refund", "heist"], ["turf-invade", "heist"], ["turf-invade-loot", "heist"], ["turf-invade-refund", "heist"],
+  ["turf-stake-refund", "heist"], ["turf-bounty", "heist"],
   ["room-raid-buyin", "heist"], ["room-raid-refund", "heist"], ["room-war-late-refund", "heist"], ["room-war-restart-refund", "heist"],
   ["room-wars", "heist"], ["room-wars-disband", "heist"], ["room-war-bounty", "heist"], ["rw-rehearsal", "heist"], ["rw-rehearsal-return", "heist"],
   ["convoy-hijack", "heist"], ["convoy-hijack-buyin", "heist"], ["convoy-hijack-buyin-back", "heist"], ["convoy-hijack-refund", "heist"],
@@ -92,12 +95,14 @@ const PEPE = [
   ["wager-stake", "casino"], ["wager-win", "casino"], ["wager-cancel-refund", "casino"], ["wager-deadline-refund", "casino"],
   ["wager-declined-refund", "casino"], ["wager-expired-refund", "casino"], ["wager-recovery-refund", "casino"], ["wager-void-refund", "casino"],
   ["loan-principal", "casino"], ["loan-received", "casino"], ["loan-repayment", "casino"], ["loan-cancel-refund", "casino"],
-  ["loan-declined-refund", "casino"], ["loan-expired-refund", "casino"], ["loan-recovery-refund", "casino"],
+  ["loan-declined-refund", "casino"], ["loan-expired-refund", "casino"], ["loan-recovery-refund", "casino"], ["reserve-loan", "casino"],
+  // Pepe's escrow: a hold / payout with no reason, a refund, a hold refunded after a restart (the generic "-recovery-refund" rule: casino)
+  ["escrow", "admin"], ["escrow-refund", "admin"], ["escrow-recovery-refund", "casino"],
   ["cosmetic-buy", "shop"], ["cosmetic-gift", "shop"], ["cosmetic-listing", "shop"], ["cosmetic-sale", "shop"], ["cosmetic-refund", "shop"],
   ["cosmetic-recovery-refund", "shop"],
   ["donation", "rewards"], ["donation-refund", "rewards"],
   ["fine", "admin"], ["modfine", "admin"], ["modfine-refund", "admin"], ["automod-fine", "admin"], ["automod-fine-refund", "admin"],
-  ["camfrog-merge", "admin"], ["stash-deposit", "admin"], ["stash-deposit-refund", "admin"], ["stash-recovery-refund", "admin"],
+  ["camfrog-merge", "admin"], ["stash-deposit", "admin"], ["stash-withdraw", "admin"], ["stash-deposit-refund", "admin"], ["stash-recovery-refund", "admin"],
   ["pad vault deposit", "admin"], ["roomvault-refund", "admin"],
   ["casino-replay", "admin"], ["replay-ask", "admin"], ["payout-rehearsal", "admin"], ["treasury-stagetest", "admin"], ["roomvault-refund-stagetest", "admin"],
   ["discord-raffle", "rewards"], ["discord-casino", "rewards"], ["discord-levelup", "rewards"], ["twitch-raffle", "rewards"], ["twitch-channelpoints", "rewards"],
@@ -106,7 +111,7 @@ const PEPE = [
 test("the bug: the site's blackjack and hold'em rows are Casino, not Admin & other", () => {
   for (const [type, text] of [["blackjack bet", "Blackjack bet"], ["blackjack double", "Blackjack double"], ["blackjack split", "Blackjack split"],
     ["blackjack insurance", "Blackjack insurance"], ["blackjack autobet", "Blackjack bet (autobet)"],
-    ["blackjack refund (left the table)", "Blackjack bet refunded (left the table)"], ["blackjack refund (copy)", "Blackjack bet refunded (copy)"],
+    ["blackjack refund (left the table)", "Blackjack bet refunded (left the table)"], ["blackjack refund (copy)", "Blackjack bet refunded (table moved)"],
     ["blackjack refund (restart)", "Blackjack bet refunded (restart)"], ["blackjack payout", "Blackjack winnings"],
     ["blackjack payout (redirected)", "Blackjack winnings (redirected)"], ["holdem buy-in", "Bought into hold'em"],
     ["holdem cash-out", "Cashed out of hold'em"], ["holdem refund (restart)", "Hold'em buy-in refunded (restart)"],
@@ -154,6 +159,43 @@ test("what Pepe and the chat bots write: each has its category and a real icon",
   }
 });
 
+const DESC = (type, points) => { const d = D(type, points); return [d.cat, d.icon, d.text]; };
+
+test("review: a card donation's reversal reads true for a refund as well as a dispute (both write \"donation-reversal\")", () => {
+  // stripebilling.js passes charge.refunded to donationpromo.reverseDonation as kind "refund": the same type, the note says which
+  assert.deepEqual(DESC("donation-reversal", -500), ["rewards", "💳", "Card donation reversed - its PAT taken back"]);
+  assert.doesNotMatch(D("donation-reversal", -500).text, /disputed|refunded/);
+});
+
+test("review: Pepe's shout-out expiry / cancel refunds and the turf season's stake refund have their own lines", () => {
+  // pepe_patter _shoutout_refund(s, "dj-shoutout-expired" | "dj-shoutout-cancel") -> an escrow refund with that reason as the type;
+  // pepe_turfseason _ts_credit_user(..., "turf-stake-refund", ...) -> _heist_credit
+  assert.deepEqual(DESC("dj-shoutout-expired", 2500), ["pepe", "↩️", "DJ shout-out refunded (the DJ didn't get to it)"]);
+  assert.deepEqual(DESC("dj-shoutout-cancel", 2500), ["pepe", "↩️", "DJ shout-out cancelled - refunded"]);
+  assert.deepEqual(DESC("dj-shoutout-orphan-refund", 2500), ["pepe", "↩️", "DJ shout-out refunded"]);
+  assert.deepEqual(DESC("turf-stake-refund", 300), ["heist", "↩️", "Turf stake refunded"]);
+});
+
+test("review: the wording - escrow by sign, a feed refund, entry fees, no-shows, moved tables, what a reward is paid for", () => {
+  assert.deepEqual(DESC("escrow", -100), ["admin", "🔒", "PAT held in escrow"]);
+  assert.deepEqual(DESC("escrow", 100), ["admin", "🔒", "Paid out of escrow"]);       // escrow/ledger.js settle payout with no reason
+  assert.deepEqual(DESC("feed post 7 refund (not posted)", 50), ["shop", "↩️", "Feed post refunded (not posted)"]);
+  assert.deepEqual(DESC("feed crosspost 7 refund (not posted)", 50), ["shop", "↩️", "Cross-post refunded (not posted)"]);
+  assert.deepEqual(DESC("feed post 7", -50), ["shop", "📝", "Posted to the feed"]);
+  assert.deepEqual(DESC("feed crosspost 7", -50), ["shop", "📝", "Cross-posted to the feed"]);
+  for (const [type, text] of [["challenge-entry-refund", "Mic challenge entry fee refunded"], ["challenge-noshow-refund", "Mic challenge stake refunded (no-show)"],
+    ["challenge-cancel-refund", "Mic challenge stake refunded (cancelled)"], ["challenge-tie-refund", "Mic challenge stake refunded (tie)"],
+    ["shoutout-refund", "DJ shout-out refunded"], ["xp-refund", "Bonus XP refunded"], ["clipmic-refund", "!clipmic refunded"],
+    ["blackjack refund (copy)", "Blackjack bet refunded (table moved)"], ["holdem refund (copy)", "Hold'em buy-in refunded (table moved)"],
+    ["blackjack refund (table closed)", "Blackjack bet refunded (table closed)"],
+    ["bingo-restart-refund", "Refunded at a bingo restart"],      // some were bounty pots before Pepe 1.99d (then "bounty-refund-reversal")
+    ["🚀 Pad welcome: p/tea room", "Pad welcome bonus: p/tea room"], ["🎤 mic challenge prize p/night owls", "Mic challenge prize on p/night owls"],
+    ["🎤 mic challenge prize", "Mic challenge prize"], ["activity-reward", "Daily activity reward (chat + mic)"],
+    ["account-deleted", "Account deleted - its balance was moved out"]]) {
+    assert.equal(D(type, 100).text, text, type);
+  }
+});
+
 test("the categories follow describe() when the history is read: chips, counts and totals (no stored category)", async () => {
   const { runQuery } = require(path.join(repo, "dbUtils"));
   await runQuery(`CREATE TABLE IF NOT EXISTS users (userId TEXT PRIMARY KEY, username TEXT UNIQUE, password TEXT, class TEXT DEFAULT 'pleb',
@@ -171,7 +213,7 @@ test("the categories follow describe() when the history is read: chips, counts a
   assert.deepEqual(Object.keys(h.totals).sort(), ["admin", "casino", "rewards"]);
   assert.deepEqual(h.totals.casino, { label: "🎰 Casino", in: 1000, out: 3000, n: 4 });
   assert.equal(h.totals.rewards.n, 1);
-  assert.equal(h.items.find((i) => i.transactionId === "t5").text, "Chat activity reward");
+  assert.equal(h.items.find((i) => i.transactionId === "t5").text, "Daily activity reward (chat + mic)");
   assert.equal(h.totals.admin.n, 1);
   assert.equal(h.items.find((i) => i.transactionId === "t6").icon, "🗑️");
   const only = await history.forUser("u-alice", { period: "all", cat: "casino" });
@@ -184,6 +226,11 @@ const scanner = require("./history-typescan");
 // ── what the scan can't follow: [file, the hole's text (or the template, with <x> for a ${...}), why, the types it stands for?] ──
 // PEPE_SENDS: the value comes in a bot request - those types are the PEPE list above.
 const PEPE_SENDS = "PEPE";
+// premium.js writes "<emoji> <name> buy | gift | contribution | renewal: <label>" from its TIERS: every tier - a renamed or a new one too -
+// with every kind (and a personal tier's "your Season Pass" renewal) must have a rule
+const PREMIUM_TYPES = Object.values(require(path.join(repo, "premium")).TIERS).flatMap((T) => [
+  ...["buy", "gift", "contribution", "renewal"].map((k) => `${T.emoji} ${T.name} ${k}: ${T.kind === "pad" ? "p/tea room" : "u/bob"}`),
+  ...(T.kind === "user" ? [`${T.emoji} ${T.name} renewal: your Season Pass`] : [])]);
 const ALLOW = [
   ["autoescrow.js", "type", "autoescrow.credit(): ledger.post with the auto-account hold in front - its callers are the autoescrow.credit writer"],
   ["capital/core.js", "type", "C.wallet(): its callers are the capital wallet writer"],
@@ -220,9 +267,7 @@ const ALLOW = [
   ["shop.js", "label", "move(userId, amount, label): its callers are the shop move writer"],
   ["botcredits.js", "type", "the bonus type of /api/bonus/chatwinner (bonus_winners - what the history shows for its \"bonus win\")", PEPE_SENDS],
   ["user.controller.js", "type", "the bonus type of the older /api/bonus endpoint (bonus_winners / a queued claim)", PEPE_SENDS],
-  ["premium.js", /^<x> <x> (buy|gift|contribution|contribute|renewal): /, "`${T.emoji} ${T.name} ...`: T is one of premium.js's tiers",
-    ["📺 Prime Time buy: p/tea room", "📺 Prime Time contribution: p/night owls", "💎 Prime Time Plus gift: p/tea room",
-     "🎟️ Season Pass gift: u/bob", "🎟️ Season Pass renewal: your Season Pass", "📺 Prime Time renewal: p/tea room"]],
+  ["premium.js", /^<x> <x> (buy|gift|contribution|contribute|renewal): /, "`${T.emoji} ${T.name} ...`: T is one of premium.js's tiers", PREMIUM_TYPES],
 ];
 
 const FILL = ["x", "1", "alice"];          // a ${...} the scan can't follow: described if any of these makes a real line
@@ -257,6 +302,41 @@ test("the scanner reads a writer's type: literals, templates, locals, defaults, 
   assert.ok(strs.every((s) => !described(s)), "made-up types are not described");
 });
 
+test("the scanner follows a payouts list filled by push (casino/tourney.js's settle) and never reads a list it can't see as no payouts", () => {
+  const fake = fs.mkdtempSync(path.join(tmp, "fake-push-"));
+  fs.mkdirSync(path.join(fake, "casino"));
+  fs.writeFileSync(path.join(fake, "casino", "t.js"), [
+    'const ESC = () => require("../escrow/ledger");',
+    "function install() {",
+    "  function plan(T) {",
+    '    const payouts = T.places.map((p) => ({ userId: p.uid, amount: p.prize, reason: "zz planned prize" }));',
+    "    return { key: T.id, payouts };",
+    "  }",
+    "  async function settle(T) {",
+    "    const P = plan(T);",
+    "    const present = [], missing = [];",
+    "    for (const p of P.payouts) (T.gone[p.userId] ? missing : present).push(p);",
+    "    await ESC().settleInTx({ key: P.key, payouts: present });",
+    "    const later = [];",
+    "    later.splice(0, 0, ...T.extra);",
+    "    await ESC().settleInTx({ key: P.key, payouts: later });",
+    '    await ESC().settleInTx({ key: P.key, payouts: [], fees: [["jackpot", 1]] });',
+    "  }",
+    "  return { settle };",
+    "}",
+  ].join("\n"));
+  fs.writeFileSync(path.join(fake, "g.js"), ['const esc = require("./escrow/ledger");', "const ledger = require(\"./ledger\");",
+    'async function f(us) { const payouts = []; for (const u of us) payouts.push({ userId: u, amount: 1, reason: "zz pushed" }); await esc.grantInTx({ key: "k", payouts }); }',
+    "async function g(u) { await ledger.post(u, 5, null); }"].join("\n"));
+  const res = scanner.scan(fake);
+  const at = (file, line) => { const r = res.find((x) => x.file === file && x.line === line); return r && [r.strs, r.holes]; };
+  assert.deepEqual(at("casino/t.js", 11), [["zz planned prize"], []]);            // plan(T).payouts, pushed into `present` by a for-of
+  assert.deepEqual(at("casino/t.js", 14), [[], ["reason of later"]]);             // filled some way the scan doesn't see: a hole
+  assert.deepEqual(at("casino/t.js", 15), [[], []]);                              // a literal [] at the call: no payouts at all
+  assert.deepEqual(at("g.js", 3), [["zz pushed"], []]);
+  assert.deepEqual(at("g.js", 4), [[], ["null (nothing found)"]]);
+});
+
 test("the source scan: every type the site's code writes is described, or allowed with a reason", () => {
   const res = scanner.scan(repo);
   assert.ok(res.length > 150, "the scan found the writers (" + res.length + ")");
@@ -277,6 +357,7 @@ test("the source scan: every type the site's code writes is described, or allowe
     }
   }
   assert.deepEqual(bad, []);
+  assert.ok(PREMIUM_TYPES.length >= 13, `premium.js's tiers were read (${PREMIUM_TYPES.length} types)`);
   for (const a of ALLOW) {
     const [file, what, why, types] = a;
     assert.ok(used.has(a), `ALLOW entry no longer needed: ${file} ${what}`);
@@ -286,31 +367,70 @@ test("the source scan: every type the site's code writes is described, or allowe
   }
 });
 
-// module -> [the functions that write a type, the names the scan's WRITERS read them under]
-const MODS = { ledger: [["post", "postOrThrow"], ["ledger", "L"]], autoescrow: [["credit"], ["autoescrow"]],
-  funding: [["fundPayout", "fundPayoutEx", "queueClaim"], ["funding", "F"]], money: [["charge", "credit"], ["money"]], core: [["wallet"], ["C"]],
-  pools: [["charge", "fund"], ["P", "pools"]], patroutes: [["charge"], ["patroutes"]], budget: [["spendInTx"], ["B", "budget"]] };
-/** A writer module required under a name the scan doesn't read, and then written through. */
+// module (resolved from the requiring file: "./ledger" in escrow/ is escrow/ledger) -> the functions that write a type, the names the
+// scan's WRITERS read them under (lazy: called as NAME(), like ESC()), where they read those calls (in: [regex, said as]; all files when
+// absent) and whether they read an inline require("...").fn(...)
+const MODS = {
+  ledger: { fns: ["post", "postOrThrow"], names: ["ledger", "L"], inline: true, in: [/^(?!escrow\/(?!ledger\.js$))/, "files outside escrow/ (and escrow/ledger.js)"] },
+  "escrow/ledger": { fns: ["holdInTx", "refundInTx", "settleInTx", "grantInTx"], names: ["L", "esc"], lazy: ["ESC"] },
+  autoescrow: { fns: ["credit"], names: ["autoescrow"], inline: true },
+  funding: { fns: ["fundPayout", "fundPayoutEx", "queueClaim"], names: ["funding", "F"], inline: true },
+  "casino/money": { fns: ["charge", "credit"], names: ["money"], in: [/^casino\//, "casino/"] },
+  "capital/core": { fns: ["wallet"], names: ["C"], in: [/^capital\//, "capital/"] },
+  pools: { fns: ["charge", "fund"], names: ["P", "pools"], inline: true },
+  patroutes: { fns: ["charge"], names: ["P", "pools", "patroutes"], inline: true },
+  "policy/budget": { fns: ["spendInTx"], names: ["B", "budget"], inline: true },
+};
+// writers the scan reads only as a bare call inside their own file: never exported, or another file could call them unread
+const OWN = { feedstore: ["chargeFor", "refund"], likeness: ["payOut"], shop: ["move"], "lotto/service": ["refundPurchase"], "escrow/wagers": ["refundHold"],
+  "casino/service": ["stake"] };
+const resolveReq = (f, req) => path.posix.normalize(path.posix.join(path.posix.dirname(f), req)).replace(/\.js$/, "");
+const reEsc = (s) => s.replace(/\$/g, "\\$");
+/**
+ * A writer module the scan can't see written through: required under a name it doesn't read (eagerly, lazily as NAME(), or
+ * destructured), called where it doesn't read that writer, called inline where it reads no inline require - or an own-file writer exported.
+ */
 function aliasProblems(root) {
   const bad = [];
   for (const f of scanner.sourceFiles(root)) {
     const src = fs.readFileSync(path.join(root, f), "utf8");
     const code = scanner.codeMask(src);
-    const re = /(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*require\(\s*["'](?:\.{1,2}\/)+(?:[\w-]+\/)?(ledger|autoescrow|funding|money|core|pools|patroutes|budget)["']\s*\)/g;
+    const re = /(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*(\(\s*\)\s*=>\s*)?require\(\s*["']((?:\.{1,2}\/)+[\w/.-]+)["']\s*\)/g;
     let m;
     while ((m = re.exec(src))) {
       if (code[m.index] === " ") continue;                                 // in a comment or a string
-      const [fns, names] = MODS[m[2]];
+      const mod = resolveReq(f, m[3]), M = MODS[mod];
+      if (!M) continue;
       if (m[1].startsWith("{")) {
         const got = m[1].slice(1, -1).split(",").map((x) => x.split(":")[0].trim());
-        for (const fn of fns) if (got.includes(fn)) bad.push(`${f}: { ${fn} } = require(".../${m[2]}") - call it as ${names[0]}.${fn}(...) so the scan reads it`);
+        for (const fn of M.fns) if (got.includes(fn)) bad.push(`${f}: { ${fn} } = require(".../${mod}") - call it as ${M.names[0]}.${fn}(...) so the scan reads it`);
         continue;
       }
-      if (names.includes(m[1])) continue;
-      for (const fn of fns) {
-        if (new RegExp(`(?<![\\w$.])${m[1].replace(/\$/g, "\\$")}\\s*\\.\\s*${fn}\\s*\\(`).test(code)) {
-          bad.push(`${f}: ${m[1]}.${fn}(...) - require(".../${m[2]}") is read by the scan as ${names.join(" / ")} only`);
+      const name = m[1], lazy = !!m[2], shown = name + (lazy ? "()" : "");
+      for (const fn of M.fns) {
+        if (!new RegExp(`(?<![\\w$.])${reEsc(name)}${lazy ? "\\s*\\(\\s*\\)" : ""}\\s*\\.\\s*${fn}\\s*\\(`).test(code)) continue;
+        if (M.in && !M.in[0].test(f)) bad.push(`${f}: ${shown}.${fn}(...) - the scan reads require(".../${mod}")'s writers in ${M.in[1]} only`);
+        else if (!(lazy ? M.lazy || [] : M.names).includes(name)) {
+          bad.push(`${f}: ${shown}.${fn}(...) - require(".../${mod}") is read by the scan as ${[...M.names, ...(M.lazy || []).map((x) => x + "()")].join(" / ")} only`);
         }
+      }
+    }
+    const inl = /require\(\s*["']((?:\.{1,2}\/)+[\w/.-]+)["']\s*\)\s*\.\s*([\w$]+)\s*\(/g;
+    while ((m = inl.exec(src))) {
+      if (code[m.index] === " ") continue;
+      const mod = resolveReq(f, m[1]), M = MODS[mod];
+      if (!M || !M.fns.includes(m[2])) continue;
+      if (!M.inline || (M.in && !M.in[0].test(f))) bad.push(`${f}: require(".../${mod}").${m[2]}(...) - the scan doesn't read it there: call it as ${M.names[0]}.${m[2]}(...)`);
+    }
+  }
+  for (const [mod, fns] of Object.entries(OWN)) {
+    const file = path.join(root, mod + ".js");
+    if (!fs.existsSync(file)) continue;
+    const code = scanner.codeMask(fs.readFileSync(file, "utf8"));
+    const at = code.search(/\bmodule\.exports\b/);
+    for (const fn of fns) {
+      if ((at >= 0 && new RegExp(`(?<![\\w$.])${fn}(?![\\w$])`).test(code.slice(at))) || new RegExp(`\\bexports\\.${fn}\\b`).test(code)) {
+        bad.push(`${mod}.js exports ${fn}() - the scan reads its calls only inside ${mod}.js`);
       }
     }
   }
@@ -326,6 +446,9 @@ function insertProblems(root) {
     const n = (src.match(/INSERT\s+(?:OR\s+\w+\s+)?INTO\s+(?:transactions|bonus_winners)\s*\(/gi) || []).length;
     const seen = res.filter((r) => r.file === f && /^INSERT/.test(r.writer)).length;
     if (seen !== n) bad.push(`${f}: ${n} INSERT INTO transactions / bonus_winners, the scan read ${seen}`);
+    // a table name the scan can't read (a ${...} or a + concatenation) with a type column: it could be either table
+    const dyn = /INSERT\s+(?:OR\s+\w+\s+)?INTO\s*(?:\$\{[^}]*\}|["'`]\s*\+\s*[\w$.()]+\s*\+\s*["'`])\s*\(([^)]*)\)/gi;
+    for (const d of src.matchAll(dyn)) if (/\btype\b/i.test(d[1])) bad.push(`${f}: an INSERT INTO a table the scan can't read, with a type column`);
   }
   return bad;
 }
@@ -343,11 +466,36 @@ test("the scan can't be walked around: a writer module under another name, or an
     "  return CC.DEFAULT_CFG;",
     "}",
   ].join("\n"));
+  // 1.99apu review: a lazy require, the escrow ledger under another name or inline, casino/money.js outside casino/, an exported own-file writer
+  fs.mkdirSync(path.join(fake, "casino"));
+  fs.writeFileSync(path.join(fake, "b.js"), [
+    'const LG = () => require("./ledger");',
+    'const E = require("./escrow/ledger");',
+    'const ESC = () => require("./escrow/ledger");',
+    'const money = require("./casino/money");',
+    "async function b(uid) {",
+    '  await LG().post(uid, 5, "zz lazy");',
+    '  await E.holdInTx({ key: "k", reason: "zz escrow alias" });',
+    '  await ESC().holdInTx({ key: "k", reason: "zz read: ESC()" });',
+    '  await require("./escrow/ledger").settleInTx({ key: "k", payouts: [{ reason: "zz inline" }] });',
+    '  await money.credit("k", uid, 5, "zz outside casino/");',
+    '  await runQuery("INSERT INTO " + TBL + " (transactionId, userId, type, points) VALUES (?, ?, ?, ?)", ["i", uid, "zz concat", 5]);',
+    "  await runQuery(`INSERT INTO ${TBL} (key, value) VALUES (?, ?)`, [1, 2]);       // a key / value table: no type column",
+    "}",
+  ].join("\n"));
+  fs.writeFileSync(path.join(fake, "casino", "c.js"), 'const money = require("./money");\nasync function c(uid) { await money.credit("k", uid, 5, "zz read"); }\n');
+  fs.writeFileSync(path.join(fake, "likeness.js"), "async function payOut(u, a, type) { return [u, a, type]; }\nmodule.exports = { payOut };\n");
   assert.deepEqual(aliasProblems(fake), [
     'a.js: LG.post(...) - require(".../ledger") is read by the scan as ledger / L only',
     'a.js: { credit } = require(".../autoescrow") - call it as autoescrow.credit(...) so the scan reads it',
+    'b.js: LG().post(...) - require(".../ledger") is read by the scan as ledger / L only',
+    'b.js: E.holdInTx(...) - require(".../escrow/ledger") is read by the scan as L / esc / ESC() only',
+    'b.js: money.credit(...) - the scan reads require(".../casino/money")\'s writers in casino/ only',
+    'b.js: require(".../escrow/ledger").settleInTx(...) - the scan doesn\'t read it there: call it as L.settleInTx(...)',
+    "likeness.js exports payOut() - the scan reads its calls only inside likeness.js",
   ]);
-  assert.deepEqual(insertProblems(fake), ["a.js: 1 INSERT INTO transactions / bonus_winners, the scan read 0"]);
+  assert.deepEqual(insertProblems(fake), ["a.js: 1 INSERT INTO transactions / bonus_winners, the scan read 0",
+    "b.js: an INSERT INTO a table the scan can't read, with a type column"]);
   // and the site itself
   assert.deepEqual(aliasProblems(repo), []);
   assert.deepEqual(insertProblems(repo), []);

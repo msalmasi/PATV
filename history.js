@@ -22,7 +22,10 @@ const nice = (s) => String(s || "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const game = (s) => (/^tournament$/i.test(s) ? "tournament" : "Sit & Go");               // casino/mtt.js + casino/tourney.js types
 const redirected = (s) => (s ? " (redirected)" : "");     // an owner's redirect of an owed payout / refund (casino/owed.js, owedbook.js)
-const why = (s) => (s ? ` (${nice(s)})` : "");             // "bounty-expired-refund" -> " (expired)"
+// a refund's reason word: "bounty-expired-refund" -> " (expired)"; the few internal words a member wouldn't read right are reworded
+// (casino/retire.js "copy": a table copied from another database, retired at boot)
+const WHYS = { noshow: "no-show", cancel: "cancelled", copy: "table moved" };
+const why = (s) => (s ? ` (${WHYS[String(s).toLowerCase()] || nice(s)})` : "");
 // premium.js: "<emoji> <tier> buy|gift|contribution|renewal: p/<pad> | u/<user> | your Season Pass"
 const premium = (tier, m) => {
   const what = m[2] === "your Season Pass" ? "" : `: ${m[2]}`;
@@ -62,11 +65,11 @@ const RULES = [
   // payout / refund adds " (redirected)"; none of them matched the hyphenated rules above, so they all fell to "Admin & other"
   [/^blackjack (bet|autobet)$/i, "casino", "🂡", (a, m) => (/autobet/i.test(m[1]) ? `Blackjack bet (autobet)` : `Blackjack bet`)],
   [/^blackjack (double|split|insurance)$/i, "casino", "🂡", (a, m) => `Blackjack ${m[1].toLowerCase()}`],
-  [/^blackjack refund(?: \(([^)]+)\))?$/i, "casino", "↩️", (a, m) => `Blackjack bet refunded` + (m[1] ? ` (${m[1]})` : "")],
+  [/^blackjack refund(?: \(([^)]+)\))?$/i, "casino", "↩️", (a, m) => `Blackjack bet refunded` + why(m[1])],
   [/^holdem buy-in$/i, "casino", "♠️", () => `Bought into hold'em`],
   [/^holdem cash-out( \(redirected\))?$/i, "casino", "♠️", (a, m) => `Cashed out of hold'em` + redirected(m[1])],
   [/^holdem payout( \(redirected\))?$/i, "casino", "♠️", (a, m) => `Hold'em winnings` + redirected(m[1])],
-  [/^holdem refund(?: \(([^)]+)\))?$/i, "casino", "↩️", (a, m) => `Hold'em buy-in refunded` + (m[1] ? ` (${m[1]})` : "")],
+  [/^holdem refund(?: \(([^)]+)\))?$/i, "casino", "↩️", (a, m) => `Hold'em buy-in refunded` + why(m[1])],
   [/^(tournament|sit & go) entry$/i, "casino", "♠️", (a, m) => `Entered a ${game(m[1])}`],
   [/^(tournament|sit & go) prize( \(redirected\))?$/i, "casino", "🏆", (a, m) => `Won a ${game(m[1])} prize` + redirected(m[2])],
   [/^tournament guarantee$/i, "casino", "🏆", () => `Won a tournament prize (from its guarantee)`],
@@ -79,7 +82,8 @@ const RULES = [
   [/^bingo-cards$/i, "casino", "🔢", () => `Bought bingo cards`],
   [/^bingo-(line|blackout|rollover)$/i, "casino", "🔢", (a, m) => `Won bingo (${m[1]})`],
   [/^bingo-false-call$/i, "casino", "🔢", () => `Bingo false-call penalty`],
-  [/^bingo-restart-refund$/i, "casino", "↩️", () => `Bingo cards refunded (restart)`],
+  // before Pepe 1.99d a bingo restart refunded every "B..." hold, live bounty pots too (taken back as "bounty-refund-reversal")
+  [/^bingo-restart-refund$/i, "casino", "↩️", () => `Refunded at a bingo restart`],
   [/^wager-stake$/i, "casino", "🤝", () => `Put up a wager`, "vs"],
   [/^wager-win$/i, "casino", "🤝", () => `Won a wager`, "vs"],
   [/^loan-principal$/i, "casino", "💳", () => `Lent PAT`, "to"],
@@ -118,6 +122,7 @@ const RULES = [
   [/^avatar-regen$/i, "heist", "🖼️", () => `Re-rolled avatar`],
   [/^turf-claim(-refund)?$/i, "heist", "🗺️", (a, m) => m[1] ? `Turf claim buy-in refunded` : `Turf claim buy-in`],
   [/^turf-invade(-refund|-loot)?$/i, "heist", "⚔️", (a, m) => m[1] === "-loot" ? `Turf war loot` : m[1] ? `Raid buy-in refunded` : `Joined a turf raid`],
+  [/^turf-stake-refund$/i, "heist", "↩️", () => `Turf stake refunded`],   // 1.99apu: Pepe's turf season release (pepe_turfseason)
   [/^turf-bounty$/i, "heist", "🎯", () => `Most-wanted bounty`],
   [/^gang-(create|deposit|withdraw|disband)$/i, "heist", "🎩", (a, m) => ({ create: "Founded a gang", deposit: "Deposited to gang treasury", withdraw: "Withdrew from gang treasury", disband: "Gang disbanded — treasury share" })[m[1].toLowerCase()]],
   [/^Duel wager$/i, "games", "⚔️", () => `Duel stake`, "vs"],
@@ -140,7 +145,8 @@ const RULES = [
   [/^(ask|roast|look|imagine|chart|video|clip|snap|topic|remind|relay|say|music|web|epstein|camsurcharge|micsurcharge)(-refund)?$/i,
    "pepe", "🐸", (a, m) => `!${m[1].toLowerCase()}${m[2] ? " refunded" : ""}`],
   // 1.99apu: Pepe's _refund_pat ("<command>-refund") for the rest of his priced commands, his web job refunds ("command-imagine-refund")
-  [/^(clipmic|shoutout|sponsor|soundboard|xp)-refund$/i, "pepe", "↩️", (a, m) => `!${m[1].toLowerCase()} refunded`],
+  [/^(clipmic|shoutout|sponsor|soundboard|xp)-refund$/i, "pepe", "↩️", (a, m) => ({ shoutout: "DJ shout-out refunded", xp: "Bonus XP refunded" })[m[1].toLowerCase()] ||
+    `!${m[1].toLowerCase()} refunded`],
   [/^(sheetregen|avatarregen|gangcreate|heat_reduce)-refund$/i, "heist", "↩️", (a, m) => ({ sheetregen: "Heist sheet re-roll", avatarregen: "Avatar re-roll",
     gangcreate: "Gang founding", heat_reduce: "Heat reduction" })[m[1].toLowerCase()] + " refunded"],
   [/^spin-refund$/i, "wheel", "↩️", () => `Wheel spin refunded`],
@@ -150,7 +156,9 @@ const RULES = [
   [/^(music-queue|queue)-refund$/i, "pepe", "↩️", () => `Song queue refunded`],
   [/^soundboard (.+)$/i, "pepe", "🔊", (a, m) => `Played "${m[1]}" on the soundboard`],     // Pepe's !sb (pepe_soundboard: "soundboard <label>")
   [/^dj-shoutout$/i, "pepe", "📣", () => `DJ shout-out`],
-  [/^dj-shoutout-(?:[\w-]+-)?refund$/i, "pepe", "↩️", () => `DJ shout-out refunded`],
+  // Pepe's shout-out refunds (pepe_patter _shoutout_refund): "-orphan-refund", and "-expired" / "-cancel" with no "-refund"
+  [/^dj-shoutout-(?:(?:[\w-]+-)?refund|(expired|cancel))$/i, "pepe", "↩️", (a, m) => (m[1] ? ({ expired: "DJ shout-out refunded (the DJ didn't get to it)",
+    cancel: "DJ shout-out cancelled - refunded" })[m[1].toLowerCase()] : `DJ shout-out refunded`)],
   [/^💬 chat quote$/u, "pepe", "💬", () => `Clipped a chat quote`],   // quotes.js: the Live tab's ✂️ Clip chat (or Pepe's) - like !clip
   // 1.99apu likeness.js: a subject's cut of the paid commands that used their cam / mic / words / voice (the voice-royalty family),
   // released daily in batches - the batch id is never shown
@@ -182,7 +190,7 @@ const RULES = [
   [/^heist-pawn$/i, "heist", "🏪", () => `Pawned an item to the heist market`],
   [/^challenge-(stake|entry)$/i, "games", "🎤", (a, m) => /entry/i.test(m[1]) ? `Entered a mic challenge` : `Mic challenge stake`],
   [/^challenge-pot$/i, "games", "🎤", () => `Won a mic challenge pot`],
-  [/^challenge-(?:([\w-]+)-)?refund$/i, "games", "↩️", (a, m) => `Mic challenge stake refunded` + why(m[1])],
+  [/^challenge-(?:([\w-]+)-)?refund$/i, "games", "↩️", (a, m) => (/^entry$/i.test(m[1] || "") ? `Mic challenge entry fee refunded` : `Mic challenge stake refunded` + why(m[1]))],
   [/^pvp-(?:([\w-]+)-)?refund$/i, "games", "↩️", (a, m) => `Duel / brawl stake refunded` + why(m[1])],
   [/^cosmetic-(buy|gift|listing)$/i, "shop", "🎨", (a, m) => ({ buy: "Bought a cosmetic", gift: "Gifted a cosmetic", listing: "Bought a cosmetic from a player" })[m[1].toLowerCase()]],
   [/^cosmetic-sale$/i, "shop", "🎨", () => `Sold a cosmetic`],
@@ -196,15 +204,16 @@ const RULES = [
   [/^(Wager|Winnings)$/, "games", "⚔️", (a, m) => m[1] === "Wager" ? `Put up a stake` : `Winnings`],   // Pepe's /api/wager defaults
   [/^💸 room payout \((.+?)\) p\/(.+)$/u, "rewards", "💸", (a, m) => `Pad payout (${m[1]}) from p/${m[2]}`],   // recipe.js
   [/^pad owner royalties( \(final\))?: (.+)$/i, "rewards", "👑", (a, m) => `Pad owner royalties${m[1] ? " (final)" : ""}: ${m[2]}`],
-  [/^🎤 mic challenge prize(?: p\/(.+))?$/u, "rewards", "🎤", (a, m) => `Won a mic challenge` + (m[1] ? ` on p/${m[1]}` : "")],
-  [/^🚀 Pad welcome: p\/(.+)$/u, "rewards", "🚀", (a, m) => `Welcome bonus from p/${m[1]}`],   // launchpad.js
+  [/^🎤 mic challenge prize(?: p\/(.+))?$/u, "rewards", "🎤", (a, m) => `Mic challenge prize` + (m[1] ? ` on p/${m[1]}` : "")],   // challengepay.js: a score prize
+  [/^🚀 Pad welcome: p\/(.+)$/u, "rewards", "🚀", (a, m) => `Pad welcome bonus: p/${m[1]}`],   // launchpad.js (paid from the incentive budget)
   [/^Level (\d+) milestone$/i, "rewards", "⬆️", (a, m) => `Level ${m[1]} milestone reward`],
   [/^levelup$/i, "rewards", "⬆️", () => `Level-up reward`],
-  [/^activity-reward$/i, "rewards", "💬", () => `Chat activity reward`],
+  [/^activity-reward$/i, "rewards", "💬", () => `Daily activity reward (chat + mic)`],   // Pepe's monetary tick: chat lines + mic minutes
   [/^bonus win$/i, "rewards", "🎁", () => `Bonus`],   // a "bonus win" with no bonus_winners row to say what it was for
   [/^Claimed: PAT earned in chat$/i, "rewards", "⏳", () => `Claimed the PAT you earned in chat`],   // autoescrow.js
   [/^reward$/i, "rewards", "🎁", () => `Reward`],     // pools.js: a pool payout that named no type
-  [/^donation-reversal$/i, "rewards", "💳", () => `Card donation disputed - its PAT taken back`],
+  // donationpromo.js reverseDonation: a card refund AND a dispute write this type (the row's note says which)
+  [/^donation-reversal$/i, "rewards", "💳", () => `Card donation reversed - its PAT taken back`],
   [/^donation-restored$/i, "rewards", "💖", () => `Donation dispute closed in your favour - PAT back`],
   [/^donation-refund$/i, "rewards", "↩️", () => `Donation returned`],
   [/^🔊 soundboard: (.+)$/u, "shop", "🔊", (a, m) => `Bought the ${m[1]} soundboard`],   // soundboards.js
@@ -223,16 +232,18 @@ const RULES = [
   [/^stage (slot|feature) refund \((.+)\)$/i, "shop", "↩️", (a, m) => `Stage ${m[1].toLowerCase()} refund (${m[2]})`],   // mainstage.js
   [/^store refund: (.+?) \(order #\d+\)$/i, "shop", "↩️", (a, m) => `Refunded a store order: ${m[1]}`],   // shop.js: the store owner's side
   [/^store sale \(raffle prize\)$/i, "shop", "🛍️", () => `Store sale: a raffle's prize item`],
-  [/^feed (post|crosspost) \S+( refund \(not posted\))?$/i, "shop", "📝", (a, m) => (/cross/i.test(m[1]) ? `Cross-posted to the feed` : `Posted to the feed`) + (m[2] ? " - refunded (not posted)" : "")],
+  [/^feed (post|crosspost) \S+ refund \(not posted\)$/i, "shop", "↩️", (a, m) => (/cross/i.test(m[1]) ? `Cross-post refunded (not posted)` : `Feed post refunded (not posted)`)],
+  [/^feed (post|crosspost) \S+$/i, "shop", "📝", (a, m) => (/cross/i.test(m[1]) ? `Cross-posted to the feed` : `Posted to the feed`)],
   [/^creator (subscription|unlock|refund|earnings|clawback)$/i, "shop", "⭐", (a, m) => ({ subscription: "Subscribed to a creator", unlock: "Unlocked a creator post",
     refund: "Creator purchase refunded", earnings: "Creator earnings", clawback: "Creator earnings taken back (a refund)" })[m[1].toLowerCase()]],
   [/^command$/i, "pepe", "🐸", () => `Paid command`],   // pools.js: a charge that named no reason
-  [/^account-deleted$/i, "admin", "🗑️", () => `Account deleted - its balance went to the Federal Reserve`],   // accountdelete.js
+  [/^account-deleted$/i, "admin", "🗑️", () => `Account deleted - its balance was moved out`],   // accountdelete.js: by the account_deleted PAT Routing row
   [/^bot account cleanup$/i, "admin", "🧹", () => `Bot account cleaned up - its balance went to the Federal Reserve`],   // tools/bot-account-cleanup.js
   [/^fine: (.+)$/i, "admin", "⚖️", (a, m) => `Fined: ${m[1]}`],   // a one-off admin fine with its reason
   [/^pad vault deposit$/i, "admin", "🏦", () => `Moved PAT into a pad vault`],   // Pepe's pad vault deposit (escrow RV), like stash-deposit
   [/^roomvault-refund$/i, "admin", "↩️", () => `Pad vault deposit refunded`],
-  [/^escrow$/i, "admin", "🔒", () => `PAT held in escrow`],   // escrow/ledger.js: a hold that named no reason
+  // escrow/ledger.js (and Pepe's escrow): a hold - or a settle payout - that named no reason
+  [/^escrow$/i, "admin", "🔒", (a, m, r) => (r.points < 0 ? `PAT held in escrow` : `Paid out of escrow`)],
   [/^escrow-refund$/i, "admin", "↩️", () => `Escrow hold returned`],
   [/^[\w-]+-(cancel|expired|declined|void|late|deadline|recovery|settle)-refund$/i, "casino", "↩️", (a, m, r) => cap(nice(r.type))],
   [/^store sale: (.+?) to (\S+)/i, "shop", "🛍️", (a, m) => `Sold ${m[1]} to ${m[2]}`],

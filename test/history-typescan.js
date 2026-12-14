@@ -5,8 +5,10 @@
 // place of "bonus win"): ledger.post / postOrThrow, the wrappers around it (casino money, the escrow holds / settles, the
 // capital / funding / autoescrow / pools / feed / shop / lotto helpers) and every direct INSERT. For each call it reads the
 // type argument and works out what strings it can be: a literal, a template (a ${...} it can't follow is HOLE), either side of
-// ?: / || / ??, a + concatenation, a local variable or helper function's return in the same file, an object list's `reason`s.
-// What it can't follow is a HOLE (an expression text) - the test's allow-list must give each one a reason.
+// ?: / || / ??, a + concatenation, a local variable or helper function's return in the same file, an object list's `reason`s (a list
+// filled by push, walked by a for-of, or a property of what a local function returns, like casino/tourney.js's plan.payouts).
+// What it can't follow is a HOLE (an expression text) - the test's allow-list must give each one a reason; a writer call it reads
+// nothing at all for is a hole too (only a literal `payouts: []` at the call reads as no payouts).
 // It is a scanner, not a JS parser: enough for the shapes this codebase uses; a new shape it misreads shows up as a hole.
 "use strict";
 const fs = require("fs");
@@ -393,26 +395,71 @@ function alts(n, ctx, depth = 0, at = ctx.at) {
     default: return hole(n);
   }
 }
-/** The object literals an expression can be (a payouts / legs list: an array, a .map's arrow, a local variable, either branch). */
+/** `for (const <name> of <list>)` before `at` in the enclosing top-level statement -> the last one {value: list node, at} | null */
+function forOfDef(ctx, name, at) {
+  const src = ctx.src, code = ctx.mask || (ctx.mask = codeMask(src));
+  const re = new RegExp(`\\bfor\\s*\\(\\s*(?:const|let|var)\\s+${name.replace(/[$]/g, "\\$")}\\s+of\\b`, "g");
+  re.lastIndex = topStart(code, at);
+  let m, last = null;
+  while ((m = re.exec(code)) && m.index < at) {
+    const close = skipBalanced(src, code.indexOf("(", m.index));
+    last = { value: parseExpr(lex(src, m.index + m[0].length, close - 1)), at: m.index };
+  }
+  return last;
+}
+/** What is pushed into the list `name` before `at`: `name.push(x)` / `(c ? other : name).push(x)` -> [{value, at}] */
+function pushesInto(ctx, name, at) {
+  const src = ctx.src, code = ctx.mask || (ctx.mask = codeMask(src));
+  const re = new RegExp(`(?<![\\w$.])${name.replace(/[$]/g, "\\$")}\\s*\\)?\\s*\\.\\s*push\\s*\\(`, "g");
+  re.lastIndex = topStart(code, at);
+  const out = [];
+  let m;
+  while ((m = re.exec(code)) && m.index < at) for (const a of argsAt(src, m.index + m[0].length - 1)) out.push({ value: a.node, at: m.index });
+  return out;
+}
+/**
+ * The object literals an expression can be (a payouts / legs list: an array, a .map's arrow, a local variable - its pushes and the
+ * list a for-of variable walks too -, a property of an object it can follow, a local function's return, either branch).
+ * -> {objs: [{o: the object node, at: where it is}], holes}. Never silently empty for a list it can't see: a list defined [] that
+ * nothing visible fills is a hole.
+ */
 function objsOf(n, ctx, at, depth = 0) {
   const R = (objs, holes = []) => ({ objs, holes });
   const join = (xs) => xs.reduce((a, b) => R([...a.objs, ...b.objs], [...a.holes, ...b.holes]), R([]));
-  if (!n || depth > 8) return R([]);
+  if (!n) return R([]);
+  if (depth > 8) return R([], [unparse(n)]);
   switch (n.t) {
-    case "obj": return R([n]);
+    case "obj": return R([{ o: n, at }]);
     case "arr": return join(n.items.map((x) => objsOf(x, ctx, at, depth + 1)));
     case "cond": return join([objsOf(n.a, ctx, at, depth + 1), objsOf(n.b, ctx, at, depth + 1)]);
     case "paren": return objsOf(n.x, ctx, at, depth + 1);
-    case "call":
+    case "member": {                                  // plan.payouts: the `payouts` of each object `plan` can be
+      const base = objsOf(n.obj, ctx, at, depth + 1);
+      if (!base.objs.length) return R([], [unparse(n)]);
+      return join([R([], base.holes.length ? [unparse(n)] : []), ...base.objs.map(({ o, at: oat }) => {
+        const v = propOf(o, n.name);
+        return v ? objsOf(v, ctx, oat, depth + 1) : R([], [unparse(n)]);
+      })]);
+    }
+    case "call": {
       if (n.callee.t === "member" && ["map", "flatMap"].includes(n.callee.name) && n.args[0] && n.args[0].t === "arrow") {
         return join(returnsOf(n.args[0].body, at).map((r) => objsOf(r.node, ctx, r.at, depth + 1)));
       }
       if (n.callee.t === "member" && ["filter", "slice", "concat"].includes(n.callee.name)) return objsOf(n.callee.obj, ctx, at, depth + 1);
+      const fns = n.callee.t === "id" ? defsOf(ctx, n.callee.v, at).filter((d) => d.fn) : [];   // a local function: what it returns
+      if (fns.length) return join(fns.flatMap((f) => f.returns.map((r) => objsOf(r.node, ctx, r.at, depth + 1))));
       return R([], [unparse(n)]);
+    }
     case "id": {
-      const ds = defsOf(ctx, n.v, at).filter((d) => !d.fn);
+      let ds = defsOf(ctx, n.v, at).filter((d) => !d.fn);
+      const fo = forOfDef(ctx, n.v, at);             // `for (const p of list)`: the nearest binding wins
+      if (fo && ds.every((d) => d.at < fo.at)) ds = [fo];
       if (!ds.length) return R([], [unparse(n)]);
-      return join(ds.map((d) => objsOf(d.value, ctx, d.at, depth + 1)));
+      const pushed = pushesInto(ctx, n.v, at);
+      const r = join([...ds.map((d) => objsOf(d.value, ctx, d.at, depth + 1)), ...pushed.map((p) => objsOf(p.value, ctx, p.at, depth + 1))]);
+      // a list defined [] and filled some way the scan doesn't see: a hole, never "no payouts"
+      if (!r.objs.length && !r.holes.length && ds.some((d) => d.value.t === "arr")) return R([], [unparse(n)]);
+      return r;
     }
     default: return R([], [unparse(n)]);
   }
@@ -529,18 +576,21 @@ function scan(repo) {
           if (x && x.each !== undefined) {
             if (!x.each) r.holes.push(`${x.field} of (no list)`);
             const os = x.each ? objsOf(x.each, ctx, m.index) : { objs: [], holes: [] };
-            for (const o of os.objs) {
+            for (const { o, at } of os.objs) {
               const v = propOf(o, x.field);
               if (!v) { r.holes.push(`${x.field} of {...}`); continue; }
               ctx.seen = new Set();
-              const s = alts(v, ctx, 0, m.index);
+              const s = alts(v, ctx, 0, at);
               r.strs.push(...s.strs); r.holes.push(...s.holes);
             }
             r.holes.push(...os.holes.map((h) => `${x.field} of ${h}`));
+            // nothing read and nothing it couldn't follow: only right for a literal [] at the call ("payouts: []")
+            if (!r.strs.length && !r.holes.length && !(x.each && x.each.t === "arr" && !x.each.items.length)) r.holes.push(`${x.field} of ${unparse(x.each)} (nothing found)`);
           } else if (x) {
             ctx.seen = new Set();
             const s = alts(x, ctx, 0, m.index);
             r.strs.push(...s.strs); r.holes.push(...s.holes);
+            if (!r.strs.length && !r.holes.length) r.holes.push(`${unparse(x)} (nothing found)`);
           } else r.holes.push("(no type argument)");
           out.push({ file: f, line, writer: W.id, strs: [...new Set(r.strs)], holes: [...new Set(r.holes)] });
         }
