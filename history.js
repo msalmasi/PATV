@@ -20,8 +20,18 @@ const CATS = {
 
 const nice = (s) => String(s || "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const game = (s) => (/^tournament$/i.test(s) ? "tournament" : "Sit & Go");               // casino/mtt.js + casino/tourney.js types
+const redirected = (s) => (s ? " (redirected)" : "");     // an owner's redirect of an owed payout / refund (casino/owed.js, owedbook.js)
+const why = (s) => (s ? ` (${nice(s)})` : "");             // "bounty-expired-refund" -> " (expired)"
+// premium.js: "<emoji> <tier> buy|gift|contribution|renewal: p/<pad> | u/<user> | your Season Pass"
+const premium = (tier, m) => {
+  const what = m[2] === "your Season Pass" ? "" : `: ${m[2]}`;
+  return ({ buy: `Bought ${tier}`, gift: `Gifted ${tier}`, contribution: `Chipped in to ${tier}`, renewal: `${tier} renewed` })[m[1]] + what;
+};
 
-// [regex on the type, category, icon, text(amount, match, row)]
+// [regex on the type, category, icon, text(amount, match, row)] - first match wins. 1.99apu: every type the site or Pepe writes
+// needs one (a new type falls to "Admin & other" with "•" and the raw type): test/history-types.test.js scans the site's writers
+// (ledger.post, the casino / escrow / capital / funding helpers, INSERT INTO transactions...) and lists Pepe's, and fails on one.
 const RULES = [
   [/^Wager: (Gold|Public) Spin$/i, "wheel", "🎡", (a, m) => `Spun the ${m[1].toLowerCase()} wheel`],
   [/^Reward: (Gold|Public) Spin$/i, "wheel", "🎡", (a, m) => a > 0 ? `Won ${a.toLocaleString()} PAT on the ${m[1].toLowerCase()} wheel` : `Spun the ${m[1].toLowerCase()} wheel — no prize`],
@@ -39,14 +49,29 @@ const RULES = [
   [/^gift returned$/i, "tips", "🎁", () => `Gift returned (not accepted)`, ""],
   [/^jackpot-donation$/i, "casino", "🎰", () => `Donated to the casino jackpot`],
   [/^roulette bet$/i, "casino", "🛞", () => "Roulette bet"],
-  [/^roulette payout$/i, "casino", "🛞", () => "Roulette winnings"],
+  [/^roulette payout( \(redirected\))?$/i, "casino", "🛞", (a, m) => "Roulette winnings" + redirected(m[1])],
   [/^roulette refund(?: \(([^)]+)\))?$/i, "casino", "↩️", (a, m) => "Roulette bet refunded" + (m[1] ? " (" + m[1] + ")" : "")],
   [/^(blackjack wager|blackjack-bet|blackjack-autobet)$/i, "casino", "🂡", () => `Blackjack bet`],
   [/^blackjack-(double|split|insurance)$/i, "casino", "🂡", (a, m) => `Blackjack ${m[1]}`],
-  [/^(blackjack payout|blackjack-payout)$/i, "casino", "🂡", () => `Blackjack winnings`],
+  [/^(blackjack payout|blackjack-payout)( \(redirected\))?$/i, "casino", "🂡", (a, m) => `Blackjack winnings` + redirected(m[2])],
   [/^blackjack-restart-refund$/i, "casino", "↩️", () => `Blackjack bet refunded (restart)`],
   [/^holdem-buyin$/i, "casino", "♠️", () => `Bought into hold'em`],
   [/^holdem-(cashout|restart-refund)$/i, "casino", "♠️", () => `Cashed out of hold'em`],
+  // 1.99apu: the site's own tables (casino/service.js, holdem.js, mtt.js, tourney.js, retire.js) write their types with spaces -
+  // "blackjack bet", "blackjack refund (left the table)", "holdem buy-in", "sit & go entry" - and an owner's redirect of an owed
+  // payout / refund adds " (redirected)"; none of them matched the hyphenated rules above, so they all fell to "Admin & other"
+  [/^blackjack (bet|autobet)$/i, "casino", "🂡", (a, m) => (/autobet/i.test(m[1]) ? `Blackjack bet (autobet)` : `Blackjack bet`)],
+  [/^blackjack (double|split|insurance)$/i, "casino", "🂡", (a, m) => `Blackjack ${m[1].toLowerCase()}`],
+  [/^blackjack refund(?: \(([^)]+)\))?$/i, "casino", "↩️", (a, m) => `Blackjack bet refunded` + (m[1] ? ` (${m[1]})` : "")],
+  [/^holdem buy-in$/i, "casino", "♠️", () => `Bought into hold'em`],
+  [/^holdem cash-out( \(redirected\))?$/i, "casino", "♠️", (a, m) => `Cashed out of hold'em` + redirected(m[1])],
+  [/^holdem payout( \(redirected\))?$/i, "casino", "♠️", (a, m) => `Hold'em winnings` + redirected(m[1])],
+  [/^holdem refund(?: \(([^)]+)\))?$/i, "casino", "↩️", (a, m) => `Hold'em buy-in refunded` + (m[1] ? ` (${m[1]})` : "")],
+  [/^(tournament|sit & go) entry$/i, "casino", "♠️", (a, m) => `Entered a ${game(m[1])}`],
+  [/^(tournament|sit & go) prize( \(redirected\))?$/i, "casino", "🏆", (a, m) => `Won a ${game(m[1])} prize` + redirected(m[2])],
+  [/^tournament guarantee$/i, "casino", "🏆", () => `Won a tournament prize (from its guarantee)`],
+  [/^(tournament|sit & go) refund( \(redirected\))?$/i, "casino", "↩️", (a, m) => `${cap(game(m[1]))} entry refunded` + redirected(m[2])],
+  [/^sit & go cancelled$/i, "casino", "↩️", () => `Sit & Go called off - entry refunded`],
   [/^lotto-tickets$/i, "casino", "🎟️", () => `Bought lotto tickets`],
   [/^lotto-jackpot$/i, "casino", "🎰", () => `Won the LOTTO JACKPOT`],
   [/^lotto-(\d)(pb)?$/i, "casino", "🎟️", (a, m) => `Lotto prize (${m[1]}${m[2] ? " + Pepe Ball" : ""})`],
@@ -54,6 +79,7 @@ const RULES = [
   [/^bingo-cards$/i, "casino", "🔢", () => `Bought bingo cards`],
   [/^bingo-(line|blackout|rollover)$/i, "casino", "🔢", (a, m) => `Won bingo (${m[1]})`],
   [/^bingo-false-call$/i, "casino", "🔢", () => `Bingo false-call penalty`],
+  [/^bingo-restart-refund$/i, "casino", "↩️", () => `Bingo cards refunded (restart)`],
   [/^wager-stake$/i, "casino", "🤝", () => `Put up a wager`, "vs"],
   [/^wager-win$/i, "casino", "🤝", () => `Won a wager`, "vs"],
   [/^loan-principal$/i, "casino", "💳", () => `Lent PAT`, "to"],
@@ -62,7 +88,7 @@ const RULES = [
   [/^bounty-win$/i, "games", "🎯", () => `Collected a bounty`, "from"],
   [/^stash-deposit$/i, "admin", "🔐", () => `Moved PAT into a personal vault`],
   [/^stash-withdraw$/i, "admin", "🔐", () => `Took PAT out of a personal vault`],
-  [/^stash-deposit-refund$/i, "admin", "↩️", () => `Vault deposit refunded`],
+  [/^stash-(deposit|recovery)-refund$/i, "admin", "↩️", () => `Vault deposit refunded`],
   // PO-0b (a): a payout / refund for a personal vault its owner already closed is paid to the owner's wallet (stashes.closedCredit)
   [/^stash-closed-credit$/i, "admin", "🔐", () => `Paid to your wallet - the personal vault it was for is closed`],
   [/^loan-received$/i, "casino", "💳", () => `Borrowed PAT`, "from"],
@@ -73,6 +99,12 @@ const RULES = [
   [/^market-win \(re-settled\)$/i, "casino", "🔮", () => `Won a prediction market bet (re-settled)`],
   [/^market-resettle-clawback$/i, "casino", "⚖️", () => `Market payout taken back (re-settled)`],
   [/^market-resettle-undo$/i, "casino", "↩️", () => `Market re-settle undone - payout returned`],
+  // 1.99apu: the site's markets (capital/markets.js) and the Federal Reserve's loans (capital/reserve.js). A Reserve loan is
+  // repaid as "loan-repayment" (above), so the loan sits with it in the casino's loans, not in "Admin & other"
+  [/^market-buy$/i, "casino", "🔮", () => `Bought prediction market shares`],
+  [/^market-sell$/i, "casino", "🔮", () => `Sold prediction market shares`],
+  [/^market-refund$/i, "casino", "↩️", () => `Prediction market bet refunded`],
+  [/^reserve-loan$/i, "casino", "💳", () => `Borrowed PAT from the Federal Reserve`],
   [/^loan-/i, "casino", "💳", (a, m, r) => cap(nice(r.type))],
   [/^heist-buyin$/i, "heist", "🥷", () => `Joined a heist`],
   [/^heist-gear$/i, "heist", "🧰", () => `Bought heist gear`],
@@ -100,21 +132,108 @@ const RULES = [
   [/^pictionary-win$/i, "games", "🖼️", () => `Won a Pictionary round`],
   [/^voice-unlock-(.+)$/i, "pepe", "🗣️", (a, m) => `Unlocked Pepe's ${m[1]} voice`],
   [/^voice-royalty/i, "pepe", "🗣️", () => `Voice royalty`],
+  [/^voice-refund-(.+)$/i, "pepe", "↩️", (a, m) => `Pepe's ${m[1]} voice refunded`],      // 1.99apu: Pepe's _refund_pat (was "Used Pepe's refund-<v> voice")
   [/^voice-(.+)$/i, "pepe", "🗣️", (a, m) => `Used Pepe's ${m[1]} voice`],
   [/^sponsor$/i, "pepe", "📺", () => `Sponsored the room`],
   [/^(music-queue|queue)$/i, "pepe", "🎵", () => `Queued a song`],
   [/^autoclip(-refund)?$/i, "pepe", "📹", (a, m) => m[1] ? `Autoclip refunded` : `Prepaid autoclips`],
   [/^(ask|roast|look|imagine|chart|video|clip|snap|topic|remind|relay|say|music|web|epstein|camsurcharge|micsurcharge)(-refund)?$/i,
    "pepe", "🐸", (a, m) => `!${m[1].toLowerCase()}${m[2] ? " refunded" : ""}`],
+  // 1.99apu: Pepe's _refund_pat ("<command>-refund") for the rest of his priced commands, his web job refunds ("command-imagine-refund")
+  [/^(clipmic|shoutout|sponsor|soundboard|xp)-refund$/i, "pepe", "↩️", (a, m) => `!${m[1].toLowerCase()} refunded`],
+  [/^(sheetregen|avatarregen|gangcreate|heat_reduce)-refund$/i, "heist", "↩️", (a, m) => ({ sheetregen: "Heist sheet re-roll", avatarregen: "Avatar re-roll",
+    gangcreate: "Gang founding", heat_reduce: "Heat reduction" })[m[1].toLowerCase()] + " refunded"],
+  [/^spin-refund$/i, "wheel", "↩️", () => `Wheel spin refunded`],
+  [/^command-([\w-]+)-refund$/i, "pepe", "↩️", (a, m) => `!${m[1].toLowerCase()} refunded`],
   [/^command-camroast$/i, "pepe", "🔥", () => `!camroast`],
   [/^command-(\w+)$/i, "pepe", "🐸", (a, m) => ({ camsurcharge: "-cam surcharge", micsurcharge: "-mic surcharge" })[m[1].toLowerCase()] || `!${m[1].toLowerCase()}`],
-  [/^music-queue-refund$/i, "pepe", "↩️", () => `Song queue refunded`],
+  [/^(music-queue|queue)-refund$/i, "pepe", "↩️", () => `Song queue refunded`],
+  [/^soundboard (.+)$/i, "pepe", "🔊", (a, m) => `Played "${m[1]}" on the soundboard`],     // Pepe's !sb (pepe_soundboard: "soundboard <label>")
+  [/^dj-shoutout$/i, "pepe", "📣", () => `DJ shout-out`],
+  [/^dj-shoutout-(?:[\w-]+-)?refund$/i, "pepe", "↩️", () => `DJ shout-out refunded`],
+  [/^💬 chat quote$/u, "pepe", "💬", () => `Clipped a chat quote`],   // quotes.js: the Live tab's ✂️ Clip chat (or Pepe's) - like !clip
+  // 1.99apu likeness.js: a subject's cut of the paid commands that used their cam / mic / words / voice (the voice-royalty family),
+  // released daily in batches - the batch id is never shown
+  [/^🪞 likeness royalties \(.+\)$/u, "pepe", "🪞", () => `Likeness royalties - your cam, mic, words or voice in paid commands`],
+  [/^🗣\u{FE0F}? voice unlock: (.+)$/u, "pepe", "🗣️", (a, m) => `Unlocked the ${m[1]} voice`],
+  [/^🗣\u{FE0F}? voice deleted by its owner - half your unlock back \(.+\)$/u, "pepe", "↩️", () => `Half your voice unlock back - its owner deleted the voice`],
   [/^camfrog-trivia$/i, "games", "🧠", () => `Trivia`],
   [/^heist-(round|win)$/i, "heist", "🥷", () => `Heist loot`],
   [/^heist-refund$/i, "heist", "↩️", () => `Heist buy-in refunded`],
   [/^turf-wages$/i, "heist", "🎩", () => `Gang wages`],
   [/^(brawl|arena)-refund$/i, "games", "↩️", (a, m) => `${cap(m[1])} stake refunded`],
   [/^Poker Buy-in$/i, "casino", "♠️", () => `Bought into poker`],
+  // ── 1.99apu: the rest of what the site and Pepe write (a prod sweep of the "Admin & other" fallback + test/history-types.test.js).
+  // Bounties, Room Wars, mic challenges and cosmetics come BEFORE the catch-all "-refund" rule below, which reads any of them as casino.
+  [/^bounty-refund-reversal$/i, "games", "🎯", () => `Bounty refund reversed - your stake is back in the bounty`],
+  [/^bounty-(?:([\w-]+)-)?refund$/i, "games", "↩️", (a, m) => `Bounty stake refunded` + why(m[1])],
+  [/^room-raid-buyin$/i, "heist", "⚔️", () => `Room Wars raid buy-in`],
+  [/^room-(?:raid|war-([\w-]+))-refund$/i, "heist", "↩️", (a, m) => `Room Wars buy-in refunded` + why(m[1])],
+  [/^room-wars$/i, "heist", "⚔️", () => `Room Wars payout`],
+  [/^room-wars-disband$/i, "heist", "🎩", () => `Room Wars gang disbanded - treasury share`],
+  [/^room-war-bounty$/i, "heist", "🎯", () => `Room Wars bounty`],
+  [/^rw-rehearsal(-return)?$/i, "heist", "⚔️", (a, m) => m[1] ? `Room Wars rehearsal payout taken back` : `Room Wars rehearsal payout`],
+  [/^convoy-hijack-buyin$/i, "heist", "🚚", () => `Joined a convoy hijack`],
+  [/^convoy-hijack-(buyin-back|refund)$/i, "heist", "↩️", () => `Convoy hijack buy-in returned`],
+  [/^convoy-hijack$/i, "heist", "🚚", () => `Convoy hijack loot`],
+  [/^heist-market-buy$/i, "heist", "🏪", () => `Bought an item on the heist market`],
+  [/^heist-market-sale$/i, "heist", "🏪", () => `Sold an item on the heist market`],
+  [/^heist-market-refund$/i, "heist", "↩️", (a, m, r) => r.points < 0 ? `Heist market sale undone` : `Heist market purchase refunded`],
+  [/^heist-pawn$/i, "heist", "🏪", () => `Pawned an item to the heist market`],
+  [/^challenge-(stake|entry)$/i, "games", "🎤", (a, m) => /entry/i.test(m[1]) ? `Entered a mic challenge` : `Mic challenge stake`],
+  [/^challenge-pot$/i, "games", "🎤", () => `Won a mic challenge pot`],
+  [/^challenge-(?:([\w-]+)-)?refund$/i, "games", "↩️", (a, m) => `Mic challenge stake refunded` + why(m[1])],
+  [/^pvp-(?:([\w-]+)-)?refund$/i, "games", "↩️", (a, m) => `Duel / brawl stake refunded` + why(m[1])],
+  [/^cosmetic-(buy|gift|listing)$/i, "shop", "🎨", (a, m) => ({ buy: "Bought a cosmetic", gift: "Gifted a cosmetic", listing: "Bought a cosmetic from a player" })[m[1].toLowerCase()]],
+  [/^cosmetic-sale$/i, "shop", "🎨", () => `Sold a cosmetic`],
+  [/^cosmetic-(?:recovery-)?refund$/i, "shop", "↩️", () => `Cosmetic purchase refunded`],
+  [/^raffle tickets R(\d+)$/i, "games", "🎫", (a, m) => `Bought raffle tickets (R${m[1]})`],
+  [/^raffle refund R(\d+)$/i, "games", "↩️", (a, m) => `Raffle tickets refunded (R${m[1]})`],
+  [/^raffle prize back R(\d+)$/i, "games", "↩️", (a, m) => `Raffle prize returned (R${m[1]})`],
+  [/^raffle prize item$/i, "games", "🎫", () => `Paid for a raffle's prize item`],
+  [/^raffle prize$/i, "games", "🎫", (a, m, r) => r.points < 0 ? `Put up a raffle prize` : `Won a raffle prize`],
+  [/^raffle ticket sales$/i, "games", "🎫", () => `Raffle ticket sales`],
+  [/^(Wager|Winnings)$/, "games", "⚔️", (a, m) => m[1] === "Wager" ? `Put up a stake` : `Winnings`],   // Pepe's /api/wager defaults
+  [/^💸 room payout \((.+?)\) p\/(.+)$/u, "rewards", "💸", (a, m) => `Pad payout (${m[1]}) from p/${m[2]}`],   // recipe.js
+  [/^pad owner royalties( \(final\))?: (.+)$/i, "rewards", "👑", (a, m) => `Pad owner royalties${m[1] ? " (final)" : ""}: ${m[2]}`],
+  [/^🎤 mic challenge prize(?: p\/(.+))?$/u, "rewards", "🎤", (a, m) => `Won a mic challenge` + (m[1] ? ` on p/${m[1]}` : "")],
+  [/^🚀 Pad welcome: p\/(.+)$/u, "rewards", "🚀", (a, m) => `Welcome bonus from p/${m[1]}`],   // launchpad.js
+  [/^Level (\d+) milestone$/i, "rewards", "⬆️", (a, m) => `Level ${m[1]} milestone reward`],
+  [/^levelup$/i, "rewards", "⬆️", () => `Level-up reward`],
+  [/^activity-reward$/i, "rewards", "💬", () => `Chat activity reward`],
+  [/^bonus win$/i, "rewards", "🎁", () => `Bonus`],   // a "bonus win" with no bonus_winners row to say what it was for
+  [/^Claimed: PAT earned in chat$/i, "rewards", "⏳", () => `Claimed the PAT you earned in chat`],   // autoescrow.js
+  [/^reward$/i, "rewards", "🎁", () => `Reward`],     // pools.js: a pool payout that named no type
+  [/^donation-reversal$/i, "rewards", "💳", () => `Card donation disputed - its PAT taken back`],
+  [/^donation-restored$/i, "rewards", "💖", () => `Donation dispute closed in your favour - PAT back`],
+  [/^donation-refund$/i, "rewards", "↩️", () => `Donation returned`],
+  [/^🔊 soundboard: (.+)$/u, "shop", "🔊", (a, m) => `Bought the ${m[1]} soundboard`],   // soundboards.js
+  [/^🧸 sticker pack gift: (.+) for (\S+)$/u, "shop", "🧸", (a, m) => `Gifted the ${m[1]} sticker pack to ${m[2]}`],
+  [/^🧸 sticker pack( gift)?: (.+)$/u, "shop", "🧸", (a, m) => (m[1] ? `Gifted the ${m[2]} sticker pack` : `Bought the ${m[2]} sticker pack`)],
+  [/^📺 Prime Time (buy|gift|contribution|renewal): (.+)$/u, "shop", "📺", (a, m) => premium("Prime Time", m)],
+  [/^💎 Prime Time Plus (buy|gift|contribution|renewal): (.+)$/u, "shop", "💎", (a, m) => premium("Prime Time Plus", m)],
+  [/^🎟\u{FE0F}? Season Pass (buy|gift|contribution|renewal): (.+)$/u, "shop", "🎟️", (a, m) => premium("Season Pass", m)],
+  [/^🚀 boost p\/(.+)$/u, "shop", "🚀", (a, m) => `Boosted p/${m[1]}`],   // boosts.js
+  [/^🎨 pad cosmetic: (.+) p\/(.+)$/u, "shop", "🎨", (a, m) => `Bought ${m[1]} for p/${m[2]}`],   // padcosmetics.js
+  [/^🎁 pad cosmetic gift: (.+) p\/(.+)$/u, "shop", "🎁", (a, m) => `Gifted ${m[1]} to p/${m[2]}`],
+  [/^🧱 new pad p\/(.+)$/u, "shop", "🧱", (a, m) => `Made a new pad: p/${m[1]}`],   // padcreate.js
+  [/^📣 homepage banner hold: (.+)$/u, "shop", "📣", (a, m) => `Booked the homepage banner: ${m[1]}`],   // banner.js
+  [/^📣 homepage banner refund: (.+)$/u, "shop", "↩️", (a, m) => `Homepage banner refunded: ${m[1]}`],
+  [/^stage (slot|feature) hold \((\d+) min max\)$/i, "shop", "🎬", (a, m) => (/slot/i.test(m[1]) ? `Booked a stage slot` : `Paid to be featured on stage`) + ` (up to ${m[2]} min)`],
+  [/^stage (slot|feature) refund \((.+)\)$/i, "shop", "↩️", (a, m) => `Stage ${m[1].toLowerCase()} refund (${m[2]})`],   // mainstage.js
+  [/^store refund: (.+?) \(order #\d+\)$/i, "shop", "↩️", (a, m) => `Refunded a store order: ${m[1]}`],   // shop.js: the store owner's side
+  [/^store sale \(raffle prize\)$/i, "shop", "🛍️", () => `Store sale: a raffle's prize item`],
+  [/^feed (post|crosspost) \S+( refund \(not posted\))?$/i, "shop", "📝", (a, m) => (/cross/i.test(m[1]) ? `Cross-posted to the feed` : `Posted to the feed`) + (m[2] ? " - refunded (not posted)" : "")],
+  [/^creator (subscription|unlock|refund|earnings|clawback)$/i, "shop", "⭐", (a, m) => ({ subscription: "Subscribed to a creator", unlock: "Unlocked a creator post",
+    refund: "Creator purchase refunded", earnings: "Creator earnings", clawback: "Creator earnings taken back (a refund)" })[m[1].toLowerCase()]],
+  [/^command$/i, "pepe", "🐸", () => `Paid command`],   // pools.js: a charge that named no reason
+  [/^account-deleted$/i, "admin", "🗑️", () => `Account deleted - its balance went to the Federal Reserve`],   // accountdelete.js
+  [/^bot account cleanup$/i, "admin", "🧹", () => `Bot account cleaned up - its balance went to the Federal Reserve`],   // tools/bot-account-cleanup.js
+  [/^fine: (.+)$/i, "admin", "⚖️", (a, m) => `Fined: ${m[1]}`],   // a one-off admin fine with its reason
+  [/^pad vault deposit$/i, "admin", "🏦", () => `Moved PAT into a pad vault`],   // Pepe's pad vault deposit (escrow RV), like stash-deposit
+  [/^roomvault-refund$/i, "admin", "↩️", () => `Pad vault deposit refunded`],
+  [/^escrow$/i, "admin", "🔒", () => `PAT held in escrow`],   // escrow/ledger.js: a hold that named no reason
+  [/^escrow-refund$/i, "admin", "↩️", () => `Escrow hold returned`],
   [/^[\w-]+-(cancel|expired|declined|void|late|deadline|recovery|settle)-refund$/i, "casino", "↩️", (a, m, r) => cap(nice(r.type))],
   [/^store sale: (.+?) to (\S+)/i, "shop", "🛍️", (a, m) => `Sold ${m[1]} to ${m[2]}`],
   [/^shop purchase: (.+?) \(order #\d+\)$/i, "shop", "🛍️", (a, m) => `Ordered ${m[1]} in the shop`],
@@ -137,7 +256,8 @@ const RULES = [
   [/^level-up-bonus$/i, "rewards", "⬆️", () => `Level-up bonus`],
   [/^reserve-grant$/i, "admin", "🏛️", () => `Paid from the Federal Reserve`],
   [/^staff transfer$/i, "admin", "🛠️", () => `Staff transfer`],
-  [/^donation$/i, "rewards", "💖", () => `Supported PATV by card - thank you!`],   // 1.99jw: Stripe donation (stripebilling.js)
+  // 1.99jw: Stripe donation (stripebilling.js); 1.99apu: a debit "donation" is Pepe's !donate to a vault (pepe_donate), never a card
+  [/^donation$/i, "rewards", "💖", (a, m, r) => r.points < 0 ? `Donated PAT to a vault (!donate)` : `Supported PATV by card - thank you!`],
   [/^donation-crypto$/i, "rewards", "💖", () => `Supported PATV with a stablecoin donation - thank you!`],   // 1.99ks: cryptopay.js
   [/^(fine|modfine|automod-fine)(-refund)?$/i, "admin", "⚖️", (a, m) => m[2] ? `Fine refunded` : `Fined`],
   [/^Refund$/i, "admin", "↩️", () => `Refund`],
@@ -145,6 +265,9 @@ const RULES = [
   [/^balance-zeroed$/i, "admin", "🔀", () => `Balance moved out (account merge)`],
   [/^stale-reclaim$/i, "admin", "🗄️", () => `Inactive account archived - balance held by the Federal Reserve (signing in gives it back)`],
   [/^stale-restore$/i, "admin", "🗄️", () => `Welcome back - archived balance returned from the Federal Reserve`],
+  // 1.99apu: Pepe's replays / rehearsals / stage tests ("<x>-replay", "replay-<x>", "<x>-rehearsal", "<x>-stagetest") - last, so a
+  // real type above always wins (rw-rehearsal is Room Wars)
+  [/^(?:replay-.+|.+-(?:replay|rehearsal|stagetest))$/i, "admin", "🧪", () => `Test move (a replay or rehearsal)`],
 ];
 
 // A rule's optional 5th field is the word that joins the counterparty on ("vs", "to", "from";
