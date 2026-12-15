@@ -13,7 +13,7 @@ const ready = Promise.all([
 ]);
 
 const CATS = {
-  wheel: "🎡 Wheel", casino: "🎰 Casino", heist: "🥷 Heists & turf", games: "🥊 Games & fights",
+  wheel: "🎡 Wheel", casino: "🎰 Casino", loans: "💳 Loans & repayments", heist: "🥷 Heists & turf", games: "🥊 Games & fights",
   tips: "💸 Tips", shop: "🛍️ Shop & prizes", pepe: "🐸 Pepe commands", rewards: "🏅 Rewards & bonuses",
   admin: "🛠️ Admin & other",
 };
@@ -32,7 +32,8 @@ const premium = (tier, m) => {
   return ({ buy: `Bought ${tier}`, gift: `Gifted ${tier}`, contribution: `Chipped in to ${tier}`, renewal: `${tier} renewed` })[m[1]] + what;
 };
 
-// [regex on the type, category, icon, text(amount, match, row)] - first match wins. 1.99apu: every type the site or Pepe writes
+// [regex on the type, category (or a function of the row: one type that means two things by its sign), icon,
+// text(amount, match, row)] - first match wins. 1.99apu: every type the site or Pepe writes
 // needs one (a new type falls to "Admin & other" with "•" and the raw type): test/history-types.test.js scans the site's writers
 // (ledger.post, the casino / escrow / capital / funding helpers, INSERT INTO transactions...) and lists Pepe's, and fails on one.
 const RULES = [
@@ -86,7 +87,7 @@ const RULES = [
   [/^bingo-restart-refund$/i, "casino", "↩️", () => `Refunded at a bingo restart`],
   [/^wager-stake$/i, "casino", "🤝", () => `Put up a wager`, "vs"],
   [/^wager-win$/i, "casino", "🤝", () => `Won a wager`, "vs"],
-  [/^loan-principal$/i, "casino", "💳", () => `Lent PAT`, "to"],
+  [/^loan-principal$/i, "loans", "💳", () => `Lent PAT`, "to"],
   [/^bounty-post$/i, "games", "🎯", () => `Posted a bounty`],
   [/^bounty-add$/i, "games", "🎯", () => `Chipped in to a bounty`],
   [/^bounty-win$/i, "games", "🎯", () => `Collected a bounty`, "from"],
@@ -95,21 +96,25 @@ const RULES = [
   [/^stash-(deposit|recovery)-refund$/i, "admin", "↩️", () => `Vault deposit refunded`],
   // PO-0b (a): a payout / refund for a personal vault its owner already closed is paid to the owner's wallet (stashes.closedCredit)
   [/^stash-closed-credit$/i, "admin", "🔐", () => `Paid to your wallet - the personal vault it was for is closed`],
-  [/^loan-received$/i, "casino", "💳", () => `Borrowed PAT`, "from"],
-  [/^loan-repayment$/i, "casino", "💳", (a, m, r) => r.points < 0 ? `Repaid a loan` : `Loan repayment`, (r) => r.points < 0 ? "to" : "from"],
+  [/^loan-received$/i, "loans", "💳", () => `Borrowed PAT`, "from"],
+  [/^loan-repayment$/i, "loans", "💳", (a, m, r) => r.points < 0 ? `Repaid a loan` : `Loan repayment`, (r) => r.points < 0 ? "to" : "from"],
   [/^market-stake$/i, "casino", "🔮", () => `Bet on a prediction market`],
   [/^market-win$/i, "casino", "🔮", () => `Won a prediction market bet`],
   // 1.99ka: an admin re-settled a market (pepe_mktresettle): the wrong payout taken back, the right one paid
   [/^market-win \(re-settled\)$/i, "casino", "🔮", () => `Won a prediction market bet (re-settled)`],
   [/^market-resettle-clawback$/i, "casino", "⚖️", () => `Market payout taken back (re-settled)`],
   [/^market-resettle-undo$/i, "casino", "↩️", () => `Market re-settle undone - payout returned`],
-  // 1.99apu: the site's markets (capital/markets.js) and the Federal Reserve's loans (capital/reserve.js). A Reserve loan is
-  // repaid as "loan-repayment" (above), so the loan sits with it in the casino's loans, not in "Admin & other"
+  // 1.99apu: the site's markets (capital/markets.js) and the Federal Reserve's loans (capital/reserve.js). Every loan row - player
+  // loans (escrow/loans.js, Pepe's pepe_loan), a Reserve loan and its "loan-repayment", a loan's refunds - has its own
+  // "Loans & repayments" category (owner's call), never the casino's or "Admin & other"
   [/^market-buy$/i, "casino", "🔮", () => `Bought prediction market shares`],
   [/^market-sell$/i, "casino", "🔮", () => `Sold prediction market shares`],
   [/^market-refund$/i, "casino", "↩️", () => `Prediction market bet refunded`],
-  [/^reserve-loan$/i, "casino", "💳", () => `Borrowed PAT from the Federal Reserve`],
-  [/^loan-/i, "casino", "💳", (a, m, r) => cap(nice(r.type))],
+  [/^reserve-loan$/i, "loans", "💳", () => `Borrowed PAT from the Federal Reserve`],
+  // a loan's held PAT given back - an offer declined / cancelled / expired, or any loan hold refunded after a restart ("recovery"):
+  // "loan-declined-refund" -> "Loan PAT returned (declined)"
+  [/^loan-(?:([\w-]+)-)?refund$/i, "loans", "↩️", (a, m) => `Loan PAT returned` + why(m[1])],
+  [/^loan-/i, "loans", "💳", (a, m, r) => cap(nice(r.type))],
   [/^heist-buyin$/i, "heist", "🥷", () => `Joined a heist`],
   [/^heist-gear$/i, "heist", "🧰", () => `Bought heist gear`],
   [/^heist-vault$/i, "heist", "🔓", () => `Heist loot / cracked a vault`],
@@ -215,7 +220,8 @@ const RULES = [
   // donationpromo.js reverseDonation: a card refund AND a dispute write this type (the row's note says which)
   [/^donation-reversal$/i, "rewards", "💳", () => `Card donation reversed - its PAT taken back`],
   [/^donation-restored$/i, "rewards", "💖", () => `Donation dispute closed in your favour - PAT back`],
-  [/^donation-refund$/i, "rewards", "↩️", () => `Donation returned`],
+  // Pepe's !donate refunded (pepe_donate: the gift didn't go through) - with its debit in "Admin & other" (owner's call)
+  [/^donation-refund$/i, "admin", "↩️", () => `Donation (!donate) refunded - your PAT is back`],
   [/^🔊 soundboard: (.+)$/u, "shop", "🔊", (a, m) => `Bought the ${m[1]} soundboard`],   // soundboards.js
   [/^🧸 sticker pack gift: (.+) for (\S+)$/u, "shop", "🧸", (a, m) => `Gifted the ${m[1]} sticker pack to ${m[2]}`],
   [/^🧸 sticker pack( gift)?: (.+)$/u, "shop", "🧸", (a, m) => (m[1] ? `Gifted the ${m[2]} sticker pack` : `Bought the ${m[2]} sticker pack`)],
@@ -267,8 +273,10 @@ const RULES = [
   [/^level-up-bonus$/i, "rewards", "⬆️", () => `Level-up bonus`],
   [/^reserve-grant$/i, "admin", "🏛️", () => `Paid from the Federal Reserve`],
   [/^staff transfer$/i, "admin", "🛠️", () => `Staff transfer`],
-  // 1.99jw: Stripe donation (stripebilling.js); 1.99apu: a debit "donation" is Pepe's !donate to a vault (pepe_donate), never a card
-  [/^donation$/i, "rewards", "💖", (a, m, r) => r.points < 0 ? `Donated PAT to a vault (!donate)` : `Supported PATV by card - thank you!`],
+  // 1.99jw: Stripe donation (stripebilling.js); 1.99apu: a debit "donation" is Pepe's !donate (pepe_donate), never a card - a gift of
+  // PAT to a shared pool (the Casino vault, the Lotto pot, the House or Fort Knox), so it goes under "Admin & other" (owner's call);
+  // the card's credit is a reward
+  [/^donation$/i, (r) => (r.points < 0 ? "admin" : "rewards"), "💖", (a, m, r) => r.points < 0 ? `Donated PAT (!donate)` : `Supported PATV by card - thank you!`],
   [/^donation-crypto$/i, "rewards", "💖", () => `Supported PATV with a stablecoin donation - thank you!`],   // 1.99ks: cryptopay.js
   [/^(fine|modfine|automod-fine)(-refund)?$/i, "admin", "⚖️", (a, m) => m[2] ? `Fine refunded` : `Fined`],
   [/^Refund$/i, "admin", "↩️", () => `Refund`],
@@ -289,7 +297,7 @@ function describe(row) {
     const m = t.match(re);
     if (m) {
       const p = typeof prep === "function" ? prep(row) : prep;
-      return { cat, icon, text: fn(Math.abs(row.points || 0), m, row), cpPrep: p === undefined ? null : p };
+      return { cat: typeof cat === "function" ? cat(row) : cat, icon, text: fn(Math.abs(row.points || 0), m, row), cpPrep: p === undefined ? null : p };
     }
   }
   return { cat: "admin", icon: "•", text: cap(nice(t)) || "Transaction", cpPrep: null };
@@ -427,4 +435,4 @@ async function forUser(userId, { period = "30d", cat = null, page = 1, perPage =
   return { totals, items: filtered.slice((page - 1) * perPage, page * perPage), page, pages, count: filtered.length };
 }
 
-module.exports = { forUser, describe, identity, CATS, PERIODS };
+module.exports = { forUser, describe, identity, CATS, PERIODS, _RULES: RULES };   // _RULES: tests only

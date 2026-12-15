@@ -45,8 +45,9 @@ const SWEEP = [
   ["🎟️ Season Pass gift: u/bob", "shop"], ["📺 Prime Time gift: p/tea room", "shop"], ["🚀 boost p/night owls", "shop"],
   ["stage slot hold (30 min max)", "shop"], ["stage slot refund (12 of 30 min used)", "shop"], ["stage feature hold (15 min max)", "shop"],
   ["store refund: 🎬 Request: A Frog Movie (1999) (order #42)", "shop"],
-  // decided "admin"; reserve-loan moved to the casino's loans: it is repaid as "loan-repayment", a casino row (history.js)
-  ["reserve-loan", "casino"],
+  // first decided "admin"; the owner then gave every loan row its own "Loans & repayments" category (a Reserve loan sits with its
+  // "loan-repayment")
+  ["reserve-loan", "loans"],
   ["account-deleted", "admin"], ["bot account cleanup", "admin"], ["fine: inaccessible account (to the Federal Reserve)", "admin"],
   ["pad vault deposit", "admin"],
 ];
@@ -94,13 +95,14 @@ const PEPE = [
   ["market-recovery-refund", "casino"], ["market-resettle-clawback", "casino"],
   ["wager-stake", "casino"], ["wager-win", "casino"], ["wager-cancel-refund", "casino"], ["wager-deadline-refund", "casino"],
   ["wager-declined-refund", "casino"], ["wager-expired-refund", "casino"], ["wager-recovery-refund", "casino"], ["wager-void-refund", "casino"],
-  ["loan-principal", "casino"], ["loan-received", "casino"], ["loan-repayment", "casino"], ["loan-cancel-refund", "casino"],
-  ["loan-declined-refund", "casino"], ["loan-expired-refund", "casino"], ["loan-recovery-refund", "casino"], ["reserve-loan", "casino"],
+  ["loan-principal", "loans"], ["loan-received", "loans"], ["loan-repayment", "loans"], ["loan-cancel-refund", "loans"],
+  ["loan-declined-refund", "loans"], ["loan-expired-refund", "loans"], ["loan-recovery-refund", "loans"], ["reserve-loan", "loans"],
   // Pepe's escrow: a hold / payout with no reason, a refund, a hold refunded after a restart (the generic "-recovery-refund" rule: casino)
   ["escrow", "admin"], ["escrow-refund", "admin"], ["escrow-recovery-refund", "casino"],
   ["cosmetic-buy", "shop"], ["cosmetic-gift", "shop"], ["cosmetic-listing", "shop"], ["cosmetic-sale", "shop"], ["cosmetic-refund", "shop"],
   ["cosmetic-recovery-refund", "shop"],
-  ["donation", "rewards"], ["donation-refund", "rewards"],
+  // Pepe's "donation" is always a debit (!donate into a shared pool, pepe_donate) and "donation-refund" its refund: "Admin & other"
+  ["donation", "admin"], ["donation-refund", "admin"],
   ["fine", "admin"], ["modfine", "admin"], ["modfine-refund", "admin"], ["automod-fine", "admin"], ["automod-fine-refund", "admin"],
   ["camfrog-merge", "admin"], ["stash-deposit", "admin"], ["stash-withdraw", "admin"], ["stash-deposit-refund", "admin"], ["stash-recovery-refund", "admin"],
   ["pad vault deposit", "admin"], ["roomvault-refund", "admin"],
@@ -145,7 +147,7 @@ test("the sweep's shapes: each has its category, a real icon and a sentence (no 
   assert.equal(D("raffle prize", 500).text, "Won a raffle prize");
   assert.equal(D("soundboard Kazoo solo").text, 'Played "Kazoo solo" on the soundboard');
   assert.equal(D("donation", 1000).text, "Supported PATV by card - thank you!");
-  assert.equal(D("donation", -1000).text, "Donated PAT to a vault (!donate)");
+  assert.equal(D("donation", -1000).text, "Donated PAT (!donate)");
   assert.equal(D("voice-refund-frog", 10).text, "Pepe's frog voice refunded");
   // an unknown type still falls back - the guards below are what keep real types out of it
   assert.deepEqual([D("zz unheard of").cat, D("zz unheard of").icon], ["admin", FALLBACK]);
@@ -160,6 +162,56 @@ test("what Pepe and the chat bots write: each has its category and a real icon",
 });
 
 const DESC = (type, points) => { const d = D(type, points); return [d.cat, d.icon, d.text]; };
+
+test("owner's calls: every loan row is under its own Loans & repayments; a !donate debit and its refund are Admin & other", () => {
+  assert.equal(history.CATS.loans, "💳 Loans & repayments");
+  // both sides of every loan, player-to-player and the Federal Reserve's, and every refund of one (made-up amounts)
+  for (const type of ["loan-principal", "loan-received", "loan-repayment", "reserve-loan", "loan-cancel-refund", "loan-declined-refund",
+    "loan-expired-refund", "loan-recovery-refund", "loan-anything-new"]) {
+    for (const points of [-300, 300]) {
+      const d = D(type, points);
+      assert.equal(d.cat, "loans", `${type} ${points}`);
+      assert.equal(d.icon, /-refund$/.test(type) ? "↩️" : "💳", type);   // a refund reads like every other refund
+    }
+  }
+  assert.deepEqual(DESC("loan-repayment", -300), ["loans", "💳", "Repaid a loan"]);
+  assert.deepEqual(DESC("loan-repayment", 300), ["loans", "💳", "Loan repayment"]);
+  assert.deepEqual(DESC("reserve-loan", 300), ["loans", "💳", "Borrowed PAT from the Federal Reserve"]);
+  assert.deepEqual(DESC("loan-declined-refund", 300), ["loans", "↩️", "Loan PAT returned (declined)"]);
+  assert.deepEqual(DESC("loan-cancel-refund", 300), ["loans", "↩️", "Loan PAT returned (cancelled)"]);
+  assert.deepEqual(DESC("loan-expired-refund", 300), ["loans", "↩️", "Loan PAT returned (expired)"]);
+  assert.deepEqual(DESC("loan-recovery-refund", 300), ["loans", "↩️", "Loan PAT returned (recovery)"]);
+  // a Reserve grant is not a loan: it stays Admin & other
+  assert.equal(D("reserve-grant", 300).cat, "admin");
+  // one type, two meanings by its sign: the card's credit is a reward, Pepe's !donate debit is Admin & other
+  assert.deepEqual(DESC("donation", 1000), ["rewards", "💖", "Supported PATV by card - thank you!"]);
+  assert.deepEqual(DESC("donation", -1000), ["admin", "💖", "Donated PAT (!donate)"]);
+  assert.deepEqual(DESC("donation-refund", 1000), ["admin", "↩️", "Donation (!donate) refunded - your PAT is back"]);
+  // the card's other rows are unchanged
+  assert.equal(D("donation-crypto", 1000).cat, "rewards");
+  assert.equal(D("donation-restored", 1000).cat, "rewards");
+  assert.equal(D("donation-reversal", -1000).cat, "rewards");
+});
+
+test("every category a rule can give - fixed or by the row's sign - is a chip with a label", () => {
+  // the rules themselves (not the source text): a fixed category is a CATS key; a category function gives one for a debit, a credit,
+  // a zero and a row with no points at all (describe({ type }) alone, as some tests call it)
+  const RULES = history._RULES;
+  assert.ok(Array.isArray(RULES) && RULES.length > 200, `${RULES && RULES.length} rules`);
+  let byRow = 0;
+  for (const [re, cat] of RULES) {
+    assert.ok(re instanceof RegExp, String(re));
+    if (typeof cat === "function") {
+      byRow++;
+      for (const points of [-1, 0, 1, undefined]) {
+        const c = cat({ type: "x", points });
+        assert.ok(typeof c === "string" && history.CATS[c], `${re}: points ${points} -> category "${c}" has no label in CATS`);
+      }
+    } else assert.ok(typeof cat === "string" && history.CATS[cat], `${re}: category "${cat}" has no label in CATS`);
+  }
+  assert.ok(byRow >= 1, "the donation rule's category is by its sign");
+  assert.ok(history.CATS.admin, "the fallback's category");
+});
 
 test("review: a card donation's reversal reads true for a refund as well as a dispute (both write \"donation-reversal\")", () => {
   // stripebilling.js passes charge.refunded to donationpromo.reverseDonation as kind "refund": the same type, the note says which
