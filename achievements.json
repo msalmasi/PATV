@@ -1,5 +1,8 @@
 {
-  "_doc": "Camfrog achievements (Pepe 1.64). Seeded into the badges table on start (points = XP, pat = PAT from the 'achievements' payout vault). metric/threshold say what Pepe counts; icon is the badge art. Keep ids stable - they're badgeIds.",
+  "_doc": "Camfrog achievements (Pepe 1.64). Seeded into the badges table on start (points = XP, pat = PAT from the 'achievements' payout vault). metric/threshold say what Pepe counts; icon is the badge art. Keep ids stable - they're badgeIds. A row with an \"event\" can only be earned while that event runs (events below: over at ends_at, or earlier once the event's vault, pool, had been filled and holds less than empty_below); after it the ones a player doesn't have leave every count on /achievements.",
+  "events": {
+    "northpole-2026": {"name": "Rob the North Pole", "ends_at": "2027-01-06T05:00:00Z", "pool": "northpole", "empty_below": 250000}
+  },
   "achievements": [
     {"id": "cf_linked", "name": "Frog Bridge", "emoji": "🌉", "desc": "Linked your Camfrog account to PATV.", "metric": "linked", "threshold": 1, "xp": 2000, "pat": 25000, "tier": "common", "side": "bot"},
     {"id": "cf_chat_100", "name": "Yapper", "emoji": "💬", "desc": "Sent 100 messages in the Camfrog rooms.", "metric": "chat", "threshold": 100, "xp": 1000, "pat": 10000, "tier": "common", "side": "bot"},
@@ -87,6 +90,18 @@
     {"id": "cf_heist_won_1m", "name": "Big Score", "emoji": "💵", "desc": "Won 1,000,000 PAT on heists.", "metric": "heist_won_pat", "threshold": 1000000, "xp": 5000, "pat": 50000, "tier": "uncommon", "side": "bot"},
     {"id": "cf_heist_won_10m", "name": "Kingpin", "emoji": "👑", "desc": "Won 10,000,000 PAT on heists.", "metric": "heist_won_pat", "threshold": 10000000, "xp": 15000, "pat": 200000, "tier": "rare", "side": "bot"},
     {"id": "cf_heist_won_50m", "name": "Legend of the Underworld", "emoji": "🐉", "desc": "Won 50,000,000 PAT on heists.", "metric": "heist_won_pat", "threshold": 50000000, "xp": 30000, "pat": 500000, "tier": "legendary", "side": "bot"},
+    {"id": "cf_np_first", "name": "Not on the Nice List", "emoji": "📜", "desc": "Rode on your first North Pole job.", "metric": "np_jobs", "threshold": 1, "xp": 1000, "pat": 5000, "tier": "common", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_door", "name": "Ho Ho Whoa", "emoji": "🎅", "desc": "Got away through Santa's vault door.", "metric": "np_doors", "threshold": 1, "xp": 3000, "pat": 10000, "tier": "uncommon", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_presents", "name": "Present Perfect", "emoji": "🎁", "desc": "Opened 3 presents at the North Pole.", "metric": "np_presents", "threshold": 3, "xp": 3000, "pat": 10000, "tier": "uncommon", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_coal", "name": "Coal Portfolio", "emoji": "🪨", "desc": "Brought home 3 lumps of coal.", "metric": "np_coal", "threshold": 3, "xp": 2000, "pat": 5000, "tier": "common", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_solo", "name": "Home Alone", "emoji": "🏠", "desc": "Opened Santa's vault with nobody else on the job.", "metric": "np_solo", "threshold": 1, "xp": 5000, "pat": 15000, "tier": "uncommon", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_sleigh", "name": "Full Sleigh", "emoji": "🛷", "desc": "Got away on a sleigh with 6 or more robbers in it.", "metric": "np_sleigh", "threshold": 1, "xp": 5000, "pat": 15000, "tier": "uncommon", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_ride", "name": "No Eye Contact", "emoji": "🦌", "desc": "A Reindeer Ride carried your whole haul off when the door held.", "metric": "np_ride", "threshold": 1, "xp": 5000, "pat": 15000, "tier": "uncommon", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_silent", "name": "Silent Night", "emoji": "🤫", "desc": "A crew of 3 or more opened the vault and nobody missed a single check.", "metric": "np_silent", "threshold": 1, "xp": 8000, "pat": 25000, "tier": "rare", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_items", "name": "Stocking Stuffer", "emoji": "🧦", "desc": "Had all four holiday items work for you.", "metric": "np_item_kinds", "threshold": 4, "xp": 8000, "pat": 25000, "tier": "rare", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_500k", "name": "Santa's Sack", "emoji": "💰", "desc": "Took 500,000 PAT home from the North Pole.", "metric": "np_won_pat", "threshold": 500000, "xp": 10000, "pat": 25000, "tier": "rare", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_days5", "name": "Five Golden Heists", "emoji": "💍", "desc": "Robbed the North Pole on 5 different days.", "metric": "np_days", "threshold": 5, "xp": 10000, "pat": 25000, "tier": "rare", "side": "bot", "event": "northpole-2026"},
+    {"id": "cf_np_last", "name": "Cleaned Out", "emoji": "🧹", "desc": "Was on the crew that emptied Santa's vault.", "metric": "np_last", "threshold": 1, "xp": 20000, "pat": 50000, "tier": "legendary", "side": "bot", "event": "northpole-2026"},
     {"id": "cf_bail_25", "name": "Cut and Run", "emoji": "🏃", "desc": "Bailed out of 25 heists.", "metric": "heist_bails", "threshold": 25, "xp": 3000, "pat": 25000, "tier": "uncommon", "side": "bot"},
     {"id": "cf_pinched_25", "name": "Usual Suspect", "emoji": "🚓", "desc": "Got pinched on 25 heists.", "metric": "heist_pinches", "threshold": 25, "xp": 3000, "pat": 25000, "tier": "uncommon", "side": "bot"},
     {"id": "cf_reroll_1", "name": "New Me", "emoji": "🪞", "desc": "Re-rolled your heist character sheet.", "metric": "sheet_rerolls", "threshold": 1, "xp": 1000, "pat": 10000, "tier": "common", "side": "bot"},
