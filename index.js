@@ -2276,17 +2276,20 @@ async function resolveCounterparty(name) {
 const idemReady = runQuery(`CREATE TABLE IF NOT EXISTS idempotency_keys (
   key TEXT PRIMARY KEY, endpoint TEXT NOT NULL, status INTEGER, body TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`).catch(() => {});
+const idemClaim = require("./idemclaim");
 function idemKey(req) {
   const k = (req.body && req.body.idempotency_key) || req.get("Idempotency-Key");
   return k ? String(k).slice(0, 120) : null;
 }
-// Returns {replay: true} after sending the stored response, or {replay: false, done(status, body)}.
-async function idemBegin(req, res, endpoint) {
+// Returns {replay: true} after sending the stored response, or {replay: false, done(status, body), commit(move)}.
+// 1.99apv `atomic` (the wager routes): the route moves PAT through commit() only, so the move and its answer are one transaction and
+// a claim whose process died is free again after a minute (idemclaim.js).
+async function idemBegin(req, res, endpoint, { atomic = false } = {}) {
   const key = idemKey(req);
-  if (!key) return { replay: false, done: () => {}, fail: () => {} };
+  if (!key) return { replay: false, done: () => {}, fail: () => {}, commit: (move) => idemClaim.commit(null, endpoint, move) };
   await idemReady;
-  const claimed = await runQuery("INSERT OR IGNORE INTO idempotency_keys (key, endpoint) VALUES (?, ?)", [key, endpoint]);
-  if (!claimed || claimed.changes === 0) {
+  const claimed = await runQuery("INSERT OR IGNORE INTO idempotency_keys (key, endpoint, body) VALUES (?, ?, ?)", [key, endpoint, atomic ? idemClaim.MARK : null]);
+  if ((!claimed || claimed.changes === 0) && !(atomic && (await idemClaim.takeOver(key)))) {
     const prev = await getQuery("SELECT status, body FROM idempotency_keys WHERE key = ?", [key]);
     if (prev.length && prev[0].status) {
       // 1.99kn: marked as a replay, so the caller doesn't book the side effects (Pepe's routing of a charge) twice
@@ -2303,6 +2306,7 @@ async function idemBegin(req, res, endpoint) {
     done: (status, body) => require("./huboutbox").idemDone(key, endpoint, status, body),
     // a crash releases the key so a retry can run (nothing was committed)
     fail: () => runQuery("DELETE FROM idempotency_keys WHERE key = ? AND status IS NULL", [key]).catch(() => {}),
+    commit: (move) => idemClaim.commit(key, endpoint, move),
   };
 }
 
@@ -2316,9 +2320,12 @@ app.post("/api/wager/charge", async (req, res) => {
   if (!isBotToken(password)) return res.status(403).json({ ok: false, error: "unauthorized" });
   const byId = req.body && req.body.userId ? String(req.body.userId) : null;     // 1.99tc: the stable id when Pepe has it
   if ((!username && !byId) || !Number.isFinite(amount) || amount <= 0) return res.status(400).json({ ok: false, error: "bad_request" });
-  const idem = await idemBegin(req, res, "wager/charge");
+  const idem = await idemBegin(req, res, "wager/charge", { atomic: true });
   if (idem.replay) return;
-  const reply = (status, body) => { idem.done(status, body); return res.status(status).json(body); };
+  const reply = (status, body) => { idem.done(status, body); return res.status(status).json(body); };     // the refusals before any debit
+  const refused = (debit) => (debit.code === ledger.E_INSUFFICIENT
+    ? { status: 402, body: { ok: false, error: "insufficient" } }
+    : { status: 404, body: { ok: false, error: "no_user", code: ledger.E_TARGET_NOT_FOUND } });
   try {
     // 1.99tc: userId (followed through merges), else the username - an old (renamed / merged) one via usernames.js
     const who = await require("./usernames").resolveRecord({ userId: byId, username }, { cols: "userId, username, casino_banned" });
@@ -2343,21 +2350,22 @@ app.post("/api/wager/charge", async (req, res) => {
     const route = patroutes.cleanRoute(req.body.route);
     const rkey = route ? idemKey(req) : null;
     if (route && patroutes.validKey(rkey)) {
-      const debit = await patroutes.charge({ key: rkey, userId, username: users[0].username || username, amount, reason, counterparty: cp, route });
-      if (!debit.ok) {
-        return debit.code === ledger.E_INSUFFICIENT
-          ? reply(402, { ok: false, error: "insufficient" })
-          : reply(404, { ok: false, error: "no_user", code: ledger.E_TARGET_NOT_FOUND });
-      }
-      return reply(200, { ok: true, route_key: rkey });
+      await patroutes.init();             // its table is made outside the transaction
+      const out = await idem.commit(async () => {
+        const debit = await patroutes.charge({ key: rkey, userId, username: users[0].username || username, amount, reason, counterparty: cp, route });
+        return debit.ok ? { status: 200, body: { ok: true, route_key: rkey } } : refused(debit);
+      });
+      return res.status(out.status).json(out.body);
     }
-    const debit = await ledger.post(userId, -amount, reason, { requireCover: true, system: siteBan.systemCharge(reason), counterparty: cp, source: "wager/charge" });
-    if (!debit.ok) {
-      return debit.code === ledger.E_INSUFFICIENT
-        ? reply(402, { ok: false, error: "insufficient" })
-        : reply(404, { ok: false, error: "no_user", code: ledger.E_TARGET_NOT_FOUND });
-    }
-    reply(200, { ok: true });
+    const out = await idem.commit(async () => {
+      const debit = await ledger.post(userId, -amount, reason, { requireCover: true, system: siteBan.systemCharge(reason), counterparty: cp, source: "wager/charge" });
+      if (!debit.ok) return refused(debit);
+      // 1.99apv: `at` = the wallet row's own second. Pepe sends it back with a heist's buy-ins (pools.js charged_at), so a crew that
+      // forms over New York's midnight is booked on the day it paid
+      const row = (await getQuery("SELECT CAST(strftime('%s', timestamp) AS INTEGER) AS s FROM transactions WHERE transactionId = ?", [debit.transactionId]))[0];
+      return { status: 200, body: Object.assign({ ok: true }, row && row.s ? { at: row.s } : {}) };
+    });
+    res.status(out.status).json(out.body);
   } catch (e) {
     idem.fail();
     console.error("wager charge error:", e);
@@ -2372,7 +2380,7 @@ app.post("/api/wager/payout", async (req, res) => {
   if (!isBotToken(password)) return res.status(403).json({ ok: false, error: "unauthorized" });
   const byId = req.body && req.body.userId ? String(req.body.userId) : null;     // 1.99tc: the stable id when Pepe has it
   if ((!username && !byId) || !Number.isFinite(amount) || amount <= 0) return res.status(400).json({ ok: false, error: "bad_request" });
-  const idem = await idemBegin(req, res, "wager/payout");
+  const idem = await idemBegin(req, res, "wager/payout", { atomic: true });
   if (idem.replay) return;
   try {
     // 1.99tc: a payout Pepe kept for days names the account as it was then: userId first, else the username - an old
@@ -2385,14 +2393,13 @@ app.post("/api/wager/payout", async (req, res) => {
     }
     const users = [who.user];
     const cp = await resolveCounterparty(req.body.counterparty);
-    const paid = await ledger.post(users[0].userId, amount, reason, { counterparty: cp, resolveMerged: true, source: "wager/payout" });
-    if (!paid.ok) {
-      const body = { ok: false, error: "no_user", code: ledger.E_TARGET_NOT_FOUND };
-      idem.done(404, body);
-      return res.status(404).json(body);
-    }
-    idem.done(200, { ok: true });
-    res.json({ ok: true });
+    let paid;
+    const out = await idem.commit(async () => {
+      paid = await ledger.post(users[0].userId, amount, reason, { counterparty: cp, resolveMerged: true, source: "wager/payout" });
+      return paid.ok ? { status: 200, body: { ok: true } } : { status: 404, body: { ok: false, error: "no_user", code: ledger.E_TARGET_NOT_FOUND } };
+    });
+    res.status(out.status).json(out.body);
+    if (!paid.ok) return;
     // 1.99nc: cf_market for the account a market win is actually paid to (web-only too; Pepe no longer counts market_wins
     // by name). Once per payout (Pepe's idempotency key); the badge itself is given once anyway.
     if (/^market-win/.test(reason)) {

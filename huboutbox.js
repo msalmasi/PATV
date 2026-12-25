@@ -902,10 +902,16 @@ function safeChat() { try { return require("./chatswitches").all(); } catch (e) 
  * here; a second done() writes nothing). (The hub has no intake for this topic before R-4 - seam plan D-1 - and answers 404;
  * the topic then backs off on its own.)
  */
-async function idemDone(key, endpoint, status, body) {
+async function idemDone(key, endpoint, status, body, { strict = false } = {}) {
   const b = body && typeof body === "object" ? body : {};
-  const update = () => runQuery("UPDATE idempotency_keys SET status = ?, body = ? WHERE key = ?", [status, JSON.stringify(b), key]);
-  if (!/^ix:/.test(String(key || "")) || !on("econ")) return update().catch(() => {});
+  // 1.99apv strict (idemclaim.js: the move and its answer are one transaction): the answer must land on a claim that has none yet,
+  // and anything else throws - the caller's transaction then takes the move back
+  const update = async () => {
+    const r = await runQuery(`UPDATE idempotency_keys SET status = ?, body = ? WHERE key = ?${strict ? " AND status IS NULL" : ""}`, [status, JSON.stringify(b), key]);
+    if (strict && (!r || r.changes !== 1)) throw new Error(`the answer of ${String(key).slice(0, 60)} can't be stored`);
+  };
+  const lost = (e) => { if (strict) throw e; };
+  if (!/^ix:/.test(String(key || "")) || !on("econ")) return update().catch(lost);
   return tx(async () => {
     await update();
     await emit("econ/committed", String(key), {
@@ -913,7 +919,7 @@ async function idemDone(key, endpoint, status, body) {
       outcome: { status: Number(status) || 0, ok: Number(status) < 300, code: b.error || b.code || null },
       endpoint: String(endpoint || ""), at: now(),
     }, { dedupe: "econ:" + key });
-  }).catch((e) => console.error("[hub_outbox] econ/committed:", e.message));
+  }).catch((e) => { console.error("[hub_outbox] econ/committed:", e.message); lost(e); });
 }
 
 // ── timers (index.js start(); nothing is sent while HUB_V1_URL is unset) ──
