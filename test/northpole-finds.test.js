@@ -130,6 +130,8 @@ test("they are drawn: five gold rings one inside the other; night blue climbing 
   assert.equal([ring.border, ...sh.map((s) => s.color)].filter(gold).length, 5, "five golden rings");
   sh.forEach((s, i) => { assert.equal(gold(s.color), i % 2 === 1, "gap, ring, gap, ring"); assert.ok(s.spread > (i ? sh[i - 1].spread : 0), "each outside the last"); });
   assert.ok(sh[sh.length - 1].spread <= 12, "fits the small cards");
+  assert.ok(sh.every((s) => Number.isInteger(s.spread)), "whole pixels: half ones blur the five rings into a coil");
+  assert.equal(byId.get("ad_five_rings").style.emoji, "🍐", "the partridge left its pear (Windows draws the ring emoji silver)");
   // the name: every stop reads on the site's grounds, and it only ever gets lighter
   for (const c of nc) for (const ground of ["#111312", "#1a1a1a", "#17301a"]) assert.ok(contrast(c, ground) >= 3.5, `${c} on ${ground}: ${contrast(c, ground).toFixed(2)}`);
   for (const c of nc) assert.ok(contrast(c, "#1a1a1a") >= 4.5, c);
@@ -137,11 +139,15 @@ test("they are drawn: five gold rings one inside the other; night blue climbing 
   assert.ok(parseInt(nc[0].slice(5), 16) > 200 && parseInt(nc[0].slice(1, 3), 16) < 110, "it starts blue");
   // the banner: every crumb lies on the plate or right beside it, the sock hangs together - at any width (px from one place)
   const css = CS.bannerCss(bn);
-  assert.match(css, /radial-gradient\(circle at calc\(46% - 17px\) calc\(80% - 2px\), #d9964e/);
+  assert.match(css, /radial-gradient\(circle at calc\(58% - 17px\) calc\(80% - 2px\), #d9964e/);
   const at = (x, y) => bn.filter((g) => g.fn === "radial" && g.at[0] === x && g.at[1] === y);
-  assert.equal(at(46, 80).filter((g) => g.shape === "circle").length, 8, "crumbs");
-  for (const g of at(46, 80)) assert.ok(Math.abs(g.at[2] || 0) <= 70 && Math.abs(g.at[3] || 0) <= 8, JSON.stringify(g.at));
-  assert.equal(at(16, 25).filter((g) => /^#d8343c$/.test(g.stops[0][0])).length, 2, "one sock: a leg and a foot");
+  assert.equal(at(58, 80).filter((g) => g.shape === "circle").length, 8, "crumbs");
+  for (const g of at(58, 80)) assert.ok(Math.abs(g.at[2] || 0) <= 70 && Math.abs(g.at[3] || 0) <= 8, JSON.stringify(g.at));
+  assert.equal(at(36, 25).filter((g) => /^#d8343c$/.test(g.stops[0][0])).length, 2, "one sock: a leg and a foot");
+  // the vault door is the badges' own: gold and peppermint, with a four-armed gold wheel on it - not a set of plain rings
+  const door = at(86, 46), face = door[door.length - 1].stops.map((s) => s[0]);
+  for (const c of ["#ffcf4d", "#d8343c", "#f7f1ea"]) assert.ok(face.includes(c), "door: " + c);
+  assert.deepEqual(door.filter((g) => Math.abs(g.at[2] || 0) + Math.abs(g.at[3] || 0) === 16).map((g) => g.at.slice(2)), [[16, 0], [-16, 0], [0, 16], [0, -16]], "the wheel's four knobs");
 });
 
 test("a gradient's place may carry a px offset; a place without one is written as it always was", () => {
