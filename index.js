@@ -1602,7 +1602,7 @@ app.get("/achievements", addUser, async (req, res) => {
       "SELECT badgeId, COUNT(*) AS n FROM user_badges WHERE badgeId NOT LIKE 'cf_%' GROUP BY badgeId")).map((r) => [r.badgeId, r.n]));
     res.render("achievements", { user: req.user ? req.user.username : null, viewing,
                                  own: !viewing || (req.user && who && who.userId === req.user.userId),
-                                 achievements: site.concat(achievements.list()),
+                                 achievements: site.concat(achievements.list()), events: await achievements.eventState(),
                                  holders: Object.assign({}, holders, siteHolders), owned });
   } catch (e) {
     console.error("[achievements] page:", e);

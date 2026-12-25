@@ -13,9 +13,11 @@ const { runQuery, getQuery } = require("./dbUtils");
 const funding = require("./funding");
 
 const CATALOG_FILE = path.join(__dirname, "achievements.json");
-let catalog = [];
+let catalog = [], EVENTS = {};
 try {
-  catalog = (JSON.parse(fs.readFileSync(CATALOG_FILE, "utf8")).achievements || []);
+  const doc = JSON.parse(fs.readFileSync(CATALOG_FILE, "utf8"));
+  catalog = doc.achievements || [];
+  EVENTS = doc.events || {};
 } catch (e) {
   console.error("[achievements] catalog:", e.message);
 }
@@ -597,6 +599,29 @@ function list() {
   return catalog.map((a) => ({ ...a, icon: iconFor(a) }));
 }
 
+/**
+ * The time-limited events some achievements belong to (achievements.json "events", a row's "event"):
+ * {id: {name, ends (ms), over}}. Over at its end, or earlier once its vault was emptied: the pool had been filled and now holds
+ * less than empty_below. Only what a page says and counts depends on it - an award that's still on its way is paid as always.
+ */
+async function eventState(at = Date.now()) {
+  const out = {};
+  for (const [id, e] of Object.entries(EVENTS)) {
+    const ends = Date.parse(e.ends_at);
+    let over = at >= ends;
+    if (!over && e.pool) {
+      try {
+        const low = Number(e.empty_below) || 1;
+        if (await require("./pools").balance(e.pool) < low) {
+          over = !!(await getQuery("SELECT 1 FROM pool_move_legs WHERE pool = ? AND amount >= ? LIMIT 1", [e.pool, low])).length;
+        }
+      } catch (err) { console.error("[achievements] event " + id + ":", err.message); }
+    }
+    out[id] = { name: e.name, ends, over };
+  }
+  return out;
+}
+
 // Phase 5 (achprogress.js): the site evaluates Pepe's counters itself - award one achievement to the account behind a Pepe
 // record key (a Camfrog login, or "u:<userId>" for an account with none), with XP and PAT like his own award call.
 function awardLogin(login, badgeId, { silent = false } = {}) {
@@ -605,7 +630,7 @@ function awardLogin(login, badgeId, { silent = false } = {}) {
   return award(who, badgeId, updateLevelFn, { silent });
 }
 
-module.exports = { award, awardCount, list, ready, checkWeb, setUpdateLevel, feed, ackFeed, plexBackfill, PLEX_METRICS, telegramBackfill, TG_METRICS, googleBackfill, GOOGLE_METRICS,
+module.exports = { award, awardCount, list, eventState, ready, checkWeb, setUpdateLevel, feed, ackFeed, plexBackfill, PLEX_METRICS, telegramBackfill, TG_METRICS, googleBackfill, GOOGLE_METRICS,
                    appleBackfill, APPLE_METRICS,
                    voiceBackfill, voiceCloned, VOICE_METRICS,
                    featureBackfill, featureMetrics, FEATURE_METRICS, mark, poke, webMetrics, awardLogin };

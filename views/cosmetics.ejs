@@ -115,8 +115,9 @@
       <div class="cxp-muted">Season over — find one on the <a href="/cosmetics?tab=market#tabs">market</a>.</div>
     <% } else if (it.unlock && it.unlock.level) { %>
       <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🔓</span> Free at level <%= it.unlock.level %><%= me && me.level >= it.unlock.level ? ' — yours!' : '' %></div>
-    <% } else if (it.unlock && it.unlock.achievement) { %>
-      <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🔓</span> Free with the achievement</div>
+    <% } else if (it.unlock && it.unlock.achievement) { const ev = typeof achEvent !== 'undefined' && achEvent[it.unlock.achievement]; %>
+      <% if (ev && ev.over) { %><div class="cxp-muted">Its event is over — find one on the <a href="/cosmetics?tab=market#tabs">market</a>.</div>
+      <% } else { %><div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🔓</span> Free with the achievement<%= ev ? ', until ' + new Date(ev.ends - 1).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'America/New_York' }) : '' %></div><% } %>
     <% } else { %>
       <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🎲</span> <%= (it.drop_events || []).includes('bounty') ? 'Drops from completed bounties' : (it.drop_events || []).includes('northpole') ? 'Found behind Santa\'s vault door in the North Pole heist' : 'Drops from heists, the arena, bingo and bounties' %> — or buy one on the market.</div>
     <% } %>
@@ -657,7 +658,7 @@
       });
     }
     var s = document.createElement('script');
-    s.src = '/public/js/avatar.js?v=3';
+    s.src = '/public/js/avatar.js?v=4';
     s.onload = draw;
     document.head.appendChild(s);
   })();

@@ -21,6 +21,8 @@
 //   Shadow   {inset?: true, y?: px, blur?: px, spread?: px, color: Color}   -> "[inset ]0 <y> <blur>[ <spread>] <color>"
 //   Gradient {fn: linear | repeating-linear | radial | repeating-radial, angle (linear, deg) | shape + at: [x%, y%] (radial),
 //             stops: [Color | [Color, "<positions>"]]}
+//             at: [x%, y%, dx, dy] moves the centre dx / dy px from that place, so the parts of one small thing (a sock, a plate)
+//             stay together at every width; shape may carry its radii ("ellipse 32px 7px")
 //
 // The hub never gets CSS (CA §5.5: render hints only). lookOf(item) is the item's part of a structured look (rt-schema
 // look.schema.json): name {kind, colors ≤ 12, anim, period_s}, avatar.deco {ring {colors ≤ 8, w ≤ 8, glow, spin}, emoji},
@@ -34,7 +36,7 @@ const EFFECTS = ["sparkle", "snow", "embers", "confetti", "matrix", "hearts", "d
 const GTF_OPT = { gtf_hat: "hat", gtf_mask: "mask", gtf_outfit: "outfit", gtf_prop: "prop", gtf_bg: "bg", gtf_frame: "frame" };
 const GTF_LAYERS = {
   gtf_hat: ["crown", "tophat", "cowboy", "beanie", "halo", "horns", "party", "chef", "viking", "pirate",
-            "beehive", "tiara", "rainbowwig", "muir", "bow", "catears", "bunny", "flowercrown", "bountyhat", "lotus", "bobble", "earmuffs"],
+            "beehive", "tiara", "rainbowwig", "muir", "bow", "catears", "bunny", "flowercrown", "bountyhat", "lotus", "bobble", "earmuffs", "santahat"],
   gtf_mask: ["balaclava", "domino", "sunglasses", "monocle", "eyepatch", "bandana", "lashes", "puphood", "heartshades", "alien"],
   gtf_outfit: ["suit", "hoodie", "prison", "tuxedo", "goldchain", "bandolier",
                "sequin", "boa", "harness", "collar", "latex", "sundress", "cardigan", "pridecape", "reaper", "fireside", "winterlights"],
@@ -79,9 +81,10 @@ function shadow(s) {
   return `${s.inset ? "inset " : ""}0 ${px(s.y || 0)} ${px(s.blur || 0)}${s.spread != null ? " " + px(s.spread) : ""} ${color(s.color)}`;
 }
 const stop = (s) => (Array.isArray(s) ? `${color(s[0])} ${s[1]}` : color(s));
+const place = (pct, d) => (Number(d) ? `calc(${num(pct)}% ${Number(d) < 0 ? "-" : "+"} ${px(Math.abs(d))})` : `${num(pct)}%`);
 function gradient(g) {
   const radial = /radial$/.test(g.fn);
-  const head = radial ? `${g.shape} at ${num(g.at[0])}% ${num(g.at[1])}%` : `${num(g.angle)}deg`;
+  const head = radial ? `${g.shape} at ${place(g.at[0], g.at[2])} ${place(g.at[1], g.at[3])}` : `${num(g.angle)}deg`;
   return `${g.fn}-gradient(${[head].concat(g.stops.map(stop)).join(", ")})`;
 }
 /** avatar_decoration style.ring -> the ring CSS (border colour + box shadows). */

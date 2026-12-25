@@ -68,6 +68,7 @@ const LAYER_EMOJI = {
   alien: "👽", reaper: "💀", scythe: "⚰️", skateboard: "🛹",
   bobble: "🧶", fireside: "🧣", sparkler: "🎇",                    // November 2026: 🍂 Fireside
   earmuffs: "🎧", winterlights: "🧥", lantern: "🕯️",              // December 2026: ❄️ Winter Lights
+  santahat: "🎅",                                                  // December 2026: the North Pole heist
 };
 const EFFECTS = CSTYLE.EFFECTS;
 const TAGS = CAT.tags || {};
@@ -784,10 +785,14 @@ async function pageData(req) {
     listings: await marketListings(sort), fee: MARKET_FEE_PCT, listMin: LIST_MIN, showcaseMax: SHOWCASE_MAX,
     user: req.user ? req.user.username : null, me: null, inv: null, badges: [], showcase: [], acts: [], seed: null,
     msg: require("./notices").read(req), ACCOUNT_KINDS, GTF_KINDS, counts: {},     // 1.99ade: ?m=<id> (notices.js), never ?msg= text
-    myListings: new Set(), equippedR: {}, achName: ACH_NAME,
+    myListings: new Set(), equippedR: {}, achName: ACH_NAME, achEvent: {},   // achEvent: {achievement id: its time-limited event}
     padCat: [],                                  // 1.99ew: premium PAD cosmetics (padcosmetics.js) - the "Pad" group
   };
   try { d.padCat = require("./padcosmetics").catalog(now).filter((i) => i.sale); } catch (e) { d.padCat = []; }
+  try {
+    const A = require("./achievements"), ev = await A.eventState(now);
+    for (const a of A.list()) if (a.event && ev[a.event]) d.achEvent[a.id] = ev[a.event];
+  } catch (e) { d.achEvent = {}; }
   for (const it of ITEMS) d.counts[it.kind] = (d.counts[it.kind] || 0) + 1;
   if (req.user && req.user.userId) {
     const me = await resolveUser({ userId: req.user.userId });

@@ -17,7 +17,9 @@ const C = require(path.join(repo, "cosmetics"));
 const byId = new Map(CAT.items.map((it) => [it.id, it]));
 const view = fs.readFileSync(path.join(repo, "views", "cosmetics.ejs"), "utf8");
 const IDS = ["nc_naughty_list", "ad_jingle_bells", "pb_gift_wrap", "bn_workshop_3am"];
-const SET = CAT.items.filter((it) => (it.drop_events || []).includes("northpole"));
+// the fifth find, the legendary 🎅 Borrowed Hat, has its own test (northpole-finds.test.js)
+const HAT = "gh_borrowed_hat";
+const SET = CAT.items.filter((it) => (it.drop_events || []).includes("northpole") && it.id !== HAT);
 
 const lum = (hex) => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -46,7 +48,7 @@ test("only the event northpole drops them - and that event can drop each of the 
   const rnd = Math.random;
   const pick = (event, share) => { const got = new Set(); for (let i = 0; i < 400; i++) { let n = 0; Math.random = () => (n++ ? (i + 0.5) / 400 : 0); const it = C.pickDrop(event, null, share); if (it) got.add(it.id); } return got; };
   try {
-    assert.deepEqual([...pick("northpole", 0.5)].sort(), [...IDS].sort(), "the event's own half");
+    assert.deepEqual([...pick("northpole", 0.5)].sort(), [...IDS, HAT].sort(), "the event's own half");
     for (const event of ["crack", "door", "store", "convoy", "arena", "bingo", "bounty", "bounty_post", "duel", "brawl", "lotto", "wheel", "wheel_jackpot", ""]) {
       const got = pick(event, 1);
       assert.ok(!IDS.some((id) => got.has(id)), event + " never drops one");
