@@ -4189,6 +4189,30 @@
    }
   },
   {
+   "id": "nc_silent_night",
+   "kind": "name_color",
+   "render": {
+    "id": "nc_silent_night",
+    "kind": "name_color",
+    "name": "Silent Night",
+    "rarity": "rare",
+    "css": "background: linear-gradient(90deg, #5b7cf7, #7d97ff, #c3d0ff, #fff3cf); background-size: 100% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;"
+   },
+   "look": {
+    "name": {
+     "item": "nc_silent_night",
+     "kind": "gradient",
+     "colors": [
+      "#5b7cf7",
+      "#7d97ff",
+      "#c3d0ff",
+      "#fff3cf"
+     ],
+     "anim": "none"
+    }
+   }
+  },
+  {
    "id": "nc_toffeeapple",
    "kind": "name_color",
    "render": {
@@ -4287,6 +4311,37 @@
    }
   },
   {
+   "id": "ad_five_rings",
+   "kind": "avatar_decoration",
+   "render": {
+    "id": "ad_five_rings",
+    "kind": "avatar_decoration",
+    "name": "Five Golden Rings",
+    "rarity": "rare",
+    "ring": "border-color: #ffd54a; box-shadow: 0 0 0 1.5px #3a2405, 0 0 0 3px #ffc93c, 0 0 0 4.5px #3a2405, 0 0 0 6px #ffe07a, 0 0 0 7.5px #3a2405, 0 0 0 9px #ffc93c, 0 0 0 10.5px #3a2405, 0 0 0 12px #ffe07a;",
+    "conic": "",
+    "spin": false,
+    "emoji": "💍"
+   },
+   "look": {
+    "deco": {
+     "item": "ad_five_rings",
+     "ring": {
+      "colors": [
+       "#ffd54a",
+       "#3a2405",
+       "#ffc93c",
+       "#ffe07a"
+      ],
+      "w": 2,
+      "glow": 0,
+      "spin": false
+     },
+     "emoji": "💍"
+    }
+   }
+  },
+  {
    "id": "ad_secondhelping",
    "kind": "avatar_decoration",
    "render": {
@@ -4341,6 +4396,26 @@
       "spin": false
      },
      "emoji": "🎉"
+    }
+   }
+  },
+  {
+   "id": "bn_empty_vault",
+   "kind": "profile_banner",
+   "render": {
+    "id": "bn_empty_vault",
+    "kind": "profile_banner",
+    "name": "Nothing Left But Crumbs",
+    "rarity": "legendary",
+    "css": "background: radial-gradient(circle at 16% calc(25% + 1.5px), #ffcf4d 0 1.8px, transparent 2.6px), radial-gradient(ellipse 8.5px 4.5px at 16% calc(25% + 6px), #fff6e6 88%, transparent 100%), radial-gradient(ellipse 7px 15px at 16% calc(25% + 18px), #d8343c 92%, transparent 100%), radial-gradient(ellipse 5px 5px at calc(16% + 13px) calc(25% + 32px), #2fae72 85%, transparent 100%), radial-gradient(ellipse 12px 7px at calc(16% + 6px) calc(25% + 31px), #d8343c 92%, transparent 100%), radial-gradient(circle at calc(46% - 17px) calc(80% - 2px), #d9964e 0 2.2px, transparent 3px), radial-gradient(circle at calc(46% - 4px) calc(80% + 1px), #c47f3a 0 2.8px, transparent 3.5999999999999996px), radial-gradient(circle at calc(46% + 7px) calc(80% - 2.5px), #d9964e 0 1.8px, transparent 2.6px), radial-gradient(circle at calc(46% + 18px) calc(80% + 1px), #c47f3a 0 2.3px, transparent 3.0999999999999996px), radial-gradient(circle at calc(46% - 10px) calc(80% - 4px), #8a5326 0 1.2px, transparent 2px), radial-gradient(circle at calc(46% + 54px) calc(80% + 5px), #d9964e 0 2px, transparent 2.8px), radial-gradient(circle at calc(46% + 66px) calc(80% + 2px), #c47f3a 0 1.4px, transparent 2.2px), radial-gradient(circle at calc(46% - 55px) calc(80% + 5px), #d9964e 0 1.7px, transparent 2.5px), radial-gradient(ellipse 31px 6px at 46% 80%, #c5d0dd 0 88%, transparent 100%), radial-gradient(ellipse 44px 9.5px at 46% 80%, #f4f8ff 0 90%, transparent 100%), radial-gradient(ellipse 48px 7px at 46% calc(80% + 7px), rgba(5, 7, 12, .55) 0 50%, transparent 100%), radial-gradient(circle at 86% 46%, #ffcf4d 0 5px, #7c5a17 5.5px 7px, #93a1b3 7.5px 21px, #5a6779 21.5px 24px, #b9c4d2 24.5px 33px, #4a5566 33.5px 36px, transparent 37px), linear-gradient(0deg, #39424f 0 20%, #5f6b7b 20% 22.5%, transparent 22.5%), linear-gradient(180deg, transparent 0 24%, #77849a 24% 26.5%, #0c1017 26.5% 31%, transparent 40%), radial-gradient(circle at 46% 0%, rgba(255, 233, 176, .42) 0, rgba(255, 233, 176, .12) 80px, transparent 170px), linear-gradient(180deg, #1b212b 0%, #28303c 100%);"
+   },
+   "look": {
+    "banner": {
+     "colors": [
+      "#1b212b",
+      "#28303c"
+     ],
+     "angle": 180
     }
    }
   },
@@ -4449,6 +4524,25 @@
     "gtf": [
      "hat",
      "earmuffs"
+    ]
+   }
+  },
+  {
+   "id": "gh_borrowed_hat",
+   "kind": "gtf_hat",
+   "render": {
+    "id": "gh_borrowed_hat",
+    "kind": "gtf_hat",
+    "name": "Borrowed Hat",
+    "rarity": "legendary",
+    "layer": "santahat",
+    "opt": "hat",
+    "emoji": "🎅"
+   },
+   "look": {
+    "gtf": [
+     "hat",
+     "santahat"
     ]
    }
   },

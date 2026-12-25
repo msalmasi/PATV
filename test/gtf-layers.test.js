@@ -193,7 +193,7 @@ test("❄️ Winter Lights art: the lantern never paints on the face, the muffs 
   }
 });
 
-test("every page loads avatar.js with one cache-buster, bumped past the Fireside build (a cached copy would drop the new layers)", () => {
+test("every page loads avatar.js with one cache-buster, bumped past the Winter Lights build (a cached copy would drop the new layers)", () => {
   const fs = require("fs");
   const views = path.join(repo, "views");
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
@@ -204,5 +204,5 @@ test("every page loads avatar.js with one cache-buster, bumped past the Fireside
   assert.ok(loads.length >= 4, "cosmetics, the GTF sheet, the heist view and the gang avatars: " + JSON.stringify(loads));
   const vs = new Set(loads.map((x) => x[1]));
   assert.equal(vs.size, 1, "one version everywhere: " + JSON.stringify(loads));
-  assert.ok([...vs][0] >= 3, "?v=3 or later: the ❄️ Winter Lights layers (earmuffs, winterlights, lantern) came after ?v=2");
+  assert.ok([...vs][0] >= 4, "?v=4 or later: the North Pole heist's santahat came after ?v=3 (the ❄️ Winter Lights layers)");
 });

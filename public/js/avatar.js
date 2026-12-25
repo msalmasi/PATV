@@ -340,6 +340,21 @@
       P(1, 2, b); P(1, 8, b);
       P(2, 0, f); P(2, 1, f); P(3, 0, f); P(3, 1, fd); P(4, 0, fd);    // the muffs, over the ears - cream with a shade,
       P(2, 9, f); P(2, 10, f); P(3, 10, f); P(3, 9, fd); P(4, 10, fd); // clear of the eyes (cols 2-3 / 7-8)
+    },
+    // ── December 2026: the North Pole heist (found behind Santa's vault door) ──
+    santahat(P) {                                     // Santa's own hat, a size too big: tilted, the tip flopped down the left side
+      const r = '#D01F2E', h = '#F04452', d = '#8F0F1E', w = '#FFFFFF', s = '#B4C4D6';
+      P(-2, 2, null); P(-2, 8, null);                                   // whatever stood up there (antennae) is under it now
+      for (let x = 3; x <= 7; x++) P(-2, x, x === 3 ? h : r);           // the crown, leaning left
+      for (let x = 1; x <= 8; x++) P(-1, x, x === 1 ? h : r);
+      for (let x = 0; x <= 8; x++) P(0, x, x === 0 ? h : x === 2 || x === 3 ? d : r);
+      P(1, 3, r); P(1, 4, r);
+      P(1, -1, h); P(1, 0, r); P(1, 1, d); P(2, -1, r); P(2, 0, d);     // the tip, folded over and hanging down
+      for (let x = 2; x <= 5; x++) { P(2, x, w); P(3, x, s); }          // the fur brim: down on the left brow, up on the right,
+      for (let x = 5; x <= 10; x++) P(1, x, w);                         // its shade under it - never over an eye (rows 4-5)
+      for (let x = 6; x <= 10; x++) P(2, x, s);
+      P(0, 9, w); P(0, 10, w);
+      for (let x = -2; x <= 0; x++) { P(3, x, w); P(4, x, x ? w : s); P(5, x, s); }   // the pompom, beside the cheek
     }
   };
 

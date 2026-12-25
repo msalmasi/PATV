@@ -40,7 +40,7 @@ test("the ring (19), border (21) and banner (18) items carry fields, never CSS s
   }
   for (const it of of("profile_border")) { assert.equal(it.style.css, undefined, it.id); assert.equal(typeof it.style.border, "object", it.id); }
   for (const it of of("profile_banner")) { assert.equal(it.style.background, undefined, it.id); assert.ok(Array.isArray(it.style.banner), it.id); }
-  assert.equal(of("avatar_decoration").filter((it) => it.style.ring).length, 9, "nine hand-written rings became fields");
+  assert.ok(of("avatar_decoration").filter((it) => it.style.ring).length >= 9, "nine hand-written rings became fields (💍 Five Golden Rings joined as fields)");
 });
 
 test("each item's structured look is pinned and fits look.schema.json (hex colours, list caps, w <= 8, the enums)", () => {

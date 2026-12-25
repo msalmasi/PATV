@@ -68,6 +68,7 @@ const LAYER_EMOJI = {
   alien: "👽", reaper: "💀", scythe: "⚰️", skateboard: "🛹",
   bobble: "🧶", fireside: "🧣", sparkler: "🎇",                    // November 2026: 🍂 Fireside
   earmuffs: "🎧", winterlights: "🧥", lantern: "🕯️",              // December 2026: ❄️ Winter Lights
+  santahat: "🎅",                                                  // December 2026: the North Pole heist
 };
 const EFFECTS = CSTYLE.EFFECTS;
 const TAGS = CAT.tags || {};
