@@ -48,7 +48,7 @@ const TREASURY_OF_DEST = { jackpot: "house", bank: "bank", mm: "mm" };
 // pepe_layers.LOAN_POOLS / TREASURY_CASH, pepe_monetary.FUND_CASH / FUND_TREASURY / FLASH_VAULTS
 const LOAN_POOLS = { house: "jackpot", bank: "bank", mm: "mm", fortknox: "fortknox", casino: "heist" };
 const TREASURY_CASH = { house: "jackpot", bank: "bank", mm: "mm" };
-// 1.99apv: northpole = the one-day holiday heist's vault. Grants only: it is in no other table, so no loan and no mint goes there.
+// 1.99apv: northpole = the holiday heist's vault (open for days, till January 5 at the latest). Grants only: it is in no other table, so no loan and no mint goes there.
 const FUND_CASH = { house: "jackpot", bank: "bank", mm: "mm", fortknox: "fortknox", casino: "heist", incentives: "incentives", lotto: "lotto",
                     northpole: "northpole" };
 const FUND_TREASURY = { house: "house", bank: "bank", mm: "mm" };
@@ -342,14 +342,15 @@ async function grantInTx(a) {
   if (key.length < 6) throw new Refuse(400, "a Fed grant needs an idempotency key", "E_KEY");
   const have = await getRec("grant", key);
   if (have && have.state === "done") return { ok: true, dup: true, rec: have, fed: await P().balance(FED) };
-  const pool = String(a.pool || "");
+  // 1.99apv: a word, not something that reads like one (["northpole"]), and one of the table's own (never "constructor")
+  const pool = typeof a.pool === "string" ? a.pool : "";
   let dest, rid = null;
   if (pool === "room") {
     rid = String(a.rid || "").slice(0, 80);
     dest = "room:" + rid;
     if (!rid || !P().isPool(dest)) throw new Refuse(400, "bad pad vault", "E_POOL");
   } else {
-    dest = FUND_CASH[pool];
+    dest = Object.hasOwn(FUND_CASH, pool) ? FUND_CASH[pool] : null;
     if (!dest) throw new Refuse(400, "grant into one of house | bank | mm | fortknox | casino | incentives | lotto | northpole | room:<room id> - never a wallet", "E_POOL");
   }
   const amount = int(a.amount);

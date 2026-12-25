@@ -54,7 +54,7 @@ const LABELS = {
   burn: "🔥 Burn reserve (out of circulation, waiting to be burned)",
   likeness: "🪞 Likeness cuts held for their subjects (24 h)",          // 1.99rv: likeness.js escrow
   chalhold: "🎤 Mic-challenge prizes held until judged",                 // 1.99wu: challengepay.js E-8 holds
-  northpole: "🎅 Santa's vault (what the North Pole heist robs)",         // 1.99apv: the one-day holiday heist; a Fed grant fills it
+  northpole: "🎅 Santa's vault (what the North Pole heist robs)",         // 1.99apv: the holiday heist; a Fed grant fills it once
 };
 
 class Refuse extends Error {
@@ -190,8 +190,8 @@ async function seen(key) {
  * In the open transaction: apply `legs` in order (a debit only if the pool covers it - else a Refuse that rolls the whole
  * move back) and record the move. -> {after: {pool: balance}, net}. The burn reserve can only lose PAT by a "burn" move.
  */
-async function applyLegs(moveKey, legs, { kind = "move", flow = null, why = null, via = null } = {}) {
-  const t = now();
+async function applyLegs(moveKey, legs, { kind = "move", flow = null, why = null, via = null, ts = null } = {}) {
+  const t = now(), at = ts || t;             // at = the time in the books (backdatedTo below); `updated` is always now
   const after = {};
   let net = 0;
   for (let i = 0; i < legs.length; i++) {
@@ -210,9 +210,9 @@ async function applyLegs(moveKey, legs, { kind = "move", flow = null, why = null
     }
     after[pool] = await balance(pool);
     net += amount;
-    await runQuery("INSERT INTO pool_move_legs (move_key, i, pool, amount, after, ts) VALUES (?, ?, ?, ?, ?, ?)", [moveKey, i, pool, amount, after[pool], t]);
+    await runQuery("INSERT INTO pool_move_legs (move_key, i, pool, amount, after, ts) VALUES (?, ?, ?, ?, ?, ?)", [moveKey, i, pool, amount, after[pool], at]);
   }
-  return { after, net, ts: t };
+  return { after, net, ts: at };
 }
 async function recordMove(moveKey, { kind, flow, why, via, legs, net, ts, result }) {
   await runQuery(`INSERT INTO pool_moves (key, kind, flow, why, via, ts, net, legs, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -231,6 +231,24 @@ async function requireLiveInTx() {
 }
 
 /**
+ * 1.99apv: when a move says when its wallets were charged (charged_at, epoch seconds: what /api/wager/charge answered as `at`).
+ * A heist's buy-ins leave the wallets while its crew forms and reach the vault in one leg when it sets off. Is there a New York
+ * midnight in between, each of the two days would be off by them in the daily flow check (econflows.js counts by New York day) -
+ * so that leg, and only that one, is booked at the charge's time. Narrow on purpose: flow "heist buy-ins", PAT going in only, a day
+ * ago by the calendar but at most 20 minutes by the clock (econflows closes a day's books 30 minutes after midnight), never ahead
+ * of now. -> ms, or null = now.
+ */
+const CHARGED_FLOWS = new Set(["heist buy-ins"]);
+const CHARGED_MAX_MS = 20 * 60000;
+function backdatedTo(chargedAt, { flow, kind, legs }) {
+  if (typeof chargedAt !== "number" || !Number.isFinite(chargedAt) || kind !== "move" || !CHARGED_FLOWS.has(flow) || legs.some((l) => l.amount < 0)) return null;
+  const t = now(), ms = Math.floor(chargedAt) * 1000;
+  if (ms >= t || t - ms > CHARGED_MAX_MS) return null;
+  const { nyDay } = require("./jackpotflows");
+  return nyDay(ms) !== nyDay(t) ? ms : null;
+}
+
+/**
  * One keyed move (1..n legs, all or nothing). -> {ok, key, balances} | dup | throws Refuse (E_INSUFFICIENT: not recorded).
  *
  * PO-0b (economy policy plan §2.4, T6) - TERMINAL refusals, opt-in per call: with `terminal` (Pepe sends terminal:true) a
@@ -243,7 +261,7 @@ async function requireLiveInTx() {
  * turf-season / pad top-up legs resend <tid>:<leg>. Recording those would freeze the outbox and leave claims unpaid for
  * good. Pepe turns `terminal` on (PO-0c) once those callers mint a new key for a deliberate retry.
  */
-async function move({ key, legs, flow, why, kind = "move", via = "pepe", terminal = false }) {
+async function move({ key, legs, flow, why, kind = "move", via = "pepe", terminal = false, chargedAt = null }) {
   await init();                               // the tables first (outside the transaction); the live check is inside it
   key = checkKey(key);
   const ls = cleanLegs(legs);
@@ -253,10 +271,11 @@ async function move({ key, legs, flow, why, kind = "move", via = "pepe", termina
     const dup = await recorded(key);          // a recorded refusal answers again, unchanged (terminal for its key)
     if (dup) return dup;
     await requireLiveInTx();
+    const o = { kind: k, flow, why, via, ts: backdatedTo(chargedAt, { flow, kind: k, legs: ls }) };
     let a;
     try {
       // its own savepoint: a refusal at leg n undoes legs 0..n-1 before the refusal row is written
-      a = await (terminal ? tx(() => applyLegs(key, ls, { kind: k, flow, why, via })) : applyLegs(key, ls, { kind: k, flow, why, via }));
+      a = await (terminal ? tx(() => applyLegs(key, ls, o)) : applyLegs(key, ls, o));
     } catch (e) {
       if (!terminal || !(e instanceof Refuse) || !TERMINAL_CODES.has(e.code)) throw e;
       const out = Object.assign({ ok: false, key, error: e.message, code: e.code, status: e.status, refused: true }, e.extra || {});
@@ -706,7 +725,8 @@ function register(app, { isBotToken, addUser, patSupply }) {
     return { ok: true, live: await live(), enabled: await enabled(), rev: r, pools: await balances(), inbox: await inboxOpen() };
   }));
   // PO-0b: terminal:true = a refusal is recorded under the key (move() has why it is opt-in)
-  app.post("/api/pools/move", bot((b) => move({ key: b.key, legs: b.legs, flow: b.flow, why: b.why, kind: b.kind, via: "pepe", terminal: b.terminal === true })));
+  app.post("/api/pools/move", bot((b) => move({ key: b.key, legs: b.legs, flow: b.flow, why: b.why, kind: b.kind, via: "pepe", terminal: b.terminal === true,
+                                                   chargedAt: b.charged_at })));
   app.post("/api/pools/move-status", bot(async (b) => {   // 1.99adl: committed, in order; PO-0b: + state paid | refused | unknown
     const result = await settledMoveStatus(b.key);
     return { ok: true, result, state: stateOf(result) };

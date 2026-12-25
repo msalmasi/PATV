@@ -442,7 +442,7 @@ def("policy", "mint", "fed-mint", "automint", "admin-mint", "mint: lotto jackpot
 def("likeness", "claim", "lkpay:release", "lkpay:return", "lkret", "likeness_legacy");
 def("ops", "book", "cutover", "rollback", "policy_rehearsal", "import", "gangs-cutover", "capital-cutover");
 
-// 1.99apv: the one-day North Pole heist closes: what's left in its vault goes back to the Reserve it was granted from (its grant is
+// 1.99apv: the North Pole holiday heist closes (any day after it opened): what's left in its vault goes back to the Reserve it was granted from (its grant is
 // "reserve fund" above, its buy-ins / loot the heists' own names below)
 def("policy", "vault", "northpole sweep");
 
