@@ -11,6 +11,8 @@
                 'buyin', 'started_by', 'rounds', 'door', 'no_lines', 'secs', 'min', 'soon', 'bail_open', 'event'];
   const L = {};
   KEYS.forEach((k) => { L[k] = t('gtf.live.' + k); });
+  // 1.99apv: the holiday event's line says the same as its card on /gtf
+  ['holiday', 'closes', 'left_dh', 'left_dhm', 'vault_left'].forEach((k) => { L[k] = t('gtf.mm.' + k); });
   const J = (v) => JSON.stringify(v == null ? null : v).split('<').join('\\x3c').split(String.fromCharCode(0x2028)).join(' ').split(String.fromCharCode(0x2029)).join(' ');
 %>
 <style>
@@ -50,8 +52,18 @@
   .hl .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 420px; overflow: auto; font-size: var(--ds-fs-sm); line-height: 1.45; }
   .hl .log li { padding-bottom: 6px; border-bottom: 1px solid var(--ds-line); overflow-wrap: anywhere; }
   .hl .log time { color: var(--mut); font-size: 11px; margin-inline-end: 6px; font-variant-numeric: tabular-nums; }
-  .hl .event { font-size: var(--ds-fs-sm); line-height: 1.45; padding: var(--ds-sp-2) var(--ds-sp-3); border-radius: var(--ds-r-md); background: #101d30; color: #e8f1f7;
-               border-inline-start: 5px solid #d8343c; font-variant-numeric: tabular-nums; }
+  .hl .event { font-size: var(--ds-fs-sm); line-height: 1.45; padding: var(--ds-sp-3); border-radius: var(--ds-r-md); background: #101d30; color: #e8f1f7;
+               border-inline-start: 5px solid #d8343c; font-variant-numeric: tabular-nums; display: grid; gap: var(--ds-sp-2); }
+  .hl .event[hidden] { display: none; }
+  .hl .event .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--ds-sp-1) var(--ds-sp-3); }
+  .hl .event .hol { font: 9px/1.5 var(--ds-font-pixel); letter-spacing: .06em; padding: 4px 6px; border-radius: var(--ds-r-xs); background: #f6f1ea; color: #a01d26; }
+  .hl .event .ends { color: var(--mut); }
+  .hl .event .ends b { color: var(--gold); font-size: 15px; }
+  .hl .event p { margin: 0; }
+  .hl .event .pot { display: grid; gap: var(--ds-sp-1); }
+  .hl .event .evbar { display: flex; gap: 2px; }
+  .hl .event .evbar b { flex: 1; height: 8px; background: #26303d; }
+  .hl .event .evbar b.on { background: var(--gold); } .hl .event .evbar.low b.on { background: #ff6a5a; }
   .hl .muted { color: var(--mut); font-size: var(--ds-fs-sm); margin: 0; }
 </style>
 <main class="ds-page wide hl">
@@ -80,6 +92,7 @@
 <script>
 (function () {
   'use strict';
+<%- include('partials/eventJob') -%>
   var L = <%- J(L) %>;
   var state = <%- J(first) %>;
   var fmt = function (n) { return Math.round(Number(n) || 0).toLocaleString(document.documentElement.lang || 'en'); };
@@ -150,15 +163,19 @@
     el.classList.toggle('urgent', left > 0 && left <= 5);
     el.hidden = false;
   }
-  // 1.99apv: the one-day job that's open (Pepe's board), with the time it has left
+  // 1.99apv: the holiday event that's open (Pepe's board): until which day, the time it has left and what's still in its vault
+  var lang = document.documentElement.lang || 'en';
+  var big = function (n) { try { return new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n); } catch (e) { return fmt(n); } };
+  // it closes when that New York day is over: the day of the last second it's open
+  var lastDay = function (s) { try { return new Date((s - 1) * 1000).toLocaleDateString(lang, { timeZone: 'America/New_York', month: 'long', day: 'numeric' }); } catch (e) { return new Date((s - 1) * 1000).toDateString(); } };
   function eventTick() {
     var el = document.getElementById('hlEvent'), e = state && state.event;
     var left = e ? Math.ceil(e.ends_at - (Date.now() - skew) / 1000) : 0;
     el.hidden = !(left > 0);
     if (el.hidden) return;
-    var p = function (x) { return (x < 10 ? '0' : '') + x; };
-    el.innerHTML = fill(L.event, { job: esc((e.emoji ? e.emoji + ' ' : '') + e.name), cmd: '<code>!heist ' + esc(e.job) + '</code>',
-                                   left: Math.floor(left / 3600) + ':' + p(Math.floor(left % 3600 / 60)) + ':' + p(left % 60) });
+    el.innerHTML = '<div class="top"><span class="hol">' + L.holiday + '</span><span class="ends">' + L.closes + ' <b>' + eventLeft(left, L) + '</b></span></div><p>' +
+      fill(L.event, { job: esc((e.emoji ? e.emoji + ' ' : '') + e.name), day: esc(lastDay(e.ends_at)), cmd: '<code>!heist ' + esc(e.job) + '</code>' }) + '</p>' +
+      (e.left != null ? '<div class="pot"><span title="' + fmt(e.left) + ' PAT">' + fill(L.vault_left, { n: big(e.left) }) + '</span>' + eventBar(e.left, e.full) + '</div>' : '');
   }
   function poll() {
     fetch('/api/gtf/heist/live', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); })

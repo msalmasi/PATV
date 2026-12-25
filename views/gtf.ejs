@@ -137,10 +137,15 @@
                         background: radial-gradient(circle at 12px 18px, #eaf4fb 0 1px, transparent 1.6px) 0 0 / 74px 62px, radial-gradient(circle at 48px 40px, #eaf4fb 0 1.4px, transparent 2px) 0 0 / 113px 94px,
                                     radial-gradient(circle at 30px 11px, #eaf4fb 0 .8px, transparent 1.3px) 0 0 / 47px 53px; }
   .gtf .lot.ev .lot-top { grid-template-columns: 72px minmax(0, 1fr) auto; }
-  .gtf .lot.ev .chip.day { background: #f6f1ea; color: #a01d26; margin-inline-start: var(--ds-sp-1h); }
+  .gtf .lot.ev .chip.hol { background: #f6f1ea; color: #a01d26; margin-inline-start: var(--ds-sp-1h); }
   .gtf .lot.ev .ends { text-align: end; margin: 0; font-size: 20px; color: var(--ds-gold-text); }
-  .gtf .lot.ev dl { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .gtf .lot.ev .pot dt { font: 13.5px/1.5 var(--ds-font); letter-spacing: 0; text-transform: none; color: var(--ds-text-strong); font-variant-numeric: tabular-nums; }
+  .gtf .evbar { display: flex; gap: 2px; }
+  .gtf .evbar b { flex: 1; height: 10px; background: #26303d; }
+  .gtf .evbar b.on { background: var(--gold); } .gtf .evbar.low b.on { background: #ff6a5a; }
+  .gtf .lot.ev dl { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--ds-sp-3) var(--ds-sp-5); align-items: start; }
   .gtf .lot.ev dl > div { display: grid; gap: var(--ds-sp-1); align-content: start; min-width: 0; }
+  .gtf .lot.ev dl > .pot { gap: var(--ds-sp-2); }
 
   @media (prefers-reduced-motion: no-preference) {
     .gtf .hero h1 em { animation: gtf-shine 8s ease-in-out infinite alternate; }
@@ -198,7 +203,7 @@
       'st.no_convoy', 'st.off', 'st.busy', 'cd', 'ready', 'busy', 'vault', 'cargo', 'till', 'needs', 'last', 'never', 'out.cracked', 'out.taken',
       'out.getaway', 'out.door', 'out.busted', 'out.bailed', 'crew', 'heat', 'heat_v', 'buyin', 'buyin_l', 'live', 'live_lobby', 'live_run', 'go',
       'ago.s', 'ago.m', 'ago.h', 'ago.d', 'prereq.casino', 'prereq.blueprints', 'door', 'convoy_until', 'radar', 'watch', 'watch_page',   // 1.99zh: + the live heist page
-      'closes', 'one_day'];                                                                       // 1.99apv: + an event job's end
+      'closes', 'holiday', 'left_dh', 'left_dhm', 'vault_left', 'over', 'last_job']; // 1.99apv: + an event job's end, its vault and its last words
     const MM = {};
     MM_KEYS.forEach((k) => { MM[k] = t('gtf.mm.' + k); });
     const mmJson = (v) => JSON.stringify(v == null ? null : v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
@@ -218,6 +223,7 @@
   </section>
   <script>
   (function () {
+<%- include('partials/eventJob') -%>
     var S = <%- mmJson(MM) %>;
     var state = <%- mmJson(locals.board) %>;
     var lang = document.documentElement.lang || 'en';
@@ -293,35 +299,37 @@
       var radar = '', html = '', evHtml = '';
       b.jobs.forEach(function (j, i) {
         var st = statusOf(b, j, nowS), cls = st[0], h = '';
-        // 1.99apv: a job that closes (ends_at) is the event of the day: its own row above the map. Its facts sit in three columns,
-        // so each dt/dd pair is wrapped (ev); the other lots are built exactly as before
-        var ev = j.ends_at > 0, o = ev ? '<div>' : '', c = ev ? '</div>' : '';
+        // 1.99apv: a job that closes (ends_at) is the holiday event: its own row above the map, with what's left in its vault. Its facts
+        // sit side by side, so each dt/dd pair is wrapped (ev); past its end (over) nothing on it says "join" any more. The other lots
+        // are built exactly as before
+        var ev = j.ends_at > 0, over = ev && j.ends_at <= nowS, o = ev ? '<div>' : '', c = ev ? '</div>' : '';
         var ang = (i / b.jobs.length) * Math.PI * 2 - Math.PI / 4, rr = 30 + (i % 2) * 10;
         radar += '<i class="' + (cls || 'open') + '" style="left:' + (50 + Math.cos(ang) * rr).toFixed(1) + '%;top:' + (50 + Math.sin(ang) * rr).toFixed(1) + '%"></i>';
         h += '<article class="lot ' + cls + (ev ? ' ev' : '') + '" aria-label="' + esc(j.name) + '">';
         h += '<div class="lot-top"><div class="sprite">' + sprite(j.job) + '<span class="lamp"></span></div><div>';
-        h += '<h3><span aria-hidden="true">' + esc(j.emoji) + '</span>' + esc(j.name) + '</h3><span class="chip">' + st[1] + '</span>' + (ev ? '<span class="chip day">' + S.one_day + '</span>' : '');
+        h += '<h3><span aria-hidden="true">' + esc(j.emoji) + '</span>' + esc(j.name) + '</h3><span class="chip">' + st[1] + '</span>' + (ev ? '<span class="chip hol">' + S.holiday + '</span>' : '');
         if (cls === 'cool' && j.ready_at > nowS) h += '<div class="cd"><small>' + S.cd + '</small><span data-ready="' + j.ready_at + '">' + clock(j.ready_at - nowS) + '</span></div>';
         else if (cls === '') h += '<div class="cd"><small>&nbsp;</small>' + S.ready + '</div>';
         h += '</div>';
-        if (ev && j.ends_at > nowS) h += '<div class="cd ends"><small>' + S.closes + '</small><span data-ready="' + j.ends_at + '">' + clock(j.ends_at - nowS) + '</span></div>';
+        if (ev && !over) h += '<div class="cd ends"><small>' + S.closes + '</small><span data-ends="' + j.ends_at + '">' + eventLeft(j.ends_at - nowS, S) + '</span></div>';
         h += '</div><dl>';
+        if (ev && !over && j.left != null) h += '<div class="pot"><dt title="' + esc(full(j.left)) + ' PAT">' + fmt(S.vault_left, { n: big(j.left) }) + '</dt><dd>' + eventBar(j.left, j.full) + '</dd></div>';
         if (j.convoy) h += '<dt>' + S.cargo + '</dt><dd>' + big(j.convoy.cargo) + ' PAT' + (j.convoy.gang ? ' <span class="sub">[' + esc(j.convoy.gang) + ']</span>' : '') +
                            (j.convoy.until > nowS ? '<div class="sub">' + fmt(S.convoy_until, { t: clock(j.convoy.until - nowS) }) + '</div>' : '') + '</dd>';
-        else if (j.vault) {
+        else if (j.vault && !ev) {
           var seg = Math.max(0, Math.min(10, Math.round((Math.log(Math.max(1, j.vault.balance)) / Math.LN10 - 3) * 2)));
-          h += o + '<dt>' + (j.job === 'store' ? S.till : S.vault) + '</dt><dd><span title="' + esc(full(j.vault.balance)) + ' PAT">' + esc(j.vault.emoji || '') + ' ' + big(j.vault.balance) + ' PAT</span>' +
-               (j.min_vault ? ' <span class="sub">' + fmt(S.needs, { n: big(j.min_vault) }) + '</span>' : '') + bar(seg, 'vault') + '</dd>' + c;
+          h += '<dt>' + (j.job === 'store' ? S.till : S.vault) + '</dt><dd><span title="' + esc(full(j.vault.balance)) + ' PAT">' + esc(j.vault.emoji || '') + ' ' + big(j.vault.balance) + ' PAT</span>' +
+               (j.min_vault ? ' <span class="sub">' + fmt(S.needs, { n: big(j.min_vault) }) + '</span>' : '') + bar(seg, 'vault') + '</dd>';
         }
         var heatSeg = Math.max(0, Math.min(10, Math.round(j.heat / (b.heat_max || 100) * 10)));
         if (!ev || j.heat) h += o + '<dt>' + S.heat + '</dt><dd>' + fmt(S.heat_v, { n: j.heat }) + bar(heatSeg) + '</dd>' + c;
         var l = j.last;
         h += o + '<dt>' + S.last + '</dt><dd>' + (l ? fmt(S['out.' + l.outcome] || l.outcome, { amt: big(l.amount) + ' PAT' }) + ' <span class="sub">' + ago(now - l.at * 1000) +
              (l.crew ? ' · ' + fmt(S.crew, { n: l.crew }) : '') + '</span>' : '<span class="sub">' + S.never + '</span>') + '</dd>' + c;
-        h += o + '<dt>' + S.buyin_l + '</dt><dd>' + fmt(S.buyin, { amt: full(j.buyin) + ' PAT' }) +
+        if (!over) h += o + '<dt>' + S.buyin_l + '</dt><dd>' + fmt(S.buyin, { amt: full(j.buyin) + ' PAT' }) +
              (j.door_dc ? ' <span class="sub">· ' + fmt(S.door, { dc: j.door_dc }) + '</span>' : '') +
              (j.prereq && S['prereq.' + j.prereq] ? '<div class="sub">' + S['prereq.' + j.prereq] + '</div>' : '') + '</dd>' + c;
-        h += '</dl><div class="go">' + fmt(S.go, { cmd: '<code>!heist ' + esc(j.job) + '</code>' }) + '</div></article>';
+        h += '</dl><div class="go">' + (over ? (cls === 'hot' ? S.last_job : S.over) : ev && !b.enabled ? S.off : fmt(S.go, { cmd: '<code>!heist ' + esc(j.job) + '</code>' })) + '</div></article>';
         if (ev) evHtml += h; else html += h;
       });
       event.innerHTML = evHtml;
@@ -344,6 +352,10 @@
       document.querySelectorAll('#mmCity [data-ready], #mmEvent [data-ready]').forEach(function (el) {
         var left = Number(el.getAttribute('data-ready')) - nowS;
         if (left <= 0) redo = true; else el.textContent = clock(left);
+      });
+      document.querySelectorAll('#mmEvent [data-ends]').forEach(function (el) {
+        var left = Number(el.getAttribute('data-ends')) - nowS;
+        if (left <= 0) redo = true; else el.textContent = eventLeft(left, S);
       });
       if (redo) render();
     }

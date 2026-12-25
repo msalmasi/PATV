@@ -120,12 +120,13 @@ async function push(b) {
   return { ok: true, overlay: await hasOverlay() };
 }
 
-/** 1.99apv: the one-day job that's open right now, from Pepe's board (gtf.js: a job with ends_at) - the page says how long it still is. */
+/** 1.99apv: the event job that's open right now (the holiday heist), from Pepe's board (gtf.js: a job with ends_at) - the page says
+ *  how long it still is and what's left in its vault (`left` of `full`, only when somebody knows). */
 async function eventOpen(t) {
   try {
     const b = (await require("./gtf").boardView()).board;
     const j = b && b.enabled ? b.jobs.find((x) => x.ends_at > t / 1000) : null;
-    return j ? { job: j.job, name: j.name, emoji: j.emoji, ends_at: j.ends_at } : null;
+    return j ? { job: j.job, name: j.name, emoji: j.emoji, ends_at: j.ends_at, ...(j.left !== undefined ? { left: j.left, full: j.full } : {}) } : null;
   } catch (e) { return null; }
 }
 

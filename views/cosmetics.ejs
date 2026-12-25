@@ -118,7 +118,7 @@
     <% } else if (it.unlock && it.unlock.achievement) { %>
       <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🔓</span> Free with the achievement</div>
     <% } else { %>
-      <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🎲</span> <%= (it.drop_events || []).includes('bounty') ? 'Drops from completed bounties' : (it.drop_events || []).includes('northpole') ? 'Found behind Santa\'s vault door in the one-day North Pole heist' : 'Drops from heists, the arena, bingo and bounties' %> — or buy one on the market.</div>
+      <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🎲</span> <%= (it.drop_events || []).includes('bounty') ? 'Drops from completed bounties' : (it.drop_events || []).includes('northpole') ? 'Found behind Santa\'s vault door in the North Pole heist' : 'Drops from heists, the arena, bingo and bounties' %> — or buy one on the market.</div>
     <% } %>
   </div>
 <% }; %>

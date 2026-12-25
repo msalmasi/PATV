@@ -1,0 +1,16 @@
+<%#
+  1.99apv: an event job's two small helpers (the holiday heist), used inside the page scripts of /gtf (the event's card) and /gtf/heist
+  (its line), so both say the same: eventLeft(seconds, texts) - from 48 h up "11d 4h", under that "1d 6h 12m", the last day "0:42:10" -
+  and eventBar(left, full), 20 blocks for what's left in the vault (one stays lit until the last PAT is gone; red for the last tenth).
+%>  var eventLeft = function (sec, T) {
+    sec = Math.max(0, Math.ceil(sec));
+    var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    var two = function (x) { return (x < 10 ? '0' : '') + x; }, v = { d: d, h: h, m: m };
+    var fill = function (tpl) { return String(tpl).replace(/\{(\w+)\}/g, function (all, k) { return v[k] != null ? v[k] : all; }); };
+    return d >= 2 ? fill(T.left_dh) : d ? fill(T.left_dhm) : h + ':' + two(m) + ':' + two(s);
+  };
+  var eventBar = function (left, full) {
+    var on = left > 0 && full > 0 ? Math.max(1, Math.min(20, Math.round(left / full * 20))) : 0, h = '';
+    for (var i = 0; i < 20; i++) h += '<b' + (i < on ? ' class="on"' : '') + '></b>';
+    return '<span class="evbar' + (on <= 2 ? ' low' : '') + '" aria-hidden="true">' + h + '</span>';
+  };

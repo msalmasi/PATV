@@ -12,7 +12,7 @@
   const fmt = (n) => { try { return BigInt(String(n || 0)).toLocaleString('en-US'); } catch (e) { return String(n); } };
   const sg = (n) => (n >= 0 ? '+' : '') + n;
   const STAT_NAME = { str: 'STR', dex: 'DEX', con: 'CON', int: 'INT', wis: 'WIS', cha: 'CHA' };
-  const JOB = { store: '🏪', casino: '🎰', convoy: '🚚', bank: '🪙', northpole: '🎅' };   // 1.99apv: + the one-day North Pole job
+  const JOB = { store: '🏪', casino: '🎰', convoy: '🚚', bank: '🪙', northpole: '🎅' };   // 1.99apv: + the North Pole holiday job
   const mmJson = (x) => JSON.stringify(x == null ? null : x).replace(/</g, '\\u003c');
 %>
 <style>

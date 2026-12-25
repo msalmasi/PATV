@@ -1,4 +1,4 @@
-// 1.99apv (the North Pole heist): the four finds of the one-day job - a name colour, an avatar decoration, a profile border
+// 1.99apv (the North Pole heist): the four finds of the holiday job - a name colour, an avatar decoration, a profile border
 // and a profile banner. Found only (drop event "northpole"), never in the shop, no season; drawn from the same fields as
 // every other item, readable on a dark and on a light ground, nothing in them moves.
 //   node --test test/northpole-cosmetics.test.js      (uses a temp DB)
@@ -88,7 +88,7 @@ test("the shop page says where they come from; the other drops keep their words"
   assert.equal(srcText({ source: ["drop"] }), "Game drop");
   const expr = view.match(/🎲<\/span> <%= (.*?) %> — or buy one on the market/)[1];
   const from = new Function("it", "return " + expr);
-  for (const it of SET) assert.equal(from(it), "Found behind Santa's vault door in the one-day North Pole heist");
+  for (const it of SET) assert.equal(from(it), "Found behind Santa's vault door in the North Pole heist");
   assert.equal(from({ drop_events: ["bounty"] }), "Drops from completed bounties");
   assert.equal(from({}), "Drops from heists, the arena, bingo and bounties");
 });
