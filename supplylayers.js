@@ -28,7 +28,7 @@ function layerOf(key) {
   if (k === "wallets" || k === "stashes") return "players";
   if (k === "vault:reserve") return "fed";
   if (k === "jackpot" || k === "vault:bank" || k === "vault:mm" || k === "vault:vaultfloat") return "treasury";
-  if (k === "vault:incentives" || k === "vault:fortknox" || k === "vault:heist" || k === "room_vault_escrow" || k.startsWith("room:")) return "incentive";
+  if (k === "vault:incentives" || k === "vault:fortknox" || k === "vault:heist" || k === "vault:northpole" || k === "room_vault_escrow" || k.startsWith("room:")) return "incentive";
   if (k === "vault:burn") return "burn";
   return "pots";
 }

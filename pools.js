@@ -54,6 +54,7 @@ const LABELS = {
   burn: "🔥 Burn reserve (out of circulation, waiting to be burned)",
   likeness: "🪞 Likeness cuts held for their subjects (24 h)",          // 1.99rv: likeness.js escrow
   chalhold: "🎤 Mic-challenge prizes held until judged",                 // 1.99wu: challengepay.js E-8 holds
+  northpole: "🎅 Santa's vault (what the North Pole heist robs)",         // 1.99apv: the one-day holiday heist; a Fed grant fills it
 };
 
 class Refuse extends Error {

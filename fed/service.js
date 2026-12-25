@@ -48,7 +48,9 @@ const TREASURY_OF_DEST = { jackpot: "house", bank: "bank", mm: "mm" };
 // pepe_layers.LOAN_POOLS / TREASURY_CASH, pepe_monetary.FUND_CASH / FUND_TREASURY / FLASH_VAULTS
 const LOAN_POOLS = { house: "jackpot", bank: "bank", mm: "mm", fortknox: "fortknox", casino: "heist" };
 const TREASURY_CASH = { house: "jackpot", bank: "bank", mm: "mm" };
-const FUND_CASH = { house: "jackpot", bank: "bank", mm: "mm", fortknox: "fortknox", casino: "heist", incentives: "incentives", lotto: "lotto" };
+// 1.99apv: northpole = the one-day holiday heist's vault. Grants only: it is in no other table, so no loan and no mint goes there.
+const FUND_CASH = { house: "jackpot", bank: "bank", mm: "mm", fortknox: "fortknox", casino: "heist", incentives: "incentives", lotto: "lotto",
+                    northpole: "northpole" };
 const FUND_TREASURY = { house: "house", bank: "bank", mm: "mm" };
 const FLASH_VAULTS = ["bank", "house", "mm"];
 const FEDLOAN_CAP = 10000000;
@@ -348,7 +350,7 @@ async function grantInTx(a) {
     if (!rid || !P().isPool(dest)) throw new Refuse(400, "bad pad vault", "E_POOL");
   } else {
     dest = FUND_CASH[pool];
-    if (!dest) throw new Refuse(400, "grant into one of house | bank | mm | fortknox | casino | incentives | lotto | room:<room id> - never a wallet", "E_POOL");
+    if (!dest) throw new Refuse(400, "grant into one of house | bank | mm | fortknox | casino | incentives | lotto | northpole | room:<room id> - never a wallet", "E_POOL");
   }
   const amount = int(a.amount);
   if (amount <= 0) throw new Refuse(400, "grant a positive whole amount", "E_AMOUNT");
@@ -642,7 +644,9 @@ async function botState() {
   await init();
   const conf = await cfgNow();
   return { ok: true, enabled: await enabled(), live: await live(), doc: await layersDoc(), mtd: await mtd(conf), fed: await P().balance(FED).catch(() => null),
-           outstanding: await outstanding(), now: nowS() };
+           outstanding: await outstanding(), now: nowS(),
+           // 1.99apv: the pools THIS version takes a grant into - Pepe asks before he mints for one (an older site has no such field)
+           fund_pools: Object.keys(FUND_CASH) };
 }
 
 // ── the cutover: Pepe's journal -> here, once ──
