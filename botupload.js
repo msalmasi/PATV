@@ -55,6 +55,7 @@ const TARGETS = Object.freeze({
   "/api/gtf/bot/import": 32 * MB,
   "/api/gtf/bot/put": 32 * MB,
   "/api/gtf/bot/sheet-mirror": 32 * MB,
+  "/api/gtf/bot/overlay": 4 * MB,           // 1.99apv: Pepe's OBS page (gtfheist.js) grows past 700 KB with the North Pole's scenes
   "/api/pools/admin/import": 32 * MB,
   "/api/escrow/admin/import": 32 * MB,
   "/api/gangs/admin/import": 32 * MB,
