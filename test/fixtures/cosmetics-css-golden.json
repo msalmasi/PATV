@@ -4318,10 +4318,10 @@
     "kind": "avatar_decoration",
     "name": "Five Golden Rings",
     "rarity": "rare",
-    "ring": "border-color: #ffd54a; box-shadow: 0 0 0 1.5px #3a2405, 0 0 0 3px #ffc93c, 0 0 0 4.5px #3a2405, 0 0 0 6px #ffe07a, 0 0 0 7.5px #3a2405, 0 0 0 9px #ffc93c, 0 0 0 10.5px #3a2405, 0 0 0 12px #ffe07a;",
+    "ring": "border-color: #ffd54a; box-shadow: 0 0 0 1px #2a1903, 0 0 0 3px #ffc93c, 0 0 0 4px #2a1903, 0 0 0 6px #ffe07a, 0 0 0 7px #2a1903, 0 0 0 9px #ffc93c, 0 0 0 10px #2a1903, 0 0 0 12px #ffe07a;",
     "conic": "",
     "spin": false,
-    "emoji": "💍"
+    "emoji": "🍐"
    },
    "look": {
     "deco": {
@@ -4329,15 +4329,15 @@
      "ring": {
       "colors": [
        "#ffd54a",
-       "#3a2405",
+       "#2a1903",
        "#ffc93c",
        "#ffe07a"
       ],
-      "w": 2,
+      "w": 1,
       "glow": 0,
       "spin": false
      },
-     "emoji": "💍"
+     "emoji": "🍐"
     }
    }
   },
@@ -4407,13 +4407,13 @@
     "kind": "profile_banner",
     "name": "Nothing Left But Crumbs",
     "rarity": "legendary",
-    "css": "background: radial-gradient(circle at 16% calc(25% + 1.5px), #ffcf4d 0 1.8px, transparent 2.6px), radial-gradient(ellipse 8.5px 4.5px at 16% calc(25% + 6px), #fff6e6 88%, transparent 100%), radial-gradient(ellipse 7px 15px at 16% calc(25% + 18px), #d8343c 92%, transparent 100%), radial-gradient(ellipse 5px 5px at calc(16% + 13px) calc(25% + 32px), #2fae72 85%, transparent 100%), radial-gradient(ellipse 12px 7px at calc(16% + 6px) calc(25% + 31px), #d8343c 92%, transparent 100%), radial-gradient(circle at calc(46% - 17px) calc(80% - 2px), #d9964e 0 2.2px, transparent 3px), radial-gradient(circle at calc(46% - 4px) calc(80% + 1px), #c47f3a 0 2.8px, transparent 3.5999999999999996px), radial-gradient(circle at calc(46% + 7px) calc(80% - 2.5px), #d9964e 0 1.8px, transparent 2.6px), radial-gradient(circle at calc(46% + 18px) calc(80% + 1px), #c47f3a 0 2.3px, transparent 3.0999999999999996px), radial-gradient(circle at calc(46% - 10px) calc(80% - 4px), #8a5326 0 1.2px, transparent 2px), radial-gradient(circle at calc(46% + 54px) calc(80% + 5px), #d9964e 0 2px, transparent 2.8px), radial-gradient(circle at calc(46% + 66px) calc(80% + 2px), #c47f3a 0 1.4px, transparent 2.2px), radial-gradient(circle at calc(46% - 55px) calc(80% + 5px), #d9964e 0 1.7px, transparent 2.5px), radial-gradient(ellipse 31px 6px at 46% 80%, #c5d0dd 0 88%, transparent 100%), radial-gradient(ellipse 44px 9.5px at 46% 80%, #f4f8ff 0 90%, transparent 100%), radial-gradient(ellipse 48px 7px at 46% calc(80% + 7px), rgba(5, 7, 12, .55) 0 50%, transparent 100%), radial-gradient(circle at 86% 46%, #ffcf4d 0 5px, #7c5a17 5.5px 7px, #93a1b3 7.5px 21px, #5a6779 21.5px 24px, #b9c4d2 24.5px 33px, #4a5566 33.5px 36px, transparent 37px), linear-gradient(0deg, #39424f 0 20%, #5f6b7b 20% 22.5%, transparent 22.5%), linear-gradient(180deg, transparent 0 24%, #77849a 24% 26.5%, #0c1017 26.5% 31%, transparent 40%), radial-gradient(circle at 46% 0%, rgba(255, 233, 176, .42) 0, rgba(255, 233, 176, .12) 80px, transparent 170px), linear-gradient(180deg, #1b212b 0%, #28303c 100%);"
+    "css": "background: radial-gradient(circle at 36% calc(25% + 1.5px), #ffcf4d 0 1.8px, transparent 2.6px), radial-gradient(ellipse 8.5px 4.5px at 36% calc(25% + 6px), #fff6e6 88%, transparent 100%), radial-gradient(ellipse 7px 15px at 36% calc(25% + 18px), #d8343c 92%, transparent 100%), radial-gradient(ellipse 5px 5px at calc(36% + 13px) calc(25% + 32px), #2fae72 85%, transparent 100%), radial-gradient(ellipse 12px 7px at calc(36% + 6px) calc(25% + 31px), #d8343c 92%, transparent 100%), radial-gradient(circle at calc(58% - 17px) calc(80% - 2px), #d9964e 0 2.2px, transparent 3px), radial-gradient(circle at calc(58% - 4px) calc(80% + 1px), #c47f3a 0 2.8px, transparent 3.5999999999999996px), radial-gradient(circle at calc(58% + 7px) calc(80% - 2.5px), #d9964e 0 1.8px, transparent 2.6px), radial-gradient(circle at calc(58% + 18px) calc(80% + 1px), #c47f3a 0 2.3px, transparent 3.0999999999999996px), radial-gradient(circle at calc(58% - 10px) calc(80% - 4px), #8a5326 0 1.2px, transparent 2px), radial-gradient(circle at calc(58% + 54px) calc(80% + 5px), #d9964e 0 2px, transparent 2.8px), radial-gradient(circle at calc(58% + 66px) calc(80% + 2px), #c47f3a 0 1.4px, transparent 2.2px), radial-gradient(circle at calc(58% - 55px) calc(80% + 5px), #d9964e 0 1.7px, transparent 2.5px), radial-gradient(ellipse 31px 6px at 58% 80%, #c5d0dd 0 88%, transparent 100%), radial-gradient(ellipse 44px 9.5px at 58% 80%, #f4f8ff 0 90%, transparent 100%), radial-gradient(ellipse 48px 7px at 58% calc(80% + 7px), rgba(5, 7, 12, .55) 0 50%, transparent 100%), radial-gradient(circle at 86% 46%, #fff3c4 0 1.5px, #e0a92e 2px 5px, #6b1420 5.5px 6.5px, transparent 7px), radial-gradient(circle at calc(86% + 16px) 46%, #ffcf4d 0 2.5px, #6b1420 3px 4px, transparent 4.5px), radial-gradient(circle at calc(86% - 16px) 46%, #ffcf4d 0 2.5px, #6b1420 3px 4px, transparent 4.5px), radial-gradient(circle at 86% calc(46% + 16px), #ffcf4d 0 2.5px, #6b1420 3px 4px, transparent 4.5px), radial-gradient(circle at 86% calc(46% - 16px), #ffcf4d 0 2.5px, #6b1420 3px 4px, transparent 4.5px), radial-gradient(ellipse 17px 3px at 86% 46%, #ffcf4d 0 60%, #6b1420 66% 96%, transparent 100%), radial-gradient(ellipse 3px 17px at 86% 46%, #ffcf4d 0 60%, #6b1420 66% 96%, transparent 100%), radial-gradient(circle at calc(86% + 22px) calc(46% + 22px), #8a5a14 0 1.5px, transparent 2px), radial-gradient(circle at calc(86% - 22px) calc(46% + 22px), #8a5a14 0 1.5px, transparent 2px), radial-gradient(circle at calc(86% + 22px) calc(46% - 22px), #8a5a14 0 1.5px, transparent 2px), radial-gradient(circle at calc(86% - 22px) calc(46% - 22px), #8a5a14 0 1.5px, transparent 2px), radial-gradient(circle at 86% 46%, #ffe9a8 0 3px, #e0a92e 3.5px 7px, #6b1420 7.5px 8px, #f7f1ea 8.5px 13px, #d8343c 13.5px 18px, #f7f1ea 18.5px 23px, #d8343c 23.5px 28px, #6b1420 28.5px 29px, #ffcf4d 29.5px 33px, #8a5a14 33.5px 36px, transparent 37px), linear-gradient(0deg, #3d3a4a 0 20%, #ffcf4d 20% 22%, transparent 22%), linear-gradient(180deg, #eef4ff 0 5%, transparent 9% 24%, #ffcf4d 24% 26%, #120c1c 26% 31%, transparent 40%), radial-gradient(circle at 58% 0%, rgba(255, 233, 176, .42) 0, rgba(255, 233, 176, .12) 80px, transparent 170px), linear-gradient(180deg, #241a38 0%, #34284c 100%);"
    },
    "look": {
     "banner": {
      "colors": [
-      "#1b212b",
-      "#28303c"
+      "#241a38",
+      "#34284c"
      ],
      "angle": 180
     }
