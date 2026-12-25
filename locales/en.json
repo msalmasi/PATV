@@ -3712,7 +3712,7 @@
   "ach.n.cf_np_ride": "No Eye Contact",
   "ach.d.cf_np_ride": "A Reindeer Ride carried your whole haul off when the door held.",
   "ach.n.cf_np_silent": "Silent Night",
-  "ach.d.cf_np_silent": "A crew of 3 or more opened the vault and nobody missed a single check.",
+  "ach.d.cf_np_silent": "A whole crew of 3 or more got through the vault door and nobody missed a single check.",
   "ach.n.cf_np_items": "Stocking Stuffer",
   "ach.d.cf_np_items": "Had all four holiday items work for you.",
   "ach.n.cf_np_500k": "Santa's Sack",
