@@ -8,7 +8,7 @@
 %>
 <%
   const KEYS = ['none', 'lobby', 'running', 'ended', 'cancelled', 'crew', 'st_in', 'st_out', 'st_bailed', 'held', 'prize', 'log', 'stale',
-                'buyin', 'started_by', 'rounds', 'door', 'no_lines', 'secs', 'min', 'soon', 'bail_open'];
+                'buyin', 'started_by', 'rounds', 'door', 'no_lines', 'secs', 'min', 'soon', 'bail_open', 'event'];
   const L = {};
   KEYS.forEach((k) => { L[k] = t('gtf.live.' + k); });
   const J = (v) => JSON.stringify(v == null ? null : v).split('<').join('\\x3c').split(String.fromCharCode(0x2028)).join(' ').split(String.fromCharCode(0x2029)).join(' ');
@@ -50,6 +50,8 @@
   .hl .log { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 420px; overflow: auto; font-size: var(--ds-fs-sm); line-height: 1.45; }
   .hl .log li { padding-bottom: 6px; border-bottom: 1px solid var(--ds-line); overflow-wrap: anywhere; }
   .hl .log time { color: var(--mut); font-size: 11px; margin-inline-end: 6px; font-variant-numeric: tabular-nums; }
+  .hl .event { font-size: var(--ds-fs-sm); line-height: 1.45; padding: var(--ds-sp-2) var(--ds-sp-3); border-radius: var(--ds-r-md); background: #101d30; color: #e8f1f7;
+               border-inline-start: 5px solid #d8343c; font-variant-numeric: tabular-nums; }
   .hl .muted { color: var(--mut); font-size: var(--ds-fs-sm); margin: 0; }
 </style>
 <main class="ds-page wide hl">
@@ -65,6 +67,7 @@
     <div class="card" aria-live="polite">
       <div class="status" id="hlStatus"><%- L.none %></div>
       <div class="next" id="hlNext" role="timer" hidden></div>
+      <div class="event" id="hlEvent" aria-live="off" hidden></div>
       <div class="meta" id="hlMeta"></div>
       <div class="pips" id="hlPips" aria-hidden="true"></div>
       <h2><%- L.crew %></h2>
@@ -147,13 +150,25 @@
     el.classList.toggle('urgent', left > 0 && left <= 5);
     el.hidden = false;
   }
+  // 1.99apv: the one-day job that's open (Pepe's board), with the time it has left
+  function eventTick() {
+    var el = document.getElementById('hlEvent'), e = state && state.event;
+    var left = e ? Math.ceil(e.ends_at - (Date.now() - skew) / 1000) : 0;
+    el.hidden = !(left > 0);
+    if (el.hidden) return;
+    var p = function (x) { return (x < 10 ? '0' : '') + x; };
+    el.innerHTML = fill(L.event, { job: esc((e.emoji ? e.emoji + ' ' : '') + e.name), cmd: '<code>!heist ' + esc(e.job) + '</code>',
+                                   left: Math.floor(left / 3600) + ':' + p(Math.floor(left % 3600 / 60)) + ':' + p(left % 60) });
+  }
   function poll() {
     fetch('/api/gtf/heist/live', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.json(); })
       .then(function (j) { if (j && j.ok) { state = j; if (j.now) skew = Date.now() - j.now; render(); nextTick(); } }).catch(function () {});
   }
   render();
   nextTick();
+  eventTick();
   setInterval(nextTick, 250);
+  setInterval(eventTick, 1000);
   setInterval(function () { if (!document.hidden) poll(); }, 2000);
   setInterval(function () { var s = state && state.heist && state.heist.summary; if (s && s.phase === 'lobby') render(); }, 1000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });

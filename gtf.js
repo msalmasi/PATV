@@ -38,11 +38,13 @@ function cleanBoard(b) {
     const v = j.vault && typeof j.vault === "object" ? { name: str(j.vault.name, 40), emoji: str(j.vault.emoji, 8), balance: num(j.vault.balance) } : null;
     const l = j.last && typeof j.last === "object" && OUTCOMES.has(j.last.outcome)
       ? { at: num(j.last.at), outcome: j.last.outcome, amount: num(j.last.amount), crew: num(j.last.crew) } : null;
+    // 1.99apv: a one-day event job closes at ends_at (epoch seconds); the key is there only when Pepe sent a real time
+    const ends = num(j.ends_at);
     const c = j.convoy && typeof j.convoy === "object" ? { cargo: num(j.convoy.cargo), until: num(j.convoy.until), gang: str(j.convoy.gang, 8) } : null;
     return { job: j.job, name: str(j.name, 40) || j.job, emoji: str(j.emoji, 8) || "💰", buyin: num(j.buyin), rounds: num(j.rounds),
              heat: num(j.heat), cooldown: num(j.cooldown), ready_at: num(j.ready_at), vault: v, min_vault: num(j.min_vault),
              door_dc: j.door_dc == null ? null : num(j.door_dc), prereq: str(j.prereq, 20), open: !!j.open,
-             why: str(j.why, 20), last: l, convoy: c };
+             why: str(j.why, 20), last: l, convoy: c, ...(ends > 0 ? { ends_at: ends } : {}) };
   }).filter(Boolean);
   const r = b.running && typeof b.running === "object" && /^[a-z]{2,16}$/.test(String(b.running.job || ""))
     ? { job: b.running.job, phase: b.running.phase === "running" ? "running" : "lobby", round: num(b.running.round),

@@ -39,8 +39,17 @@ const BADGE_ART = {
 // 1.99ua (the user's rule): SOULBOUND relics - they belong to the player who found them and can never be listed, sold,
 // pawned or delivered to anyone else (heistmarket.js). A HARD rule: this set (plus Pepe's catalog flag) - no admin setting
 // makes one tradable. Loaded Dice and Vault Blueprints stay tradable.
-const SOULBOUND = new Set(["kingpinring", "mastermind", "fence"]);
+// 1.99apv: the North Pole's things too - the four helpers work at that one job only, and the lump of coal is a keepsake.
+const SOULBOUND = new Set(["kingpinring", "mastermind", "fence", "milk_cookies", "elf_disguise", "sleigh_bells", "reindeer_ride", "coal"]);
 const isSoulbound = (key, it) => SOULBOUND.has(String(key)) || !!(it && it.soulbound === true);
+// 1.99apv: a sheet can hold these when Pepe's catalog doesn't list them (the event is over, or an older Pepe): still a name and a picture
+const HOLIDAY = {
+  milk_cookies: { name: "Milk & Cookies", emoji: "🍪", desc: "A North Pole heist helper.", buyable: false },
+  elf_disguise: { name: "Elf Disguise", emoji: "🧝", desc: "A North Pole heist helper.", buyable: false },
+  sleigh_bells: { name: "Sleigh Bells", emoji: "🔔", desc: "A North Pole heist helper.", buyable: false },
+  reindeer_ride: { name: "Reindeer Ride", emoji: "🦌", desc: "A North Pole heist helper.", buyable: false },
+  coal: { name: "Lump of Coal", emoji: "🪨", desc: "A keepsake from the North Pole. It does nothing.", buyable: false },
+};
 const OWN_ART = new Set(["armor", "gun", "gloves", "knuckles", "blueprints", "mastermind", "fence"]);
 const artFor = (k) => (BADGE_ART[k] ? `/public/img/badges/ach/${BADGE_ART[k]}.png` : OWN_ART.has(k) ? `/public/img/gtf/items/${k}.png` : null);
 
@@ -199,7 +208,7 @@ async function view(login, viewer) {
   heat = Math.min(cat.heat_max || 100, heat);
   const shop = cat.shop || {};
   const itemOf = (key, n) => {
-    const it = shop[key] || {};
+    const it = shop[key] || HOLIDAY[key] || {};
     return { key, n, name: it.name || key, emoji: it.emoji || "🎒", desc: it.desc || "", kind: it.kind || "item", art: artFor(key),
              cost: it.cost || 0, buyable: it.buyable !== false, soulbound: isSoulbound(key, it) };
   };
@@ -222,7 +231,7 @@ async function view(login, viewer) {
     display: (u && (u.displayname || u.camfrogUsername)) || src.display || k, username: u ? u.username : null, level,
     cls: sh.class || "Crook", best: sh.best_stat || null, created: sh.created || null, stats, avail,
     record: { heists: String(exact.heists || 0n), busts: String(exact.busts || 0n), cracks: String(exact.cracks || 0n), loot: String(exact.loot || 0n),
-              deepest: int(sh.deepest), done: ["store", "casino", "convoy", "bank"].filter((j) => sh["done_" + j]) },
+              deepest: int(sh.deepest), done: ["store", "casino", "convoy", "bank", "northpole"].filter((j) => sh["done_" + j]) },
     heat: Math.round(heat), heat_max: cat.heat_max || 100,
     pvp: { duels: { w: int(pv.wins), l: int(pv.losses), net: int(pv.net) },
            brawls: { w: int(sh.brawl_wins), l: int(sh.brawl_losses), net: int(sh.brawl_net) }, arena: int(sh.arena_wins) },

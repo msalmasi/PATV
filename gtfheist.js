@@ -120,6 +120,15 @@ async function push(b) {
   return { ok: true, overlay: await hasOverlay() };
 }
 
+/** 1.99apv: the one-day job that's open right now, from Pepe's board (gtf.js: a job with ends_at) - the page says how long it still is. */
+async function eventOpen(t) {
+  try {
+    const b = (await require("./gtf").boardView()).board;
+    const j = b && b.enabled ? b.jobs.find((x) => x.ends_at > t / 1000) : null;
+    return j ? { job: j.job, name: j.name, emoji: j.emoji, ends_at: j.ends_at } : null;
+  } catch (e) { return null; }
+}
+
 /** The feed. since = the last event id the page has (0 = first call: only the current scene). */
 async function live(since) {
   const st = await state();
@@ -147,6 +156,7 @@ async function live(since) {
     ok: true, now: t, at: st.updated || null, last,
     heist: show ? { session: st.session, summary: st.summary, ended, lines: st.lines.slice(-40) } : null,
     events: events.filter((e) => e.event !== "state").map((e) => ({ id: e.id, event: e.event, data: e.data })),
+    event: await eventOpen(t),
   };
 }
 
@@ -188,7 +198,7 @@ function register(app, { isBotToken, addUser }) {
   };
   app.post("/api/gtf/bot/heistlive", bot((b) => push(b)));
   app.post("/api/gtf/bot/overlay/have", bot(async (b) => ({ ok: true, have: await hasOverlay(String(b.sha || "")) })));
-  // the overlay page is ~240 KB: its own body limit (index.js skips the global JSON parser for it)
+  // the overlay page is 700 KB and growing (Pepe sends a big one in pieces, botupload.js): its own body limit (index.js skips the global JSON parser for it)
   app.post("/api/gtf/bot/overlay", require("express").json({ limit: "4mb" }), bot((b) => putOverlay(b.sha, b.html)));
   app.get("/api/gtf/heist/live", async (req, res) => {
     res.set("Cache-Control", "no-store");

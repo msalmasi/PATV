@@ -125,6 +125,22 @@
   .gtf .lot .go { justify-self: start; font-size: var(--ds-fs-meta); color: var(--ds-text-2); }
   .gtf .lot .go code { color: var(--ds-gold-text); }
   .gtf .mm-empty { color: var(--mut); font-size: var(--ds-fs-sm); margin: 0; }
+  /* 1.99apv: an event target (a job with ends_at: Rob the North Pole) - its own row above the map's blocks, snow and a candy edge */
+  .gtf .mm-ev { display: grid; gap: var(--ds-sp-3h); padding: 4px; }
+  .gtf .mm-ev:empty { display: none; }
+  .gtf .lot.ev { border-color: #2c5a47; box-shadow: 0 0 0 4px #17251f; padding-top: calc(var(--ds-sp-3) + 6px); overflow: hidden; isolation: isolate;
+                 background: radial-gradient(120% 90% at 50% 118%, rgba(214,232,245,.16), rgba(214,232,245,0) 60%), linear-gradient(180deg, #101d30, #11151c 72%); }
+  .gtf .lot.ev.hot { border-color: #6b2b2b; }
+  .gtf .lot.ev::before { content: ""; position: absolute; inset: 0 0 auto; height: 6px; background: repeating-linear-gradient(-45deg, #d8343c 0 9px, #f6f1ea 9px 18px); }
+  .gtf .lot.ev::after { content: ""; position: absolute; inset: 6px 0 auto; height: 122px; z-index: -1; pointer-events: none; opacity: .55;
+                        -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent);
+                        background: radial-gradient(circle at 12px 18px, #eaf4fb 0 1px, transparent 1.6px) 0 0 / 74px 62px, radial-gradient(circle at 48px 40px, #eaf4fb 0 1.4px, transparent 2px) 0 0 / 113px 94px,
+                                    radial-gradient(circle at 30px 11px, #eaf4fb 0 .8px, transparent 1.3px) 0 0 / 47px 53px; }
+  .gtf .lot.ev .lot-top { grid-template-columns: 72px minmax(0, 1fr) auto; }
+  .gtf .lot.ev .chip.day { background: #f6f1ea; color: #a01d26; margin-inline-start: var(--ds-sp-1h); }
+  .gtf .lot.ev .ends { text-align: end; margin: 0; font-size: 20px; color: var(--ds-gold-text); }
+  .gtf .lot.ev dl { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .gtf .lot.ev dl > div { display: grid; gap: var(--ds-sp-1); align-content: start; min-width: 0; }
 
   @media (prefers-reduced-motion: no-preference) {
     .gtf .hero h1 em { animation: gtf-shine 8s ease-in-out infinite alternate; }
@@ -134,15 +150,20 @@
     .gtf .lot.hot .lamp, .gtf .mm-live .siren { animation: gtf-blink .7s steps(2, jump-none) infinite; }
     @keyframes gtf-blink { 50% { opacity: .25; } }
     .gtf .radar i.hot { animation: gtf-blink .7s steps(2, jump-none) infinite; }
+    .gtf .lot.ev::after { animation: gtf-snow 26s linear infinite; }
+    @keyframes gtf-snow { to { background-position: 74px 310px, -113px 282px, 0 265px; } }
   }
   @media (max-width: 700px) {
     .gtf .city { grid-template-columns: minmax(0, 1fr); gap: 22px; }
     .gtf .city::before { display: none; }
     .gtf .city::after { inset-inline-start: 22px; }
+    .gtf .lot.ev .lot-top { grid-template-columns: 72px minmax(0, 1fr); }
+    .gtf .lot.ev .ends { grid-column: 1 / -1; text-align: start; }
+    .gtf .lot.ev dl { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 760px) { .gtf .hero { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 520px) { .gtf .hero { padding: var(--ds-sp-6) var(--ds-sp-5) var(--ds-sp-5); } .gtf .start { padding: var(--ds-sp-4); } }
-  @media (max-width: 420px) { .gtf .lot-top { grid-template-columns: 56px minmax(0, 1fr); } .gtf .sprite { width: 56px; height: 56px; } .gtf .sprite svg { width: 48px; height: 48px; } }
+  @media (max-width: 420px) { .gtf .lot-top, .gtf .lot.ev .lot-top { grid-template-columns: 56px minmax(0, 1fr); } .gtf .sprite { width: 56px; height: 56px; } .gtf .sprite svg { width: 48px; height: 48px; } }
 </style>
 <main class="ds-page wide gtf">
   <section class="hero" aria-labelledby="gtfH">
@@ -176,7 +197,8 @@
     const MM_KEYS = ['heading', 'sub', 'updated', 'stale', 'none', 'off', 'st.open', 'st.cooldown', 'st.running', 'st.lobby', 'st.vault_low',
       'st.no_convoy', 'st.off', 'st.busy', 'cd', 'ready', 'busy', 'vault', 'cargo', 'till', 'needs', 'last', 'never', 'out.cracked', 'out.taken',
       'out.getaway', 'out.door', 'out.busted', 'out.bailed', 'crew', 'heat', 'heat_v', 'buyin', 'buyin_l', 'live', 'live_lobby', 'live_run', 'go',
-      'ago.s', 'ago.m', 'ago.h', 'ago.d', 'prereq.casino', 'prereq.blueprints', 'door', 'convoy_until', 'radar', 'watch', 'watch_page'];   // 1.99zh: + the live heist page
+      'ago.s', 'ago.m', 'ago.h', 'ago.d', 'prereq.casino', 'prereq.blueprints', 'door', 'convoy_until', 'radar', 'watch', 'watch_page',   // 1.99zh: + the live heist page
+      'closes', 'one_day'];                                                                       // 1.99apv: + an event job's end
     const MM = {};
     MM_KEYS.forEach((k) => { MM[k] = t('gtf.mm.' + k); });
     const mmJson = (v) => JSON.stringify(v == null ? null : v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
@@ -191,6 +213,7 @@
       <p><%- MM['sub'] %> <a href="/gtf/heist"><%- MM['watch_page'] %></a></p>
     </div>
     <div class="mm-live" id="mmLive" role="status"><span class="siren"><span class="ds-ic" aria-hidden="true">🚨</span><%- MM['live'] %></span><span class="txt" id="mmLiveTxt"></span><span class="pips" id="mmPips" aria-hidden="true"></span><a class="ds-btn sm" href="/gtf/heist"><%- MM['watch'] %></a></div>
+    <div class="mm-ev" id="mmEvent"></div>
     <div class="city" id="mmCity"><p class="mm-empty"><%- MM['none'] %></p></div>
   </section>
   <script>
@@ -232,6 +255,10 @@
       bank: ['.......kk.......', '.....kkmmkk.....', '...kkmmmmmmkk...', '..kkkkkkkkkkkk..', '..ksSsssssSssk..', '..ksSskkkkSssk..', '..ksSkmmmmkSsk..',
              '..ksSkmkkmkSsk..', '..ksSkmmmmkSsk..', '..ksSskkkkSssk..', '..ksSsssssSssk..', '..kkkkkkkkkkkk..', '.kssssssssssssk.', '.kkkkkkkkkkkkkk.',
              '.SSSSSSSSSSSSSS.', '................'],
+      // 1.99apv: Santa's workshop: a round vault door in a log cabin, snow on the red roof, the striped pole beside it
+      northpole: ['.yy.............', '.yy.............', '.rw.....www.....', '.wr....wwwwww...', '.rw..wwrrrrrrww.', '.wr.wwrrrrrrrrww', '.rw.wrrrrrrrrrrw',
+                  '.wr..dddssssddd.', '.rw..ddsSSSSsdd.', '.wr..dysSmmSsyd.', '.rw..dysSmmSsyd.', '.wr..ddsSSSSsdd.', '.rw..dddssssddd.', 'wwwwwwwwwwwwwwww',
+                  '.wwwwbwwwwwbwww.', '....ww...www....'],
       other: ['................', '..kkkkkkkkkkkk..', '..kssssssssssk..', '..ksbbssbbsssk..', '..ksbbssbbsssk..', '..kssssssssssk..', '..ksbbssbbsssk..',
               '..ksbbssbbsssk..', '..kssssssssssk..', '..ksssskddksssk.', '..ksssskddkssk..', '..ksssskddkssk..', '..kkkkkkkkkkkk..', '.SSSSSSSSSSSSSS.',
               '................', '................'],
@@ -248,6 +275,7 @@
     var statusOf = function (b, j, nowS) {
       var r = b.running;
       if (r && r.job === j.job) return r.phase === 'running' ? ['hot', S['st.running']] : ['hot', S['st.lobby']];
+      if (j.ends_at && j.ends_at <= nowS) return ['shut', S['st.off']];          // 1.99apv: an event past its last minute (a job under way plays out)
       if (!b.enabled) return ['shut', S['st.off']];
       if (j.ready_at && j.ready_at > nowS) return ['cool', S['st.cooldown']];
       if (j.why === 'vault_low') return ['shut', S['st.vault_low']];
@@ -256,41 +284,47 @@
       return ['', S['st.open']];
     };
     function render() {
-      var city = document.getElementById('mmCity'), upd = document.getElementById('mmUpd');
+      var city = document.getElementById('mmCity'), upd = document.getElementById('mmUpd'), event = document.getElementById('mmEvent');
       var b = state && state.board;
-      if (!b || !b.jobs || !b.jobs.length) { city.innerHTML = '<p class="mm-empty">' + S.none + '</p>'; upd.textContent = ''; return; }
+      if (!b || !b.jobs || !b.jobs.length) { city.innerHTML = '<p class="mm-empty">' + S.none + '</p>'; event.innerHTML = ''; upd.textContent = ''; return; }
       var now = Date.now() + skew, nowS = now / 1000;
       upd.className = 'mm-upd' + (state.stale ? ' stale' : '');
       upd.innerHTML = state.stale ? S.stale : fmt(S.updated, { ago: ago(now - state.at) });
-      var radar = '', html = '';
+      var radar = '', html = '', evHtml = '';
       b.jobs.forEach(function (j, i) {
         var st = statusOf(b, j, nowS), cls = st[0], h = '';
+        // 1.99apv: a job that closes (ends_at) is the event of the day: its own row above the map. Its facts sit in three columns,
+        // so each dt/dd pair is wrapped (ev); the other lots are built exactly as before
+        var ev = j.ends_at > 0, o = ev ? '<div>' : '', c = ev ? '</div>' : '';
         var ang = (i / b.jobs.length) * Math.PI * 2 - Math.PI / 4, rr = 30 + (i % 2) * 10;
         radar += '<i class="' + (cls || 'open') + '" style="left:' + (50 + Math.cos(ang) * rr).toFixed(1) + '%;top:' + (50 + Math.sin(ang) * rr).toFixed(1) + '%"></i>';
-        h += '<article class="lot ' + cls + '" aria-label="' + esc(j.name) + '">';
+        h += '<article class="lot ' + cls + (ev ? ' ev' : '') + '" aria-label="' + esc(j.name) + '">';
         h += '<div class="lot-top"><div class="sprite">' + sprite(j.job) + '<span class="lamp"></span></div><div>';
-        h += '<h3><span aria-hidden="true">' + esc(j.emoji) + '</span>' + esc(j.name) + '</h3><span class="chip">' + st[1] + '</span>';
+        h += '<h3><span aria-hidden="true">' + esc(j.emoji) + '</span>' + esc(j.name) + '</h3><span class="chip">' + st[1] + '</span>' + (ev ? '<span class="chip day">' + S.one_day + '</span>' : '');
         if (cls === 'cool' && j.ready_at > nowS) h += '<div class="cd"><small>' + S.cd + '</small><span data-ready="' + j.ready_at + '">' + clock(j.ready_at - nowS) + '</span></div>';
         else if (cls === '') h += '<div class="cd"><small>&nbsp;</small>' + S.ready + '</div>';
-        h += '</div></div><dl>';
+        h += '</div>';
+        if (ev && j.ends_at > nowS) h += '<div class="cd ends"><small>' + S.closes + '</small><span data-ready="' + j.ends_at + '">' + clock(j.ends_at - nowS) + '</span></div>';
+        h += '</div><dl>';
         if (j.convoy) h += '<dt>' + S.cargo + '</dt><dd>' + big(j.convoy.cargo) + ' PAT' + (j.convoy.gang ? ' <span class="sub">[' + esc(j.convoy.gang) + ']</span>' : '') +
                            (j.convoy.until > nowS ? '<div class="sub">' + fmt(S.convoy_until, { t: clock(j.convoy.until - nowS) }) + '</div>' : '') + '</dd>';
         else if (j.vault) {
           var seg = Math.max(0, Math.min(10, Math.round((Math.log(Math.max(1, j.vault.balance)) / Math.LN10 - 3) * 2)));
-          h += '<dt>' + (j.job === 'store' ? S.till : S.vault) + '</dt><dd><span title="' + esc(full(j.vault.balance)) + ' PAT">' + esc(j.vault.emoji || '') + ' ' + big(j.vault.balance) + ' PAT</span>' +
-               (j.min_vault ? ' <span class="sub">' + fmt(S.needs, { n: big(j.min_vault) }) + '</span>' : '') + bar(seg, 'vault') + '</dd>';
+          h += o + '<dt>' + (j.job === 'store' ? S.till : S.vault) + '</dt><dd><span title="' + esc(full(j.vault.balance)) + ' PAT">' + esc(j.vault.emoji || '') + ' ' + big(j.vault.balance) + ' PAT</span>' +
+               (j.min_vault ? ' <span class="sub">' + fmt(S.needs, { n: big(j.min_vault) }) + '</span>' : '') + bar(seg, 'vault') + '</dd>' + c;
         }
         var heatSeg = Math.max(0, Math.min(10, Math.round(j.heat / (b.heat_max || 100) * 10)));
-        h += '<dt>' + S.heat + '</dt><dd>' + fmt(S.heat_v, { n: j.heat }) + bar(heatSeg) + '</dd>';
+        if (!ev || j.heat) h += o + '<dt>' + S.heat + '</dt><dd>' + fmt(S.heat_v, { n: j.heat }) + bar(heatSeg) + '</dd>' + c;
         var l = j.last;
-        h += '<dt>' + S.last + '</dt><dd>' + (l ? fmt(S['out.' + l.outcome] || l.outcome, { amt: big(l.amount) + ' PAT' }) + ' <span class="sub">' + ago(now - l.at * 1000) +
-             (l.crew ? ' · ' + fmt(S.crew, { n: l.crew }) : '') + '</span>' : '<span class="sub">' + S.never + '</span>') + '</dd>';
-        h += '<dt>' + S.buyin_l + '</dt><dd>' + fmt(S.buyin, { amt: full(j.buyin) + ' PAT' }) +
+        h += o + '<dt>' + S.last + '</dt><dd>' + (l ? fmt(S['out.' + l.outcome] || l.outcome, { amt: big(l.amount) + ' PAT' }) + ' <span class="sub">' + ago(now - l.at * 1000) +
+             (l.crew ? ' · ' + fmt(S.crew, { n: l.crew }) : '') + '</span>' : '<span class="sub">' + S.never + '</span>') + '</dd>' + c;
+        h += o + '<dt>' + S.buyin_l + '</dt><dd>' + fmt(S.buyin, { amt: full(j.buyin) + ' PAT' }) +
              (j.door_dc ? ' <span class="sub">· ' + fmt(S.door, { dc: j.door_dc }) + '</span>' : '') +
-             (j.prereq && S['prereq.' + j.prereq] ? '<div class="sub">' + S['prereq.' + j.prereq] + '</div>' : '') + '</dd>';
+             (j.prereq && S['prereq.' + j.prereq] ? '<div class="sub">' + S['prereq.' + j.prereq] + '</div>' : '') + '</dd>' + c;
         h += '</dl><div class="go">' + fmt(S.go, { cmd: '<code>!heist ' + esc(j.job) + '</code>' }) + '</div></article>';
-        html += h;
+        if (ev) evHtml += h; else html += h;
       });
+      event.innerHTML = evHtml;
       city.innerHTML = html;
       document.getElementById('mmRadar').innerHTML = radar;
       var live = document.getElementById('mmLive'), r = b.running;
@@ -307,7 +341,7 @@
     }
     function tick() {
       var nowS = (Date.now() + skew) / 1000, redo = false;
-      document.querySelectorAll('#mmCity [data-ready]').forEach(function (el) {
+      document.querySelectorAll('#mmCity [data-ready], #mmEvent [data-ready]').forEach(function (el) {
         var left = Number(el.getAttribute('data-ready')) - nowS;
         if (left <= 0) redo = true; else el.textContent = clock(left);
       });
