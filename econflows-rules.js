@@ -47,6 +47,7 @@ const HOLDERS = {
   incentives: { label: "🎁 Incentive budget", side: "vault" },
   fortknox: { label: "🪙 Fort Knox", side: "vault" },
   heist: { label: "💰 Casino vault", side: "vault" },
+  northpole: { label: "🎅 Santa's vault (North Pole heist)", side: "vault" },     // 1.99apv
   stakers: { label: "📈 Staking rewards pool", side: "vault" },
   burn: { label: "🔥 Burn reserve", side: "vault" },
   bingo: { label: "🔢 Bingo pot", side: "vault" },
@@ -441,6 +442,10 @@ def("policy", "mint", "fed-mint", "automint", "admin-mint", "mint: lotto jackpot
 def("likeness", "claim", "lkpay:release", "lkpay:return", "lkret", "likeness_legacy");
 def("ops", "book", "cutover", "rollback", "policy_rehearsal", "import", "gangs-cutover", "capital-cutover");
 
+// 1.99apv: the one-day North Pole heist closes: what's left in its vault goes back to the Reserve it was granted from (its grant is
+// "reserve fund" above, its buy-ins / loot the heists' own names below)
+def("policy", "vault", "northpole sweep");
+
 const FLOW_PATTERNS = [
   [/^room games: [a-z_]{1,24}$/u, "room_games", "out"],
   [/^room payout: [a-z_ ]{1,24}$/u, "room_payouts", "p1"],
@@ -571,7 +576,7 @@ const RT_KEY_RE = /^(?:rv-)?rt-(.+)$/u;
 const RT_INBOX_CANDS = [/^(.+)-\d+$/u, /^(.+)-\d+-\d+$/u];
 // an untagged Pepe move (no flow, via pepe): legs netting 0 pair between the vaults; else by its first leg's pool - the Reserve a
 // (older) turf spill out of Pepe-local, the casino vault / Fort Knox heist buy-ins / loot (the players'); any other pool unmapped
-const UNTAGGED = Object.freeze({ pairs: true, pools: { reserve: "pepe", heist: "players", fortknox: "players" } });
+const UNTAGGED = Object.freeze({ pairs: true, pools: { reserve: "pepe", heist: "players", fortknox: "players", northpole: "players" } });
 
 // ── website claims (reserve_claims) ──
 /**

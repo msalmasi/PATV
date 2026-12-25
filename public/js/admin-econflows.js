@@ -30,11 +30,11 @@
 
   var PLAYER_SIDE = { wallets: 1, stashes: 1, escrow: 1, auto_escrow: 1 };
   // the vaults table's order (anything else after these, by name)
-  var ORDER = ['wallets', 'stashes', 'escrow', 'auto_escrow', 'reserve', 'house', 'incentives', 'fortknox', 'heist', 'rooms', 'profiles', 'gangs',
+  var ORDER = ['wallets', 'stashes', 'escrow', 'auto_escrow', 'reserve', 'house', 'incentives', 'fortknox', 'heist', 'northpole', 'rooms', 'profiles', 'gangs',
                'markets', 'bank', 'mm', 'vaultfloat', 'stakers', 'lotto', 'bingo', 'likeness', 'chalhold', 'burn'];
   // the chart's colour order: the six sources chosen for a range take their slots in this order, so a source keeps its colour
   // from one range to the next while the same six lead
-  var CANON = ['house', 'mint', 'incentives', 'rooms', 'fortknox', 'pepe', 'reserve', 'lotto', 'heist', 'gangs', 'markets', 'bank', 'likeness',
+  var CANON = ['house', 'mint', 'incentives', 'rooms', 'fortknox', 'pepe', 'reserve', 'lotto', 'heist', 'northpole', 'gangs', 'markets', 'bank', 'likeness',
                'bingo', 'profiles', 'mm', 'chalhold', 'burn_out', 'unknown'];
   var CP_ORDER = ['players', 'stashes', 'escrow', 'vault', 'mint', 'burn', 'pepe', 'unknown', 'book'];
   var GROUPS = { rooms: 'Pad', gangs: 'Gang', markets: 'Market' };

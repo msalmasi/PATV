@@ -25,7 +25,7 @@ const repo = path.resolve(__dirname, "..");
 const FIXTURE = path.join(__dirname, "fixtures", "econflows-contract.json");
 // Update together with camfrog-bot's copy (data/econflows-contract.json) and its pin (econcontract_test.py PIN):
 // node tools/econflows-contract.js --sha prints the new one.
-const PIN = "b940e53846f73b3aed29b2f16d39d6f199c063e963dc1cb6f0e2711f96d77bdb";
+const PIN = "b2b92cc2b9909e8a33fbd789943f9b3e39065f762624d3088ec714afd7dd714d";
 const RAW = fs.readFileSync(FIXTURE);
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
 
