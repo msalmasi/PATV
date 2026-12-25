@@ -16,7 +16,7 @@
     if (s.includes('season') && it.season) out.push(it.season.label);
     if (s.includes('achievement') && it.unlock && it.unlock.achievement) out.push('Achievement unlock');
     if (s.includes('level') && it.unlock && it.unlock.level) out.push('Level ' + it.unlock.level);
-    if (s.includes('drop')) out.push((it.drop_events || []).includes('bounty') ? 'Bounty drop' : 'Game drop');
+    if (s.includes('drop')) out.push((it.drop_events || []).includes('bounty') ? 'Bounty drop' : (it.drop_events || []).includes('northpole') ? 'North Pole find' : 'Game drop');
     return out.join(' · ');
   };
   // What the item is and where it shows (data-driven from the catalog's kinds/tags), plus its set.
@@ -118,7 +118,7 @@
     <% } else if (it.unlock && it.unlock.achievement) { %>
       <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🔓</span> Free with the achievement</div>
     <% } else { %>
-      <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🎲</span> <%= (it.drop_events || []).includes('bounty') ? 'Drops from completed bounties' : 'Drops from heists, the arena, bingo and bounties' %> — or buy one on the market.</div>
+      <div class="cxp-muted"><span class="ds-ic" aria-hidden="true">🎲</span> <%= (it.drop_events || []).includes('bounty') ? 'Drops from completed bounties' : (it.drop_events || []).includes('northpole') ? 'Found behind Santa\'s vault door in the one-day North Pole heist' : 'Drops from heists, the arena, bingo and bounties' %> — or buy one on the market.</div>
     <% } %>
   </div>
 <% }; %>

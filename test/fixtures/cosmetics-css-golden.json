@@ -4527,6 +4527,105 @@
      "lantern"
     ]
    }
+  },
+  {
+   "id": "nc_naughty_list",
+   "kind": "name_color",
+   "render": {
+    "id": "nc_naughty_list",
+    "kind": "name_color",
+    "name": "Naughty List",
+    "rarity": "rare",
+    "css": "background: linear-gradient(90deg, #1f9e64, #b98217, #e5484d, #cf2455); background-size: 100% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;"
+   },
+   "look": {
+    "name": {
+     "item": "nc_naughty_list",
+     "kind": "gradient",
+     "colors": [
+      "#1f9e64",
+      "#b98217",
+      "#e5484d",
+      "#cf2455"
+     ],
+     "anim": "none"
+    }
+   }
+  },
+  {
+   "id": "ad_jingle_bells",
+   "kind": "avatar_decoration",
+   "render": {
+    "id": "ad_jingle_bells",
+    "kind": "avatar_decoration",
+    "name": "Jingle Bells",
+    "rarity": "rare",
+    "ring": "",
+    "conic": "background: conic-gradient(#1c7a4c 0 8.2%, #ffcf4d 0 12.5%, #1c7a4c 0 20.7%, #e23b45 0 25%, #1c7a4c 0 33.2%, #ffcf4d 0 37.5%, #1c7a4c 0 45.7%, #e23b45 0 50%, #1c7a4c 0 58.2%, #ffcf4d 0 62.5%, #1c7a4c 0 70.7%, #e23b45 0 75%, #1c7a4c 0 83.2%, #ffcf4d 0 87.5%, #1c7a4c 0 95.7%, #e23b45 0 100%);",
+    "spin": false,
+    "emoji": "🔔"
+   },
+   "look": {
+    "deco": {
+     "item": "ad_jingle_bells",
+     "ring": {
+      "colors": [
+       "#1c7a4c",
+       "#ffcf4d",
+       "#e23b45"
+      ],
+      "w": 6,
+      "glow": 0,
+      "spin": false
+     },
+     "emoji": "🔔"
+    }
+   }
+  },
+  {
+   "id": "pb_gift_wrap",
+   "kind": "profile_border",
+   "render": {
+    "id": "pb_gift_wrap",
+    "kind": "profile_border",
+    "name": "Gift Wrap",
+    "rarity": "rare",
+    "css": "border: 5px solid transparent; border-image: repeating-linear-gradient(135deg, #c8313a 0 10px, #ffd166 10px 12px, #fff6e6 12px 17px, #ffd166 17px 19px, #1c7a4c 19px 29px, #ffd166 29px 31px, #fff6e6 31px 36px, #ffd166 36px 38px) 5;",
+    "cls": ""
+   },
+   "look": {
+    "border": {
+     "colors": [
+      "#c8313a",
+      "#ffd166",
+      "#fff6e6",
+      "#1c7a4c"
+     ],
+     "w": 5,
+     "anim": "none"
+    }
+   }
+  },
+  {
+   "id": "bn_workshop_3am",
+   "kind": "profile_banner",
+   "render": {
+    "id": "bn_workshop_3am",
+    "kind": "profile_banner",
+    "name": "Workshop at 3 AM",
+    "rarity": "epic",
+    "css": "background: radial-gradient(circle at 78.4% 30%, #fdf3cf 0 5px, rgba(253, 243, 207, .28) 6px 8px, transparent 9px), radial-gradient(circle at 77.3% 32%, #ffffff 0 1px, transparent 2px), radial-gradient(circle at 77.4% 50%, #ffffff 0 1.2px, transparent 2.2px), radial-gradient(circle at 78.6% 53%, #ffffff 0 1px, transparent 2px), radial-gradient(circle at 78% 43%, #ffffff 0 1px, transparent 2px), radial-gradient(circle at 78% 40%, #27477a 0 20px, #d59a5b 21px 22px, #8c5a30 22px 25px, transparent 26px), radial-gradient(circle at 20% 30%, #fff8dc 0 5px, #ffd166 6px 7px, transparent 8px), radial-gradient(circle at 36% 61%, #f6c9a0 0 4px, transparent 5px), radial-gradient(circle at 36% 54%, #e23b45 0 4px, transparent 5px), radial-gradient(circle at 36% 75%, #ffd166 0 1.5px, #d8343c 2.5px 8px, transparent 9px), radial-gradient(circle at 47% 74%, #fff6e6 0 2px, #2fae72 3px 5px, #ffd166 5px 7px, #2fae72 7px 9px, transparent 10px), radial-gradient(circle at 58% 52%, #1c7a4c 0 3px, transparent 4px), radial-gradient(circle at 58% 60%, #e8772e 0 1px, #f4f8ff 2px 5px, transparent 6px), radial-gradient(circle at 58% 76%, #5a6b80 0 1px, #f4f8ff 2px 8px, transparent 9px), linear-gradient(0deg, #6b4126 0 11%, #c0834b 11% 14%, transparent 14%), radial-gradient(circle at 20% 30%, rgba(255, 207, 122, .5) 0, rgba(255, 180, 84, .22) 70px, transparent 190px), linear-gradient(180deg, #17132b 0%, #33203a 62%, #5b3726 100%);"
+   },
+   "look": {
+    "banner": {
+     "colors": [
+      "#17132b",
+      "#33203a",
+      "#5b3726"
+     ],
+     "angle": 180
+    }
+   }
   }
  ]
 }
