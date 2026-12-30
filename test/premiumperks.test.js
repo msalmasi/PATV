@@ -132,7 +132,7 @@ test("status follows the switches: low latency, soundboards off", () => {
 
 // December 2026: the Season Pass lines with the clocks PINNED (soundboards.js + stickers.js) - never today's date (a Season Pass
 // test that read the real clock broke on Nov 1)
-test("❄️ December's Season Pass: the Winter Lights board + stickers are listed in December, and no board is promised between seasons", (t) => {
+test("❄️ December's Season Pass: the Winter Lights board + stickers are listed in December, Aurora's in January, and no board is promised between seasons", (t) => {
   const SBm = require(path.join(repo, "soundboards")), STKm = require(path.join(repo, "stickers"));
   let at = 0;
   SBm._setClock(() => at); STKm._setClock(() => at);
@@ -154,14 +154,24 @@ test("❄️ December's Season Pass: the Winter Lights board + stickers are list
   rows = sp(Date.UTC(2026, 11, 20, 12));
   assert.equal(line(rows, "seasonal").icon, "❄️");
   assert.deepEqual(PK.values().sp_seasonal.filter((p) => p.on).map((p) => p.id), ["winterlights"]);
-  // New Year's Day: the board is over at midnight UTC (Jan 1), the stickers run through the day
+  // New Year's Day: the December board is over at midnight UTC (Jan 1) and Aurora's is on; the December stickers run through the day
+  const aurora = { id: "2027-01", name: "Aurora Season", emoji: "🌌" };
   rows = sp(Date.UTC(2027, 0, 1, 12));
   assert.notEqual((PK.values().sb_season || {}).id, "2026-12", "the December board ends at Jan 1 00:00 UTC");
+  assert.deepEqual(PK.values().sb_season, aurora, "Jan 1: the Season Pass promises Aurora's board");
+  assert.ok(line(rows, "sb_season"), "Jan 1: the season board perk is listed");
   assert.equal(line(rows, "seasonal").icon, "🌌", "January icon wins; December stickers still run through New Year's Day");
   assert.deepEqual(PK.values().sp_seasonal.filter(p=>p.on).map(p=>p.id), ["winterlights","aurora"]);
-  // mid-January (the next gap): no season board -> no 'season's soundboard, unlimited' line
+  // mid-January: Aurora's board and stickers alone
   rows = sp(Date.UTC(2027, 0, 15, 12));
-  if (!PK.values().sb_season) assert.ok(!line(rows, "sb_season"), "between seasons: no board to promise");
+  assert.deepEqual(PK.values().sb_season, aurora, "Jan 15: still Aurora's board");
+  assert.ok(line(rows, "sb_season"), "Jan 15: the season board perk is listed");
+  assert.equal(line(rows, "seasonal").icon, "🌌");
+  assert.deepEqual(PK.values().sp_seasonal.filter((p) => p.on).map((p) => p.id), ["aurora"]);
+  // mid-February (the next gap, unconditionally): no season board -> no 'season's soundboard, unlimited' line
+  rows = sp(Date.UTC(2027, 1, 15, 12));
+  assert.equal(PK.values().sb_season, null, "Feb 15: no season board");
+  assert.ok(!line(rows, "sb_season"), "between seasons: no board to promise");
   // the perk copy itself never names a month or promises a board that isn't on
   assert.doesNotMatch(en["perks.sp.sb_season"] + " " + en["perks.sp.sb_season_d"], /november|december|always|every month|year-round/i);
 });

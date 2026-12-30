@@ -1484,51 +1484,221 @@ def anon_main(check=False):
     return True
 
 
+# ── January 2027: 🌌 Aurora Season (Season Pass, seasonal: Jan 1 - Feb 1). Sky-watching: the northern lights, a telescope,
+#    a comet, a compass, a thermos, a meteor, an ice crystal and the dawn. No text, no brands; every prop is drawn on its own
+#    grid and stamped with a dark edge of its own colour, and anything dark (the navy cap and wrap) gets a lighter rim - the
+#    site is dark-only, so navy on #0f0f11 would vanish at 48px. ──
+AMINT, AMINTL, AMINTD = "#62e8c4", "#b5f5e3", "#1f7a63"            # the aurora's green
+AVIO, AVIOD = "#bc91ff", "#5a3a99"                                 # its violet crown
+SKY, SKYB, SKYR = "#25264f", "#46557d", "#536487"                  # navy wool (Aurora Pepe's cap + wrap), the cap's brim, the rim
+STEEL, STEELD, FROST = "#7a8bac", "#2f3a55", "#dceeff"             # telescope / compass / thermos metal, its edge, frost
+SUN, SUNL, SUND = "#f6d5a0", "#fff1d6", "#a8702e"                  # the low January sun
+
+
+def seg(g, x0, y0, x1, y1, r, c):
+    """A thick straight line: every pixel whose centre is within r of the segment (x0, y0)-(x1, y1)."""
+    dx, dy = x1 - x0, y1 - y0
+    n = dx * dx + dy * dy
+    for y in range(g.h):
+        for x in range(g.w):
+            px, py = x + 0.5, y + 0.5
+            t = max(0.0, min(1.0, ((px - x0) * dx + (py - y0) * dy) / n)) if n else 0.0
+            if (px - x0 - t * dx) ** 2 + (py - y0 - t * dy) ** 2 <= r * r:
+                g.set(x, y, c)
+
+
+def behind(g, shape, edge):
+    """Like stamp(), but the prop goes BEHIND what is already drawn: it and its edge only fill empty pixels."""
+    for c in {c for row in shape.px for c in row if c}:
+        shape.outline(c, edge)
+    for y in range(shape.h):
+        for x in range(shape.w):
+            if shape.px[y][x] and g.px[y][x] is None:
+                g.set(x, y, shape.px[y][x])
+
+
+def star_cap(g):
+    """Aurora Pepe's navy star cap: a knitted dome with a gold star and a mint and violet stripe (the sky ribbons), a ribbed
+    turned-up brim, and a lighter rim all round (the dome starts a row down, so the rim fits above it)."""
+    h = Grid()
+    h.rect(7, 1, 16, 1, SKY); h.rect(5, 2, 18, 2, SKY); h.rect(4, 3, 19, 3, SKY)   # the dome
+    for x in range(4, 20):
+        h.set(x, 3, AMINT if x % 4 < 2 else AVIO)                                   # the stripe
+    h.rect(3, 4, 20, 5, SKYB)                                                         # the turned-up brim (not SKYR: a fill
+                                                                                      # in the edge colour grows by set order)
+    for x in range(4, 20, 2):
+        h.rect(x, 4, x, 5, SKY)                                                      # its ribs
+    h.pts([(15, 1), (14, 2), (15, 2), (16, 2)], GOLD)                                # the star, off to one side
+    stamp(g, h, SKYR)
+
+
+def sky_wrap(g, y0=18, y1=20):
+    """The midnight wrap round Pepe's shoulders: navy wool with a mint and violet stripe, a lighter rim."""
+    s = Grid()
+    s.rect(2, y0, 21, y1, SKY)
+    for x in range(2, 22):
+        s.set(x, y0 + 1, AMINT if x % 3 else AVIO)
+    stamp(g, s, SKYR)
+
+
 def aurora_pack():
-    """January: original sky-watching props on the house pixel frog grid."""
     out = {}
-    names = [('curtain', 'Sky curtains'), ('scope', 'Stargazer'), ('comet', 'Comet rider'),
-             ('compass', 'Find your north'), ('thermos', 'Warm hands'), ('meteor', 'Make a wish'),
-             ('crystal', 'Clear night'), ('dawn', 'Fresh start')]
-    for index, (sid, title) in enumerate(names):
-        g = Grid()
-        pepe_head(g)
-        eyes_normal(g)
-        mouth(g, 'smile')
-        # Navy shoulder wrap and a mint/purple aurora edge, clear of both eyes.
-        g.rect(3, 18, 20, 20, '#25264f')
-        for x in range(4, 20):
-            g.set(x, 19, '#62e8c4' if (x + index) % 3 else '#bc91ff')
-        if sid == 'curtain':
-            for x in range(2, 22):
-                y = 2 + round(math.sin(x * .4))
-                g.rect(x, y, x, y + 1, '#62e8c4')
-                g.set(x, y + 2, '#bc91ff')
-        elif sid == 'scope':
-            g.rect(17, 11, 22, 13, '#7a8bac'); g.rect(21, 10, 23, 14, '#c5e9ff')
-            g.rect(20, 14, 20, 22, '#536487'); g.pts([(18, 22), (19, 21), (21, 21), (22, 22)], '#c5e9ff')
-        elif sid == 'comet':
-            for x in range(3, 15): g.set(x, 3, '#bc91ff')
-            g.rect(12, 2, 16, 4, '#62e8c4'); g.set(16, 3, '#ffffff')
-        elif sid == 'compass':
-            g.ellipse(20, 17, 3, 3, '#536487'); g.ellipse(20, 17, 2, 2, '#dceeff')
-            g.pts([(20, 14), (19, 17), (20, 16)], '#bc91ff')
-        elif sid == 'thermos':
-            g.rect(18, 13, 22, 21, '#536487'); g.rect(18, 12, 22, 13, '#dceeff')
-            g.rect(19, 16, 21, 18, '#62e8c4'); g.pts([(19, 9), (20, 7), (21, 5)], '#dceeff')
-        elif sid == 'meteor':
-            for n in range(6): g.pts([(3+n, 1+n), (4+n, 1+n)], '#bc91ff')
-            sparkle(g, 9, 6, '#dceeff')
-        elif sid == 'crystal':
-            for y in range(12, 22):
-                w = min(y-11, 22-y, 3)
-                g.rect(20-w, y, 20+w, y, '#536487')
-                g.rect(20, y, 20+w-1, y, '#62e8c4')
-        else:
-            for x in range(1, 23): g.set(x, 2 + (x % 3), '#bc91ff')
-            g.ellipse(12, 3, 3, 2, '#f6d5a0')
-        sparkle(g, 1, 8 + index % 3, '#c5e9ff')
-        out[sid] = (title, g)
+
+    # Sky curtains - the northern lights hanging over a snowy hill, stars above (no Pepe: the sky is the star)
+    g = Grid()
+    c = Grid()
+    for x in range(1, 23):                                                     # one ribbon of light folding across the sky
+        top = 4 + round(2.2 * math.sin(x * 0.5 + 0.4))
+        hem = top + 5 + (x * 7) % 5 + (2 if x % 6 in (2, 3) else 0)            # rays of uneven length
+        c.rect(x, top, x, top + 1, AVIO)                                       # the violet crown
+        c.rect(x, top + 2, x, hem, AMINTL if x % 3 == 1 else AMINT)            # green rays
+    stamp(g, c, AMINTD)
+    h = Grid(); h.ellipse(6.0, 25.5, 9.5, 4.8, SNOWD); h.ellipse(19.0, 26.0, 8.0, 4.4, SNOWD)
+    stamp(g, h, SNOWE)
+    g.pts([(5, 21), (4, 22), (19, 22)], W)                                     # snow catching the light
+    for x, y in ((0, 0), (23, 1), (12, 0), (22, 17), (1, 17), (10, 19), (15, 18)):
+        g.set(x, y, W)
+    sparkle(g, 19, 1, FROST); sparkle(g, 4, 1, W)
+    out["curtain"] = ("Sky curtains", g)
+
+    # Stargazer - Pepe in his wrap, wide-eyed at the sky, holding up a little telescope
+    g = Grid(); pepe_head(g); sky_wrap(g)
+    eyes_look(g, 1, -1); mouth(g, "o")
+    t = Grid()
+    seg(t, 15.0, 17.6, 20.6, 8.6, 1.4, AVIO)                                  # the tube
+    seg(t, 20.4, 8.9, 22.2, 5.8, 2.0, AVIO)                                   # the wider end
+    for y in range(24):
+        for x in range(24):
+            if t.px[y][x] and y <= 6:
+                t.px[y][x] = FROST                                             # the lens
+            elif t.px[y][x] and 11 <= y <= 12:
+                t.px[y][x] = AMINT                                             # a mint band
+            elif t.px[y][x] and y >= 16:
+                t.px[y][x] = STEEL                                             # the eyepiece
+    stamp(g, t, AVIOD)
+    hd = Grid(); hd.rect(15, 14, 16, 15, G)                                    # his hand round the tube
+    stamp(g, hd, GD)
+    g.set(15, 14, GL)
+    sparkle(g, 2, 2, W); sparkle(g, 10, 1, FROST); g.pts([(23, 1), (19, 3), (0, 8), (6, 0)], W)
+    out["scope"] = ("Stargazer", g)
+
+    # Comet rider - Pepe riding a comet across the sky, the tail streaming out behind him
+    g = Grid(); pepe_head(g); eyes_look(g, 1, -1); mouth(g, "grin")
+    cm = Grid()
+    for x in range(0, 20):
+        half = 1 + (19 - x) // 7                                               # wider toward the end of the tail
+        for y in range(21 - half, 22 + half):
+            if x < 6 and (x + 2 * y) % 3:
+                continue                                                       # the end breaks up into sparks
+            cm.set(x, y, AMINT if abs(y - 21) < half else AVIO)
+    cm.ellipse(20.5, 21.5, 2.7, 2.5, FROST); cm.rect(20, 20, 21, 21, W)        # the bright head
+    stamp(g, cm, AVIOD)
+    for y in (9, 13):
+        g.rect(0, y, 1, y, AMINTL)                                             # speed lines
+    g.pts([(1, 1), (22, 2), (20, 0)], W); sparkle(g, 2, 4, FROST)
+    out["comet"] = ("Comet rider", g)
+
+    # Find your north - Pepe's green hands holding out a compass, the needle on north, the north star over it
+    g = Grid()
+    cp = Grid()
+    cp.ellipse(12.5, 13.5, 8.3, 8.3, STEEL)                                   # the case
+    cp.ellipse(12.5, 13.5, 6.7, 6.7, FROST)                                   # the face
+    cp.rect(11, 3, 13, 5, STEEL); cp.px[4][12] = None                         # the bow
+    stamp(g, cp, STEELD)
+    for x, y in ((6, 13), (18, 13), (12, 19)):
+        g.set(x, y, STEEL)                                                     # E / W / S marks
+    g.pts([(12, 7), (12, 8), (11, 9), (12, 9), (13, 9), (11, 10), (12, 10), (13, 10), (11, 11), (12, 11), (13, 11),
+           (11, 12), (12, 12), (13, 12)], AVIO)                                # north: violet
+    g.pts([(11, 9), (11, 10), (11, 11), (11, 12)], AVIOD)                     # its shaded side
+    g.pts([(11, 14), (12, 14), (13, 14), (11, 15), (12, 15), (13, 15), (12, 16), (12, 17)], STEEL)   # south
+    g.set(12, 13, GOLD)                                                        # the pivot
+    hd = Grid(); hd.rect(1, 13, 4, 18, G); hd.rect(20, 13, 23, 18, G)
+    stamp(g, hd, GD)
+    g.pts([(2, 13), (21, 13)], GL)
+    sparkle(g, 4, 2, W); sparkle(g, 20, 2, GOLD)
+    out["compass"] = ("Find your north", g)
+
+    # Warm hands - Pepe bundled up in the star cap and his wrap up to the nose, eyes shut, holding a steaming thermos cup
+    g = Grid(); pepe_head(g); star_cap(g)
+    for x0 in (6, 14):                                                         # happy closed eyes ^ ^
+        g.pts([(x0, 8), (x0 + 1, 7), (x0 + 2, 7), (x0 + 3, 8)], K)
+    g.pts([(4, 11), (5, 11), (18, 11), (19, 11)], PINK)
+    sky_wrap(g, 14, 21)
+    cu = Grid()
+    cu.rect(9, 16, 14, 22, STEEL); cu.rect(9, 16, 14, 16, FROST); cu.rect(9, 19, 14, 20, AMINT)
+    cu.rect(10, 17, 10, 22, FROST)                                             # shine
+    stamp(g, cu, STEELD)
+    hd = Grid(); hd.rect(6, 17, 8, 21, G); hd.rect(15, 17, 17, 21, G)
+    stamp(g, hd, GD)
+    g.pts([(6, 17), (15, 17)], GL)
+    for i, y in enumerate(range(10, 15)):                                      # two curls of steam
+        g.set(11 - (1 if (i // 2) % 2 else 0), y, GREYL); g.set(13 + (1 if (i // 2) % 2 else 0), y - 1, GREYL)
+    g.pts([(1, 1), (22, 2)], W)
+    out["thermos"] = ("Warm hands", g)
+
+    # Make a wish - a meteor streaking across the sky, Pepe peeking up at it from the bottom edge, brows up, hoping (his head
+    # is drawn 10 rows down, so the sky above is the meteor's)
+    p = Grid(); pepe_head(p)
+    for x0 in (6, 14):
+        p.rect(x0, 7, x0 + 3, 8, W); p.rect(x0 + 2, 7, x0 + 3, 7, K)           # eyes up and to the right, on the meteor
+    p.rect(6, 6, 9, 6, GD); p.rect(14, 6, 17, 6, GD)                           # brows up: hoping
+    g = Grid()
+    for y in range(14):
+        for x in range(24):
+            g.px[y + 10][x] = p.px[y][x]
+    mt = Grid()
+    seg(mt, 1.0, 1.0, 14.0, 9.0, 0.7, AVIO)                                    # the trail, thin and violet far back
+    seg(mt, 8.0, 5.3, 15.0, 9.6, 1.1, AMINT)                                   # mint and wider near the head
+    mt.ellipse(16.5, 10.5, 2.1, 2.1, FROST); mt.rect(16, 10, 17, 10, W)        # the head
+    stamp(g, mt, AVIOD)
+    sparkle(g, 20, 3, W); sparkle(g, 4, 9, FROST); sparkle(g, 21, 10, GOLD)
+    g.pts([(11, 1), (23, 0), (0, 5), (8, 11), (13, 2)], W)
+    out["meteor"] = ("Make a wish", g)
+
+    # Clear night - an ice crystal glowing mint and violet on a snow drift, under a crescent moon and stars (no Pepe)
+    g = Grid()
+    mo = Grid(); mo.ellipse(5.0, 5.0, 3.6, 3.6, MOON)
+    for y in range(24):
+        for x in range(24):
+            if mo.px[y][x] and ((x + 0.5 - 6.6) / 3.1) ** 2 + ((y + 0.5 - 3.8) / 3.1) ** 2 <= 1.0:
+                mo.px[y][x] = None                                             # the crescent's bite
+    stamp(g, mo, MOOND)
+    d = Grid(); d.ellipse(12.0, 24.5, 12.5, 3.4, SNOWD)
+    stamp(g, d, SNOWE)
+    cr = Grid()
+    for cx, top, base, half in ((12, 3, 21, 2), (7, 10, 21, 2), (17, 8, 21, 2)):
+        for y in range(top, base + 1):
+            w = min(half, y - top)
+            cr.rect(cx - w, y, cx - 1, y, AMINT)                               # the left facet
+            cr.set(cx, y, FROST)                                               # the ridge
+            cr.rect(cx + 1, y, cx + w, y, AVIO)                                # the right facet
+    for x, y in ((11, 9), (6, 15), (16, 13), (11, 15)):
+        cr.set(x, y, AMINTL)                                                   # glints
+    stamp(g, cr, AVIOD)
+    sparkle(g, 20, 3, W); sparkle(g, 2, 13, FROST)
+    g.pts([(15, 1), (22, 9), (10, 0), (21, 15)], W)
+    out["crystal"] = ("Clear night", g)
+
+    # Fresh start - the sun coming up behind Pepe as he stretches, arms up (his head drawn 7 rows down, so the sun clears it;
+    # the arms go behind his head, so his outline keeps them apart)
+    p = Grid(); pepe_head(p)
+    for x0 in (6, 14):
+        p.pts([(x0, 8), (x0 + 1, 7), (x0 + 2, 7), (x0 + 3, 8)], K)            # eyes shut, mid-stretch
+    mouth(p, "smile")
+    g = Grid()
+    for y in range(17):
+        for x in range(24):
+            g.px[y + 7][x] = p.px[y][x]
+    a = Grid()
+    seg(a, 3.0, 19.0, 1.6, 9.0, 1.1, G); a.ellipse(1.6, 8.0, 1.7, 1.7, G)     # left arm and hand
+    seg(a, 21.0, 19.0, 22.4, 9.0, 1.1, G); a.ellipse(22.4, 8.0, 1.7, 1.7, G)  # right arm and hand
+    behind(g, a, GD)
+    s = Grid(); s.ellipse(12.0, 7.0, 6.6, 6.6, SUN); s.ellipse(12.0, 7.0, 4.0, 4.0, SUNL)
+    behind(g, s, SUND)
+    for x, y in ((12, 0), (5, 2), (19, 2), (6, 1), (18, 1)):                   # rays
+        if g.px[y][x] is None:
+            g.set(x, y, SUN)
+    out["dawn"] = ("Fresh start", g)
     return out
 
 

@@ -259,3 +259,35 @@ test("Aurora pack is January only, with the owner's preserved December overlap",
   const EN = require(path.join(repo,"locales/en.json"));
   for (const it of pk.stickers) assert.ok(EN["stk.s.aurora."+it.id]);
 });
+
+// 1.99apy review: the Aurora art follows the house sticker style (docs/brand.md, sticker packs): eight compositions of their
+// own, not one smiling head with a corner prop (the first draft's closest pair shared 91% of their pixels), and the dark navy
+// of Aurora Pepe's cap and wrap never meets the dark-only site's background - a lighter rim is always round it.
+test("Aurora art: eight distinct stickers, and the navy cap / wrap always has a lighter rim", () => {
+  const pk = STK.CAT.byId.aurora;
+  const parse = (svg) => {
+    const px = new Map();
+    for (const m of svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="1" fill="(#[0-9a-f]{6})"\/>/g))
+      for (let i = 0; i < +m[3]; i++) px.set(`${+m[1] + i},${m[2]}`, m[4]);
+    return px;
+  };
+  const art = pk.stickers.map((s) => [s.id, parse(fs.readFileSync(path.join(repo, "public", "stickers", "aurora", s.id + ".svg"), "utf8"))]);
+  assert.equal(art.length, 8);
+  for (let i = 0; i < art.length; i++) for (let j = i + 1; j < art.length; j++) {
+    const [a, pa] = art[i], [b, pb] = art[j];
+    const keys = new Set([...pa.keys(), ...pb.keys()]);
+    let same = 0;
+    for (const k of keys) if (pa.get(k) === pb.get(k)) same++;
+    assert.ok(same / keys.size < 0.6, `${a} and ${b} share ${Math.round(100 * same / keys.size)}% of their pixels`);
+  }
+  const NAVY = "#25264f";
+  let navy = 0;
+  for (const [id, px] of art) for (const [k, c] of px) {
+    if (c !== NAVY) continue;
+    navy++;
+    const [x, y] = k.split(",").map(Number);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+      assert.ok(px.has(`${x + dx},${y + dy}`), `${id}: navy at ${x},${y} touches the background or the edge`);
+  }
+  assert.ok(navy > 0, "the cap and wrap are drawn");
+});
