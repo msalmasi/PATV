@@ -67,6 +67,7 @@ const LAYER_EMOJI = {
   lotus: "🪷", lilypond: "🌙", laurel: "🌿",
   alien: "👽", reaper: "💀", scythe: "⚰️", skateboard: "🛹",
   bobble: "🧶", fireside: "🧣", sparkler: "🎇",                    // November 2026: 🍂 Fireside
+  starcap: "🌟", skywrap: "🌌", starscope: "🔭",
   earmuffs: "🎧", winterlights: "🧥", lantern: "🕯️",              // December 2026: ❄️ Winter Lights
   santahat: "🎅",                                                  // December 2026: the North Pole heist
 };

@@ -12,9 +12,9 @@ const fs = require("fs");
 const path = require("path");
 
 const repo = path.resolve(__dirname, "..");
-// = public/js/avatar.js with the North Pole heist's hat (the santahat layer; was 34c58616... at 1.99ahe d5c480b0, the Winter
-// Lights layers: earmuffs, winterlights, lantern). Move together with the bot's avatar_sync_test.py PIN.
-const AVATAR_PIN = "4d1a2473e9b18290667c08b1848259b6db666b6eaad4fdc44c9541c82db551d0";
+// 1.99apy: public/js/avatar.js with January's starcap, skywrap and starscope painters.
+// Move together with the bot's avatar_sync_test.py PIN.
+const AVATAR_PIN = "85872961125ea3bd38c4320c0e72ed6e5d1147ce20712fc9e1a9752ae02389d4";
 const lf = (p) => fs.readFileSync(p).toString("latin1").replace(/\r\n/g, "\n");
 const sha = (s) => crypto.createHash("sha256").update(Buffer.from(s, "latin1")).digest("hex");
 

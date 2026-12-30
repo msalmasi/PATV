@@ -157,7 +157,7 @@ test("sticker perk packs: Prime Time Plus for Plus pad owners, 🎃 Spooky Seaso
   assert.equal(await STK.validate(U.fan.userId, "[sticker:winterlights/brr]"), true);
   await assert.rejects(STK.validate(U.fan.userId, "[sticker:fireside/cocoa]"), /Season Pass \(November only\)/);
   t = Date.UTC(2027, 0, 1, 12);
-  assert.deepEqual(await has(U.fan), ["winterlights"], "New Year's Day: still December's pack");
+  assert.deepEqual(await has(U.fan), ["aurora", "winterlights"], "New Year's Day: December and January packs overlap");
   t = Date.UTC(2027, 0, 2, 12);
   assert.ok(!(await has(U.fan)).includes("winterlights"), "2 Jan: December's pack is over");
   await assert.rejects(STK.validate(U.fan.userId, "[sticker:winterlights/brr]"), /Season Pass \(December only\)/);

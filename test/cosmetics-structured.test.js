@@ -224,3 +224,26 @@ test("❄️ Winter Lights 2026: eight seasonal items like November's - one Dece
   assert.deepEqual([helpers.seasonEmoji("Winter 2026"), helpers.seasonClass("Winter 2026")], ["❄️", "winter"]);
   assert.match(view, /\.cxp \.season\.winterlights \{/);
 });
+
+test("Aurora 2027 matches December's prices and kinds, with the January UTC window", () => {
+  const jan = CAT.items.filter(i => i.season && i.season.label === "Aurora 2027");
+  const dec = CAT.items.filter(i => i.season && i.season.label === "Winter Lights 2026");
+  assert.equal(jan.length, 8);
+  assert.deepEqual(jan.map(i => [i.kind,i.rarity,i.price]).sort(), dec.map(i => [i.kind,i.rarity,i.price]).sort());
+  for (const it of jan) {
+    assert.deepEqual(it.source,["season"]);
+    assert.deepEqual(it.season,{from:"2027-01-01",to:"2027-02-01",label:"Aurora 2027"});
+    const render = C.render(it);
+    assert.ok(render);
+    const look = CS.lookOf(it);
+    assert.ok(look);
+  }
+  const inWindow = (i,t) => C.onSale(i,t);
+  for (const [iso,count] of [["2026-12-31T23:59Z",0],["2027-01-01T00:00Z",8],["2027-01-31T23:59Z",8],["2027-02-01T00:00Z",0]])
+    assert.equal(jan.filter(i=>inWindow(i,Date.parse(iso))).length,count,iso);
+  const winter=CAT.items.filter(i=>i.season && i.season.label === "Winter 2026");
+  assert.equal(winter.length,5);
+  assert.equal(winter.filter(i=>inWindow(i,Date.parse("2027-01-03"))).length,5);
+  assert.equal(winter.filter(i=>inWindow(i,Date.parse("2027-01-06"))).length,0);
+  assert.match(fs.readFileSync(path.join(repo,"views/partials/cosmetics-css.ejs"),"utf8"),/cx-fx-aurora/);
+});

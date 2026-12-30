@@ -973,3 +973,15 @@ test("1.99ahe October make-good: whoever BOUGHT the 🎃 Spooky Season board kee
   // no refund: the buyer's balance didn't move after the purchase
   assert.equal(await bal(kbuy), b0 - 600000, "no PAT refund");
 });
+
+test("Aurora follows Winter Lights at the exact UTC month boundary", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const seasons=JSON.parse(fs.readFileSync(path.join(__dirname,"../soundboards.json"),"utf8")).seasons;
+  const jan=seasons.find(s=>s.id === "2027-01"), dec=seasons.find(s=>s.id === "2026-12");
+  assert.equal(jan.clips.length,12); assert.equal(jan.from,dec.to); assert.equal(jan.to,"2027-02-01");
+  const on=t=>{ const season=SB.seasonNow(Date.parse(t)); return season ? [season.id] : []; };
+  assert.deepEqual(on("2026-12-31T23:59Z"),["2026-12"]);
+  assert.deepEqual(on("2027-01-01T00:00Z"),["2027-01"]);
+  assert.deepEqual(on("2027-01-31T23:59Z"),["2027-01"]);
+  assert.deepEqual(on("2027-02-01T00:00Z"),[]);
+});

@@ -2002,7 +2002,7 @@
     "!persona <name>|off"
    ],
    "summary": "Personality profiles.",
-   "details": "**Personality profiles.** Pepe stays Pepe (same memories, family and opinions) but talks in a different style: `dolly` (drag queen), the horror classics (`dracula`, `frankenstein`, `mummy`, `freddy`, `jason`, `pennywise`, `werewolf`, `pinhead`), `pedro` (the Temu Pepe: dumber, Spanglish), `flirty` and `gothmommy` (Goth Mommy: deadpan, teasing, protective, calls herself mommy, speaks in the moxier voice), `reaper` (deadpan gallows humour), `skater` (chill skate-park slang), `alien` (Zorp, a polite visitor studying the humans) and three affectionate homages: `bobross` (soft-spoken painter, happy little trees), `sagan` (cosmic wonder, star-stuff) and `attenborough` (hushed nature-documentary narration of the room) - Pepe in costume doing an impression, speaking in a stock voice. `fireside` (Fireside Pepe, for the cold months: warm, unhurried and a bit smug about how snug he is) and `winterlights` (Winter Lights Pepe, for December: bright, a little giddy about the lights, and never assumes what anyone celebrates) keep his own voice. `dino` brings playful roars and prehistoric puns; `demon` is a mischievous, deal-making imp; `gangster` is a smooth fictional vintage-movie boss; `santa` brings jolly gift puns and naughty/nice-list jokes. All four use the existing stock Adam voice. `kawaii` and `vtuber` (a bubbly streamer idol) switch his avatar style instead of a costume. Personas follow costumes: put on a costume and he gets the matching personality (`!persona link off` unlinks them). `!persona voice off` keeps him in the room's normal voice whatever the persona. Editable in the admin panel, and website admins can change his costume, persona and voice from the Pepe control panel on publicaccess.tv.",
+   "details": "**Personality profiles.** Pepe stays Pepe (same memories, family and opinions) but talks in a different style: `dolly` (drag queen), the horror classics (`dracula`, `frankenstein`, `mummy`, `freddy`, `jason`, `pennywise`, `werewolf`, `pinhead`), `pedro` (the Temu Pepe: dumber, Spanglish), `flirty` and `gothmommy` (Goth Mommy: deadpan, teasing, protective, calls herself mommy, speaks in the moxier voice), `reaper` (deadpan gallows humour), `skater` (chill skate-park slang), `alien` (Zorp, a polite visitor studying the humans) and three affectionate homages: `bobross` (soft-spoken painter, happy little trees), `sagan` (cosmic wonder, star-stuff) and `attenborough` (hushed nature-documentary narration of the room) - Pepe in costume doing an impression, speaking in a stock voice. `fireside` (Fireside Pepe, for the cold months: warm, unhurried and a bit smug about how snug he is), `winterlights` (Winter Lights Pepe, for December: bright, a little giddy about the lights, and never assumes what anyone celebrates) and `aurora` (Aurora Pepe, for January: quiet wonder under clear, cold skies) keep his own voice. `dino` brings playful roars and prehistoric puns; `demon` is a mischievous, deal-making imp; `gangster` is a smooth fictional vintage-movie boss; `santa` brings jolly gift puns and naughty/nice-list jokes. All four use the existing stock Adam voice. `kawaii` and `vtuber` (a bubbly streamer idol) switch his avatar style instead of a costume. Personas follow costumes: put on a costume and he gets the matching personality (`!persona link off` unlinks them). `!persona voice off` keeps him in the room's normal voice whatever the persona. Editable in the admin panel, and website admins can change his costume, persona and voice from the Pepe control panel on publicaccess.tv.",
    "examples": [
     "!persona link off",
     "!persona voice off"
@@ -2025,7 +2025,7 @@
     "!costume <name>|off"
    ],
    "summary": "Dress Pepe up on the overlay.",
-   "details": "**Dress Pepe up on the overlay.** `!costume dolly` puts Pepe in full drag: big teased blonde wig, lashes, rhinestone earrings and a sparkly pink bustier. It stays on (even through restarts) until `!costume off`, and it beats the game outfits and the DJ hat. **Horror classics:** `dracula`, `frankenstein`, `mummy`, `freddy`, `jason`, `pennywise`, `werewolf`, `pinhead`. Plus `pedro` (the Temu Pepe), `flirty` and `gothmommy` (also `goth`: long black hair, winged liner, black lipstick, a studded choker with a silver moon, black lace and fishnet), `reaper` (also `grim`: a black hood, red eyes, a tattered cloak and a scythe), `skater` (also `skate`: a backwards cap, riding a skateboard), `alien` (also `ufo`: huge black eyes, glowing antennae, a silver suit and a saucer), `bobross` (also `ross`, `painter`: a big afro, a curly beard, a denim shirt, a palette and a fan brush), `sagan` (also `cosmos`: a turtleneck under a tweed blazer, stars and a ringed planet), `attenborough` (also `safari`, `naturalist`: white hair, a khaki safari shirt, binoculars, long grass and a butterfly), for Fireside Season, `fireside` (also `cosy`, `bobble`, `jumper`: a bobble hat, a chunky striped scarf, a mug of hot cocoa and falling leaves) and, for Winter Lights Season, `winterlights` (also `winter`, `lights`, `earmuffs`: fluffy earmuffs, a navy knitted scarf, a string of twinkling coloured lights and snowflakes). New looks: `dino` (also `dinosaur`, `trex`: a moss-green rex onesie, tiny arms, teeth and a spiky tail), `demon` (also `imp`, `devil`: a scarlet imp with ivory horns, a pointed tail and a brass pitchfork), `gangster` (also `mobster`, `boss`: a charcoal pinstripe suit, fedora, toothpick and violin case), and `santa` (also `xmas`, `claus`: a red hat, fluffy beard, red suit and gift sack). These costumes use the pixel base; Santa is selected manually, with no automatic seasonal switch. `!costume` lists the whole wardrobe.",
+   "details": "**Dress Pepe up on the overlay.** `!costume dolly` puts Pepe in full drag: big teased blonde wig, lashes, rhinestone earrings and a sparkly pink bustier. It stays on (even through restarts) until `!costume off`, and it beats the game outfits and the DJ hat. **Horror classics:** `dracula`, `frankenstein`, `mummy`, `freddy`, `jason`, `pennywise`, `werewolf`, `pinhead`. Plus `pedro` (the Temu Pepe), `flirty` and `gothmommy` (also `goth`: long black hair, winged liner, black lipstick, a studded choker with a silver moon, black lace and fishnet), `reaper` (also `grim`: a black hood, red eyes, a tattered cloak and a scythe), `skater` (also `skate`: a backwards cap, riding a skateboard), `alien` (also `ufo`: huge black eyes, glowing antennae, a silver suit and a saucer), `bobross` (also `ross`, `painter`: a big afro, a curly beard, a denim shirt, a palette and a fan brush), `sagan` (also `cosmos`: a turtleneck under a tweed blazer, stars and a ringed planet), `attenborough` (also `safari`, `naturalist`: white hair, a khaki safari shirt, binoculars, long grass and a butterfly), for Fireside Season, `fireside` (also `cosy`, `bobble`, `jumper`: a bobble hat, a chunky striped scarf, a mug of hot cocoa and falling leaves), for Winter Lights Season, `winterlights` (also `winter`, `lights`, `earmuffs`: fluffy earmuffs, a navy knitted scarf, a string of twinkling coloured lights and snowflakes) and, for Aurora Season, `aurora` (also `northern`, `stargazer`, `skywatch`: a navy star cap, a midnight cape with mint and violet sky ribbons and a telescope). New looks: `dino` (also `dinosaur`, `trex`: a moss-green rex onesie, tiny arms, teeth and a spiky tail), `demon` (also `imp`, `devil`: a scarlet imp with ivory horns, a pointed tail and a brass pitchfork), `gangster` (also `mobster`, `boss`: a charcoal pinstripe suit, fedora, toothpick and violin case), and `santa` (also `xmas`, `claus`: a red hat, fluffy beard, red suit and gift sack). These costumes use the pixel base; Santa is selected manually, with no automatic seasonal switch. `!costume` lists the whole wardrobe.",
    "examples": [
     "!costume dolly",
     "!costume off",
@@ -4153,6 +4153,41 @@
     "rob",
     "vault",
     "crime"
+   ],
+   "gates": [
+    "game_heist_enabled"
+   ],
+   "web": {
+    "label": "Heists, turf and gangs on the website",
+    "url": "/gtf"
+   },
+   "webchat": true
+  },
+  {
+   "id": "heist-northpole",
+   "title": "!heist northpole",
+   "category": "heists",
+   "role": "everyone",
+   "commands": [
+    "!heist"
+   ],
+   "aliases": [],
+   "syntax": [
+    "!heist northpole",
+    "!heist northpole rules"
+   ],
+   "summary": "Rob the North Pole: the holiday heist, open until January 5 or until Santa's vault is empty. First in !heist list while it's open.",
+   "details": "Santa's vault, open **until January 5, or until Santa's vault is empty** - it is filled once, by one Federal Reserve grant, and what's left at the end goes back to the Reserve. While it's open it is the first job in `!heist list` and on the GTF minimap, with the time left and what is left in the vault; otherwise Pepe says it isn't open.\n**The job:** 1,000 PAT to join (`!join` for a crew, 2 minutes), 8 rounds from very easy to tricky, 3 strikes, then **one shared roll at the vault door** (DC 14). Open it and the crew splits a haul - more robbers at the door carry more. Whoever opens it when hardly anything is left takes **everything**, and that was the last job. If the door holds, everybody at the door still **keeps half** of what they carry. No heat, no blueprints, 20 minutes between jobs, **3 jobs per person and day** (a day begins at midnight ET; one that is called off doesn't count).\n**Something for the bag:** get away (through the door, or `!bail` after round 5 or later) and there's a 🎁 present with an ordinary heist item in it, one a day; get caught and it's a 🪨 Lump of Coal for your `!gear`. On your first North Pole job of the day the rare finds (Loaded Dice, Kingpin's Ring, The Fence, Mastermind) turn up twice as often from round 5 on, and whoever gets through the door may find a holiday cosmetic.\n**Holiday kit** (in `!shop` only while it's open, and only good here): 🍪 Milk & Cookies 1,500 - -1 on every check and the door for the whole crew; 🧝 Elf Disguise 1,500 - +2 on one failed check, or on the door if you roll it; 🔔 Sleigh Bells 2,000 - the whole crew rolls advantage on the first tough round (DC 6+); 🦌 Reindeer Ride 2,500 - keep all of your loot when the door holds, or +20% on a `!bail`. They can't be sold or traded. Whatever you didn't use turns into ordinary heist items when the event closes (cookies and disguises into Extra Clips, bells into Uppers, reindeer into Ghost Plates).",
+   "examples": [
+    "!heist northpole",
+    "!buy cookies"
+   ],
+   "keywords": [
+    "north pole",
+    "santa",
+    "christmas",
+    "holiday heist",
+    "lump of coal"
    ],
    "gates": [
     "game_heist_enabled"
@@ -8909,5 +8944,5 @@
   "catIcon": 16,
   "catBlurb": 300
  },
- "hash": "7d9e36d4c15f3d25"
+ "hash": "9dbe0028b3077da1"
 }

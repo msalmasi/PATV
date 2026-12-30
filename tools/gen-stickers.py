@@ -1484,9 +1484,57 @@ def anon_main(check=False):
     return True
 
 
+def aurora_pack():
+    """January: original sky-watching props on the house pixel frog grid."""
+    out = {}
+    names = [('curtain', 'Sky curtains'), ('scope', 'Stargazer'), ('comet', 'Comet rider'),
+             ('compass', 'Find your north'), ('thermos', 'Warm hands'), ('meteor', 'Make a wish'),
+             ('crystal', 'Clear night'), ('dawn', 'Fresh start')]
+    for index, (sid, title) in enumerate(names):
+        g = Grid()
+        pepe_head(g)
+        eyes_normal(g)
+        mouth(g, 'smile')
+        # Navy shoulder wrap and a mint/purple aurora edge, clear of both eyes.
+        g.rect(3, 18, 20, 20, '#25264f')
+        for x in range(4, 20):
+            g.set(x, 19, '#62e8c4' if (x + index) % 3 else '#bc91ff')
+        if sid == 'curtain':
+            for x in range(2, 22):
+                y = 2 + round(math.sin(x * .4))
+                g.rect(x, y, x, y + 1, '#62e8c4')
+                g.set(x, y + 2, '#bc91ff')
+        elif sid == 'scope':
+            g.rect(17, 11, 22, 13, '#7a8bac'); g.rect(21, 10, 23, 14, '#c5e9ff')
+            g.rect(20, 14, 20, 22, '#536487'); g.pts([(18, 22), (19, 21), (21, 21), (22, 22)], '#c5e9ff')
+        elif sid == 'comet':
+            for x in range(3, 15): g.set(x, 3, '#bc91ff')
+            g.rect(12, 2, 16, 4, '#62e8c4'); g.set(16, 3, '#ffffff')
+        elif sid == 'compass':
+            g.ellipse(20, 17, 3, 3, '#536487'); g.ellipse(20, 17, 2, 2, '#dceeff')
+            g.pts([(20, 14), (19, 17), (20, 16)], '#bc91ff')
+        elif sid == 'thermos':
+            g.rect(18, 13, 22, 21, '#536487'); g.rect(18, 12, 22, 13, '#dceeff')
+            g.rect(19, 16, 21, 18, '#62e8c4'); g.pts([(19, 9), (20, 7), (21, 5)], '#dceeff')
+        elif sid == 'meteor':
+            for n in range(6): g.pts([(3+n, 1+n), (4+n, 1+n)], '#bc91ff')
+            sparkle(g, 9, 6, '#dceeff')
+        elif sid == 'crystal':
+            for y in range(12, 22):
+                w = min(y-11, 22-y, 3)
+                g.rect(20-w, y, 20+w, y, '#536487')
+                g.rect(20, y, 20+w-1, y, '#62e8c4')
+        else:
+            for x in range(1, 23): g.set(x, 2 + (x % 3), '#bc91ff')
+            g.ellipse(12, 3, 3, 2, '#f6d5a0')
+        sparkle(g, 1, 8 + index % 3, '#c5e9ff')
+        out[sid] = (title, g)
+    return out
+
+
 PACKS = {"pixelpepe": pixel_pack, "kawaiipond": kawaii_pack, "patvreacts": reacts_pack,
          "miclife": mic_pack, "highroller": casino_pack, "movienight": movie_pack,
-         "spooky": spooky_pack, "fireside": fireside_pack, "winterlights": winterlights_pack, "primeplus": plus_pack}
+         "spooky": spooky_pack, "fireside": fireside_pack, "winterlights": winterlights_pack, "aurora": aurora_pack, "primeplus": plus_pack}
 
 
 def packs_check(only=()):

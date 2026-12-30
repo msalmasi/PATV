@@ -49,6 +49,7 @@
         { "id": "lights", "name": "Lights up!" }, { "id": "brr", "name": "Brr!" }, { "id": "snowfrog", "name": "Snowfrog" }, { "id": "mittens", "name": "Mittens" },
         { "id": "gift", "name": "For you!" }, { "id": "sled", "name": "Wheee!" }, { "id": "snowball", "name": "Incoming!" }, { "id": "newyear", "name": "New year!" }
       ] },
+    {"id": "aurora", "name": "Aurora Season", "emoji": "🌌", "perk": "season_pass", "season": {"from": "01-01", "to": "02-01", "label": "January"}, "desc": "Northern lights, clear skies and a fresh start with Pepe. Season Pass only, all through January.", "stickers": [{"id": "curtain", "name": "Sky curtains"}, {"id": "scope", "name": "Stargazer"}, {"id": "comet", "name": "Comet rider"}, {"id": "compass", "name": "Find your north"}, {"id": "thermos", "name": "Warm hands"}, {"id": "meteor", "name": "Make a wish"}, {"id": "crystal", "name": "Clear night"}, {"id": "dawn", "name": "Fresh start"}]},
     { "id": "primeplus", "name": "Prime Time Plus", "emoji": "💎", "perk": "prime_plus",
       "desc": "Big-league stickers for the owners of Prime Time Plus pads: a crown, the spotlight, a trophy, a diamond, a studio camera, the red carpet, shades and a golden mic.",
       "stickers": [

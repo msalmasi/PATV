@@ -248,3 +248,14 @@ test("pageData: packs with owned flags + the allowance", async () => {
   assert.equal(anon.signed, false);
   assert.ok(anon.packs.every((p) => !p.owned));
 });
+
+test("Aurora pack is January only, with the owner's preserved December overlap", () => {
+  const pk = STK.CAT.byId.aurora;
+  assert.ok(pk); assert.equal(pk.perk,"season_pass"); assert.equal(pk.stickers.length,8);
+  for (const [iso,on] of [["2026-12-31T23:59Z",false],["2027-01-01T00:00Z",true],["2027-01-31T23:59Z",true],["2027-02-01T00:00Z",false]])
+    assert.equal(STK.inSeason(pk,Date.parse(iso)),on,iso);
+  assert.equal(STK.inSeason(STK.CAT.byId.winterlights,Date.parse("2027-01-01T12:00Z")),true);
+  assert.equal(STK.inSeason(STK.CAT.byId.winterlights,Date.parse("2027-01-02T00:00Z")),false);
+  const EN = require(path.join(repo,"locales/en.json"));
+  for (const it of pk.stickers) assert.ok(EN["stk.s.aurora."+it.id]);
+});

@@ -126,6 +126,87 @@
         { "id": "s2612-newyear", "label": "New year", "emoji": "🎉", "text": "New year, new frog! ...Nope. Same frog." },
         { "id": "s2612-gym", "label": "Gym tomorrow", "emoji": "🏋️", "text": "My resolution? The gym. Starting... tomorrow." }
       ]
+    },
+    {
+      "id": "2027-01",
+      "name": "Aurora Season",
+      "emoji": "🌌",
+      "from": "2027-01-01",
+      "to": "2027-02-01",
+      "clips": [
+        {
+          "id": "s2701-aurora",
+          "label": "Aurora watch",
+          "emoji": "🌌",
+          "text": "The sky is doing colours. Finally, decent frog lighting."
+        },
+        {
+          "id": "s2701-zenith",
+          "label": "Zenith",
+          "emoji": "🌌",
+          "text": "Look up. No, higher. That is the ceiling."
+        },
+        {
+          "id": "s2701-velvet",
+          "label": "Velvet sky",
+          "emoji": "🌌",
+          "text": "Velvet sky, sharp stars. Where did I leave my gloves?"
+        },
+        {
+          "id": "s2701-quasar",
+          "label": "Quasar",
+          "emoji": "🌌",
+          "text": "A quasar called. Even that has heard about this pad."
+        },
+        {
+          "id": "s2701-orbit",
+          "label": "Orbit check",
+          "emoji": "🌌",
+          "text": "Orbit check. Still circling the snack cupboard."
+        },
+        {
+          "id": "s2701-nebula",
+          "label": "Opal sky",
+          "emoji": "🌌",
+          "text": "Wake me when the sky clears. Important frog nap in progress."
+        },
+        {
+          "id": "s2701-horizon",
+          "label": "Horizon glow",
+          "emoji": "🌌",
+          "text": "A green glow on the horizon. For once, it is not me."
+        },
+        {
+          "id": "s2701-telescope",
+          "label": "Telescope",
+          "emoji": "🌌",
+          "text": "Telescope ready. Lens cap on. A fine view of nothing."
+        },
+        {
+          "id": "s2701-meridian",
+          "label": "Meridian",
+          "emoji": "🌌",
+          "text": "Clear skies, cold toes. Astronomy needs better conditions."
+        },
+        {
+          "id": "s2701-luminous",
+          "label": "Luminous",
+          "emoji": "🌌",
+          "text": "Feeling luminous. Could be the sky. Could be leftovers."
+        },
+        {
+          "id": "s2701-polar",
+          "label": "Ion pause",
+          "emoji": "🌌",
+          "text": "A sky-watching pause. Deep breath. Warm drink. There we go."
+        },
+        {
+          "id": "s2701-stargazer",
+          "label": "Stargazer",
+          "emoji": "🌌",
+          "text": "Little frog, enormous sky. Plenty of room for a fresh start."
+        }
+      ]
     }
   ],
   "legendaries": [

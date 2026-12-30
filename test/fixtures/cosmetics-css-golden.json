@@ -4720,6 +4720,172 @@
      "angle": 180
     }
    }
+  },
+  {
+   "id": "nc_polarshine",
+   "kind": "name_color",
+   "render": {
+    "id": "nc_polarshine",
+    "kind": "name_color",
+    "name": "Polar Shine",
+    "rarity": "uncommon",
+    "css": "background: linear-gradient(90deg, #62e8c4, #bc91ff, #c5e9ff); background-size: 100% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;"
+   },
+   "look": {
+    "name": {
+     "item": "nc_polarshine",
+     "kind": "gradient",
+     "colors": [
+      "#62e8c4",
+      "#bc91ff",
+      "#c5e9ff"
+     ],
+     "anim": "none"
+    }
+   }
+  },
+  {
+   "id": "pb_skyribbon",
+   "kind": "profile_border",
+   "render": {
+    "id": "pb_skyribbon",
+    "kind": "profile_border",
+    "name": "Sky Ribbon",
+    "rarity": "rare",
+    "css": "border: 3px solid #62e8c4; border-image: linear-gradient(135deg, #62e8c4, #bc91ff, #25264f) 1;",
+    "cls": "cx-frame-pulse"
+   },
+   "look": {
+    "border": {
+     "colors": [
+      "#62e8c4"
+     ],
+     "w": 3,
+     "anim": "pulse"
+    }
+   }
+  },
+  {
+   "id": "ad_startrail",
+   "kind": "avatar_decoration",
+   "render": {
+    "id": "ad_startrail",
+    "kind": "avatar_decoration",
+    "name": "Star Trail",
+    "rarity": "uncommon",
+    "ring": "",
+    "conic": "background: conic-gradient(#62e8c4 0deg 60deg, #25264f 60deg 120deg, #bc91ff 120deg 180deg, #25264f 180deg 240deg, #c5e9ff 240deg 300deg, #25264f 300deg 360deg);",
+    "spin": false,
+    "emoji": ""
+   },
+   "look": {
+    "deco": {
+     "item": "ad_startrail",
+     "ring": {
+      "colors": [
+       "#62e8c4",
+       "#25264f",
+       "#bc91ff",
+       "#c5e9ff"
+      ],
+      "w": 6,
+      "glow": 0,
+      "spin": false
+     }
+    }
+   }
+  },
+  {
+   "id": "bn_auroracurtain",
+   "kind": "profile_banner",
+   "render": {
+    "id": "bn_auroracurtain",
+    "kind": "profile_banner",
+    "name": "Aurora Curtain",
+    "rarity": "uncommon",
+    "css": "background: linear-gradient(135deg, #10182f 0%, #62e8c4 35%, #553c85 50%, #10182f 75%);"
+   },
+   "look": {
+    "banner": {
+     "colors": [
+      "#10182f",
+      "#62e8c4",
+      "#553c85"
+     ],
+     "angle": 135
+    }
+   }
+  },
+  {
+   "id": "fx_skyglow",
+   "kind": "profile_effect",
+   "render": {
+    "id": "fx_skyglow",
+    "kind": "profile_effect",
+    "name": "Sky Glow",
+    "rarity": "epic",
+    "effect": "aurora"
+   },
+   "look": {
+    "effect": "aurora"
+   }
+  },
+  {
+   "id": "gh_starcap",
+   "kind": "gtf_hat",
+   "render": {
+    "id": "gh_starcap",
+    "kind": "gtf_hat",
+    "name": "Star Cap",
+    "rarity": "uncommon",
+    "layer": "starcap",
+    "opt": "hat",
+    "emoji": "🌟"
+   },
+   "look": {
+    "gtf": [
+     "hat",
+     "starcap"
+    ]
+   }
+  },
+  {
+   "id": "go_skywrap",
+   "kind": "gtf_outfit",
+   "render": {
+    "id": "go_skywrap",
+    "kind": "gtf_outfit",
+    "name": "Sky Wrap",
+    "rarity": "epic",
+    "layer": "skywrap",
+    "opt": "outfit",
+    "emoji": "🌌"
+   },
+   "look": {
+    "gtf": [
+     "outfit",
+     "skywrap"
+    ]
+   }
+  },
+  {
+   "id": "gp_starscope",
+   "kind": "gtf_prop",
+   "render": {
+    "id": "gp_starscope",
+    "kind": "gtf_prop",
+    "name": "Star Scope",
+    "rarity": "legendary",
+    "layer": "starscope",
+    "opt": "prop",
+    "emoji": "🔭"
+   },
+   "look": {
+    "gtf": [
+     "prop",
+     "starscope"
+    ]
+   }
   }
  ]
 }

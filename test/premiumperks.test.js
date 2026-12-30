@@ -157,7 +157,8 @@ test("❄️ December's Season Pass: the Winter Lights board + stickers are list
   // New Year's Day: the board is over at midnight UTC (Jan 1), the stickers run through the day
   rows = sp(Date.UTC(2027, 0, 1, 12));
   assert.notEqual((PK.values().sb_season || {}).id, "2026-12", "the December board ends at Jan 1 00:00 UTC");
-  assert.equal(line(rows, "seasonal").icon, "❄️", "...the December stickers run through New Year's Day");
+  assert.equal(line(rows, "seasonal").icon, "🌌", "January icon wins; December stickers still run through New Year's Day");
+  assert.deepEqual(PK.values().sp_seasonal.filter(p=>p.on).map(p=>p.id), ["winterlights","aurora"]);
   // mid-January (the next gap): no season board -> no 'season's soundboard, unlimited' line
   rows = sp(Date.UTC(2027, 0, 15, 12));
   if (!PK.values().sb_season) assert.ok(!line(rows, "sb_season"), "between seasons: no board to promise");

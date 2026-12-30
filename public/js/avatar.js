@@ -358,6 +358,12 @@
     }
   };
 
+  HATS.starcap = function(P) {
+    for (let x = 2; x <= 8; x++) { P(0, x, '#25264F'); P(1, x, '#536487'); }
+    for (let x = 3; x <= 7; x++) P(-1, x, '#25264F');
+    P(-2, 5, '#C5E9FF'); P(-1, 4, '#C5E9FF'); P(-1, 5, '#62E8C4'); P(-1, 6, '#C5E9FF'); P(0, 5, '#C5E9FF');
+  };
+
   const MASKS = {
     balaclava(P, f) {
       const k1 = '#1E1E24', k2 = '#2C2C35';
@@ -623,6 +629,11 @@
     }
   };
 
+  OUTFITS.skywrap = function(P) {
+    torso(P, (y, x) => y === 10 ? '#536487' : '#25264F');
+    for (let x = 1; x <= 9; x++) { P(11 + (x % 3 === 0 ? 1 : 0), x, '#62E8C4'); P(13, x, x % 2 ? '#BC91FF' : '#536487'); }
+  };
+
   // Props, absolute canvas coords (frog body spans cols 4..12, rows 4..12; right side free = cols 13..15).
   const PROPS = {
     cigar(A, P) {
@@ -808,6 +819,14 @@
       A(11, 14, bd);                                                    // the foot
       A(6, 16, glow); A(8, 16, glow); A(10, 16, glow);                  // its glow, right of col 12 (never on the face)
     }
+  };
+
+  PROPS.starscope = function(A, P, f) {
+    A(11, 13, f.body);
+    for (let y = 8; y <= 14; y++) A(y, 14, '#536487');
+    for (let x = 13; x <= 16; x++) { A(6, x, '#C5E9FF'); A(7, x, '#25264F'); }
+    A(5, 16, '#62E8C4'); A(7, 16, '#62E8C4');
+    A(15, 13, '#C5E9FF'); A(15, 15, '#C5E9FF');
   };
 
   // Pride flags as backgrounds: horizontal stripes with a gentle wave; progress / intersex-inclusive

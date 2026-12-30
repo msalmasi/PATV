@@ -206,3 +206,25 @@ test("every page loads avatar.js with one cache-buster, bumped past the Winter L
   assert.equal(vs.size, 1, "one version everywhere: " + JSON.stringify(loads));
   assert.ok([...vs][0] >= 4, "?v=4 or later: the North Pole heist's santahat came after ?v=3 (the ❄️ Winter Lights layers)");
 });
+
+test("Aurora layers preserve eyes, mouths and the face across 200 seeds", () => {
+  const f=globalThis.pepeAvatarSVG;
+  const grid=svg=>{
+    const g=Array.from({length:17},()=>Array(17).fill(null));
+    for(const m of svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="([\d.]+)" height="[\d.]+" fill="([^"]+)"\/>/g))
+      for(let i=0;i<Math.round(Number(m[3])-.02);i++) g[+m[2]][+m[1]+i]=m[4];
+    return g;
+  };
+  for(let seed=0;seed<200;seed++) {
+    const bare=grid(f(seed,64,{bg:"city"}));
+    const scope=grid(f(seed,64,{bg:"city",prop:"starscope"}));
+    for(let y=4;y<=12;y++) for(let x=4;x<=12;x++) assert.equal(scope[y][x],bare[y][x],`scope on face: ${seed} ${y},${x}`);
+    const cap=grid(f(seed,64,{bg:"city",hat:"starcap"}));
+    const beanie=grid(f(seed,64,{bg:"city",hat:"beanie"}));
+    for(const y of [6,7]) for(const x of [5,6,10,11]) assert.equal(cap[y][x],beanie[y][x],`cap over eye: ${seed}`);
+    const wrap=grid(f(seed,64,{bg:"city",outfit:"skywrap"}));
+    for(let x=0;x<17;x++) if(["#8a0f1a","#610b12"].includes(bare[11][x])) assert.equal(wrap[11][x],bare[11][x],`wrap over mouth: ${seed}`);
+    const combo=f(seed,64,{hat:"starcap",outfit:"skywrap",prop:"starscope"});
+    assert.match(combo,/#62E8C4/); assert.match(combo,/#BC91FF/);
+  }
+});

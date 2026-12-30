@@ -96,4 +96,8 @@
   @media (prefers-reduced-motion: reduce) {
     .cx-fx, .cx-frame, .cx-av .cx-conic, .cx-name, [style*="cx-shift"] { animation: none !important; }
   }
+
+  /* 1.99apy: Aurora Season; reduced motion is handled with the other cx-fx layers above. */
+  .cx-fx-aurora { background:linear-gradient(115deg,transparent 20%,rgba(98,232,196,.2) 35%,rgba(188,145,255,.2) 50%,transparent 65%); animation:cx-aurora 9s ease-in-out infinite alternate; }
+  @keyframes cx-aurora { from { opacity:.3; transform:translateX(-3%); } to { opacity:.8; transform:translateX(3%); } }
 </style>
